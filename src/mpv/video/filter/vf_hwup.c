@@ -187,7 +187,15 @@ static bool ensure_cuda(struct mp_filter *f, struct priv *p)
         return false;
     }
     CUcontext ctx;
-    cr = cuCtxCreate(&ctx, CU_CTX_SCHED_AUTO, dev, 0);
+    /* cuCtxCreate is an alias of cuCtxCreate_v4 (cuda.h does the #define), whose
+     * signature is (pctx, ctxCreateParams, flags, dev) -- not the pre-13
+     * (pctx, flags, dev). The old call passed CU_CTX_SCHED_AUTO in the params
+     * slot (harmless only because it is 0) and "dev" in the flags slot, so the
+     * context was always created on device 0 and the UUID-matched device was
+     * ignored. Measured on a single-GPU box: cuCtxCreate(&c, CU_CTX_SCHED_AUTO,
+     * 1, 0) succeeds with cuCtxGetDevice == 0, while cuCtxCreate(&c, NULL,
+     * CU_CTX_SCHED_AUTO, 1) returns 101 (CUDA_ERROR_INVALID_DEVICE). */
+    cr = cuCtxCreate(&ctx, NULL, CU_CTX_SCHED_AUTO, dev);
     if (cr != CUDA_SUCCESS) {
         MP_ERR(f, "hwup: cuCtxCreate failed (%d)\n", cr);
         return false;
