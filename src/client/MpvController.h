@@ -28,8 +28,12 @@ public:
     /// 注意：启动不在此处设 pause——"有历史进度就不自动载入"由调用方
     /// （main.cpp 的 idle 启动）决定；用户显式 `-- --pause=yes` 经
     /// passthrough 设选项，mpv 语义（命令行 > 配置）不变。
+    /// @param hwdec        mpv `hwdec` value chosen by the caller ("no" disables
+    ///                     hardware decoding). The caller owns the policy because
+    ///                     only it knows whether a CUDA device matches the Vulkan
+    ///                     device used for rendering.
     bool init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
-              uint32_t qfi, bool benchmark, bool hwaccel,
+              uint32_t qfi, bool benchmark, const char *hwdec,
               const char *vf_opt,
               const std::vector<std::pair<std::string, std::string>> &passthrough,
               const VkPhysicalDeviceFeatures2 *features,

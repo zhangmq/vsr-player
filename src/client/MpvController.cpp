@@ -19,7 +19,7 @@ std::string MpvController::watchLaterDir() {
 }
 
 bool MpvController::init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
-                         uint32_t qfi, bool benchmark, bool hwaccel,
+                         uint32_t qfi, bool benchmark, const char *hwdec,
                          const char *vf_opt,
                          const std::vector<std::pair<std::string, std::string>> &passthrough,
                          const VkPhysicalDeviceFeatures2 *features,
@@ -41,13 +41,16 @@ bool MpvController::init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
     vkp.num_extensions      = num_dev_exts;
 
     mpv_set_option_string(mpv_, "vo", "libmpv");
-    if (hwaccel)
-        // N 卡专用应用：直接 NVDEC（CUDA 硬解）。auto-unsafe 会先尝试
-        // Vulkan 视频解码（VK_KHR_video_decode_queue）——本驱动探测失败
-        // 后 AV1 不回退 nvdec（"Failed to get pixel format" 播放失败），
-        // HEVC 虽有探测错误但回退成功。显式 nvdec 稳定（AGENTS.md codec
-        // 规则：av1_nvdec/h264_nvdec/hevc_nvdec）。
-        mpv_set_option_string(mpv_, "hwdec", "nvdec");
+    if (hwdec && *hwdec) {
+        // Policy lives in main.cpp: "nvdec" when a CUDA device matches the
+        // Vulkan device we render with (zero-copy path), "auto-safe" (mpv's
+        // whitelisted autoprobe: nvdec before vaapi before drm) otherwise, and
+        // "no" for --no-hwaccel. auto-unsafe is never used: it tries Vulkan
+        // video decode (VK_KHR_video_decode_queue) first, and on drivers where
+        // that probe fails AV1 does not fall back to nvdec ("Failed to get
+        // pixel format").
+        mpv_set_option_string(mpv_, "hwdec", hwdec);
+    }
     if (vf_opt && *vf_opt) {
         // ⚠ 返回值必须检查：链里任何一个滤镜名在当前 libmpv 里不存在（例如滤镜
         // 没被注册的历史构建）都会让整条 vf 被 mpv 丢掉，AI 全静默直通、界面

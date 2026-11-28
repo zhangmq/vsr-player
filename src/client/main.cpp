@@ -327,6 +327,23 @@ int main(int argc, char *argv[]) {
         aiReason = reason;
     }
 
+    // ── Hardware decoding (adaptive, keyed to the render device) ──────
+    // `aiAvailable` means a CUDA device has the same UUID as the Vulkan device
+    // we render with, i.e. the output is on the NVIDIA card. Pin nvdec there:
+    // its zero-copy path hands CUDA frames to the Vulkan VO through an
+    // external-memory import, so the decoder must be that same card. Letting
+    // auto-safe run instead risks falling through to an iGPU's vaapi on hybrid
+    // machines, and frames from another GPU cannot be imported zero-copy.
+    // Everything else (AMD/Intel render device, multi-GPU mismatch, no NVIDIA
+    // driver) uses auto-safe: mpv's whitelisted autoprobe (nvdec before vaapi
+    // before drm) skips drivers that fail to initialize and ends in software.
+    // Never auto-unsafe: it also probes Vulkan video decode
+    // (VK_KHR_video_decode_queue), and on this driver a failed probe makes AV1
+    // skip nvdec entirely ("Failed to get pixel format").
+    const std::string hwdec = !opts.hwaccel ? "no"
+                            : aiAvailable ? "nvdec" : "auto-safe";
+    MLOG_INFO("hwdec: %s", hwdec.c_str());
+
     // ── 全依赖版：捆绑 Qt 的插件/QML 路径（标准版无此目录 → 无副作用）──
     // 布局镜像发行版：<prefix>/lib/qt6/{plugins,qml}，Qt 库在 <prefix>/lib/。
     // Qt 插件/QML 模块自带相对 RUNPATH（$ORIGIN/../../../ 等），镜像布局下
@@ -506,7 +523,7 @@ int main(int argc, char *argv[]) {
     int num_dev_exts = 0;
     const char *const *dev_exts = vk.deviceExtensions(&num_dev_exts);
     if (!mpv.init(vk.instance(), vk.physicalDevice(), vk.device(),
-                  vk.queueFamilyIndex(), opts.benchmark, opts.hwaccel,
+                  vk.queueFamilyIndex(), opts.benchmark, hwdec.c_str(),
                   vf.c_str(), opts.passthrough, vk.features(),
                   dev_exts, num_dev_exts))
         return 1;
