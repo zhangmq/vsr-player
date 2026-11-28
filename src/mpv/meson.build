@@ -1798,15 +1798,21 @@ conf_data = configuration_data()
 conf_data.set_quoted('CONFIGURATION', meson.build_options().strip().replace('\\', '\\\\'))
 conf_data.set_quoted('DEFAULT_OPTICAL_DEVICE', optical_device)
 
-# TensorRT 探测（RIFE 后端专用；默认的 VFG 走纯 dlopen 的 VFX 运行时，不需要
-# TRT）。fruc_backend=rife 而缺 TRT 是**硬报错**（见下方 FRUC backend 段），
-# 不存在"无 TRT 就静默降级直通"的构建（旧描述已不成立）。
-# MUST be before the features loop below（fruc-rife 特性与 config.h 都在那里生成）。
-trt_h = cc.has_header('NvInfer.h')
-# libnvinfer is dlopen'd at runtime (RTLD_LOCAL — isolates TRT 11 from VFX's
-# bundled TRT 10; linking globally cross-binds symbols and crashes).
-cudart_lib = cc.find_library('cudart', dirs: '/opt/cuda/lib64', required: false)
-has_trt = trt_h and cudart_lib.found()
+# TensorRT probing (RIFE backend only; the default VFG backend goes through the
+# dlopen'd VFX runtime and never needs TRT). Skipped unless -Dfruc_backend=rife:
+# RIFE is unmaintained and the only consumer, and a vfg/no-rtx build must not
+# even look for NvInfer.h / cudart (it would otherwise show up in the feature
+# list for no reason). A rife build with missing TRT is a hard error below.
+# MUST be before the features loop below (fruc-rife feature and config.h).
+if get_option('fruc_backend') == 'rife'
+    trt_h = cc.has_header('NvInfer.h')
+    # libnvinfer is dlopen'd at runtime (RTLD_LOCAL — isolates TRT 11 from VFX's
+    # bundled TRT 10; linking globally cross-binds symbols and crashes).
+    cudart_lib = cc.find_library('cudart', dirs: '/opt/cuda/lib64', required: false)
+    has_trt = trt_h and cudart_lib.found()
+else
+    has_trt = false
+endif
 features += {'trt': has_trt}
 # FRUC 后端 = rife 时才编译/注册 vf_rife（vfg 走 VFX VideoFrameGeneration）。
 # 合成特性：生成 config.h 的 HAVE_FRUC_RIFE（filters/user_filters.c 据此门控注册项），
