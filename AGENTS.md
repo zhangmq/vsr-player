@@ -327,14 +327,24 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   `vfx-error` 根本到不了客户端（现象：真实的 -1002 失败只在 stderr 里，卡片不弹）。已改为所有
   转发消息都过 `logCb_`，stderr 转发行为不变。
 - **标准包在无 NVIDIA 驱动的机器上起不来（2026-11-28 实测，`error while loading shared libraries:
-  libcuda.so.1`）**：`libmpv.so.2` 的 NEEDED 里只有 `libcuda.so.1` / `libnvrtc.so.13` 是我们自己的
-  VFX 滤镜带进来的（系统 FFmpeg 的 libavutil/libavcodec **不** NEED libcuda，mpv 的 cuda hwdec 走
-  FFmpeg 的运行时加载；VFX SDK 库本来就是 `vfx_loader.c` dlopen 的）。所以**把滤镜里的 cu*/nvrtc*
-  调用改成运行时 dlopen（照 `CudaProbe` / `vfx_loader` 的函数表模式）可以彻底去掉这两个 NEEDED**，
-  一个包就能在所有机器上启动（无驱动时 `cuda_load_libraries()` 失败 → 按 `reason=sdk` 直通 + 禁用
-  面板）。工作量 = 一张函数表 + 约 30 个调用点机械替换，风险集中在错误路径。
-  **暂缓**：目前没有对无 N 卡机器公开发布的打算（用户 2026-11-28），只为测试保留了
-  `-Dno_rtx=true` 构建路径（见下条）。
+  libcuda.so.1`）→ 已修（2026-11-29）**：`libmpv.so.2` 的 NEEDED 里只有 `libcuda.so.1` /
+  `libnvrtc.so.13` 是我们自己的 VFX 滤镜带进来的（系统 FFmpeg 的 libavutil/libavcodec **不** NEED
+  libcuda，mpv 的 cuda hwdec 本来就是 `dlopen` 的；VFX SDK 库也由 `vfx_loader.c` dlopen）。
+  修法 = **同名符号前向转发**（`video/filter/cuda_dyn.c`）：它定义滤镜对象引用到的全部 25 个 `cu*`
+  + 8 个 `nvrtc*` 符号，函数体是"首次调用时 `dlopen("libcuda.so.1")` / `dlopen("libnvrtc.so.13")`
+  + `dlsym`"，库/符号缺失时返回 `CUDA_ERROR_NOT_INITIALIZED` / `NVRTC_ERROR_INTERNAL_ERROR`；
+  meson 只留 CUDA **头文件**（`-I/opt/cuda/include`），不再 `-lcuda`/`-lnvrtc`。
+  ⚠ 表里的 dlsym 名必须是 ABI 名（`cuMemAlloc_v2`/`cuCtxCreate_v4`/`cuMemcpy2DAsync_v2` …），
+  `cuda.h` 的 `#define` 会把定义体里的公开名自动改写成它们；**漏一个就是链接期 `undefined
+  reference`**（这是刻意的失败模式，别加回 `-lcuda` 掩盖）。`nm -u` 是核对清单。
+  运行时自检：`cuda_dyn_probe()`（`CudaDynInfo`：库是否加载、驱动 API 版本、nvrtc 版本、错误串）；
+  首次使用时打一行 `cuda-dyn: libcuda loaded (driver API 13.5, cuInit=0, 1 device)`，
+  无驱动时打 `cuda-dyn: libcuda: ...` 然后整条链直通（客户端 `aiAvailable=false` 已禁用 VFX 面板，
+  不需要滤镜再报 `reason=sdk`）。验证：`readelf -d libmpv.so.2.6.0` 无 cuda/nvrtc；
+  `mpv --vo=null --vf=hwup,vsr:scale=2` 无显示环境下 init ok + NVRTC 编译成功；
+  `CUDA_VISIBLE_DEVICES=999` 时 `cuInit=100` 且降级为直通不崩。
+  ⚠ **`install.sh` 的 `libcuda` 必需检查尚未降级**（用户 2026-11-29：dlopen 改完再谈 wiki/install 更新）——
+  在那之前，无驱动机器仍会安装中止。
 - 无 N 卡机器的测试构建：`NO_RTX=1 MPV_BUILD_DIR=build/mpv-nortx bash scripts/build_mpv.sh` +
   `VSR_MPV_BUILD=build/mpv-nortx bash scripts/install.sh --dev --no-rtx`（详见脚本头注释）。
 - 验证（2026-11-28，dev 构建）：① 真实显存饥饿（`build/scratch/gpu_hog` 压到 free≈640 MiB，
