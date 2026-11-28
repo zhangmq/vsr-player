@@ -200,7 +200,7 @@ handler. Packaging variants, manual builds and version compatibility:
 | GPU | RTX 20-series | VSR needs RTX 20+; the default interpolation backend needs **Ada/Blackwell** (Ampere+ for the frozen RIFE source build) |
 | Driver | 570+ | Wayland works out of the box |
 | VFX SDK | 1.3 (`nvidia-vfx` 0.2.0.0) | `install.sh` fetches it from NVIDIA's index, never into a Python environment |
-| Qt | 6.12+ | Otherwise build the `full` variant yourself |
+| Qt | 6.12+ | Otherwise use the prebuilt `full` tarball (bundles Qt) |
 
 ## Playing
 

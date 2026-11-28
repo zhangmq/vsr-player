@@ -116,9 +116,22 @@ if ldconfig -p 2>/dev/null | grep -q "libcuda\.so\.1" || \
 elif [ "$NO_RTX" -eq 1 ]; then
     echo "  ⚠ 无 libcuda.so.1 —— --no-rtx：不检查（要求 libmpv 是 no-rtx 构建）"
 else
-    echo "  ❌ libcuda.so.1 — NVIDIA 驱动缺失（必需，无法安装）"
-    echo "     无 N 卡机器：NO_RTX=1 构建 libmpv，再用 install.sh --dev --no-rtx"
-    OK=0
+    # libcuda/libnvrtc are loaded at runtime (video/filter/cuda_dyn.c), so the
+    # package installs and starts without a driver — only the AI filters are
+    # unavailable. Do NOT skip the VFX download below: install time is the only
+    # chance to fetch it (the dGPU may be parked/disabled right now, and the
+    # user should not have to reinstall later).
+    echo "  ⚠ 未检测到 NVIDIA 驱动（libcuda.so.1）—— AI 功能不可用，其余功能正常"
+    echo "     驱动就绪后重跑本脚本即可启用 AI（VFX 运行时按下方逻辑检查/下载）"
+fi
+# Soft check only: the manifest no longer lists libnvrtc (nothing links it any
+# more), but the VSR yuv->rgba kernel is compiled by NVRTC at runtime, so its
+# absence means "no AI" rather than "cannot install".
+if ldconfig -p 2>/dev/null | grep -q 'libnvrtc\.so' || \
+   find /usr/lib* /opt/cuda/lib64 -maxdepth 2 -name 'libnvrtc.so*' 2>/dev/null | grep -q .; then
+    echo "  ✅ CUDA NVRTC (libnvrtc.so)"
+else
+    echo "  ⚠ 未检测到 libnvrtc（CUDA Toolkit）—— 超分不可用（内核在运行时编译）"
 fi
 # 注意：`set -e` + `pipefail` 下，探测类命令失败必须显式兜底（`|| true`），
 # 否则"未检测到"会变成"安装中止"——例如全依赖版的目标系统本就没有 Qt，
@@ -132,7 +145,7 @@ elif [ -n "$QT_VER" ] && [ "${QT_MAJOR:-0}" -ge 6 ] && [ "${QT_MINOR:-0}" -ge 12
     echo "  ✅ Qt $QT_VER (≥6.12)"
 else
     echo "  ⚠ Qt 未检测到或 <6.12（需要 Qt ≥6.12；GUI 可能无法启动）"
-    echo "     → 或源码构建自带 Qt 的包：./scripts/build_release.sh --variant=full（本项目不再分发预编译 full 包）"
+    echo "     → 改用自带 Qt 的 full 包（发布页的 vsr-player-<ver>-linux-x86_64-full.tar.xz）"
 fi
 GPU_INFO="$(nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader 2>/dev/null | head -1 || true)"
 # nvidia-smi 失败时把错误文本打到 stdout（非 stderr），只接受正常 CSV（含逗号）

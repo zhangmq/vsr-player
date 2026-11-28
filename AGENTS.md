@@ -343,8 +343,9 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   不需要滤镜再报 `reason=sdk`）。验证：`readelf -d libmpv.so.2.6.0` 无 cuda/nvrtc；
   `mpv --vo=null --vf=hwup,vsr:scale=2` 无显示环境下 init ok + NVRTC 编译成功；
   `CUDA_VISIBLE_DEVICES=999` 时 `cuInit=100` 且降级为直通不崩。
-  ⚠ **`install.sh` 的 `libcuda` 必需检查尚未降级**（用户 2026-11-29：dlopen 改完再谈 wiki/install 更新）——
-  在那之前，无驱动机器仍会安装中止。
+  `install.sh` 的 `libcuda` 检查已同步降级为**警告**（不改 `OK`、不中止），另加一条 `libnvrtc` 软检查
+  （它已不在 manifest 里，缺失只影响超分）；**VFX 下载逻辑不变且不能按"有没有 N 卡"跳过**——安装是唯一
+  的下载机会（用户 2026-11-29 明确），独显被禁用/挂起时跳过等于永远装不上。
 - 无 N 卡机器的测试构建：`NO_RTX=1 MPV_BUILD_DIR=build/mpv-nortx bash scripts/build_mpv.sh` +
   `VSR_MPV_BUILD=build/mpv-nortx bash scripts/install.sh --dev --no-rtx`（详见脚本头注释）。
 - 验证（2026-11-28，dev 构建）：① 真实显存饥饿（`build/scratch/gpu_hog` 压到 free≈640 MiB，

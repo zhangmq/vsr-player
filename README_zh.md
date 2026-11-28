@@ -132,7 +132,7 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 | GPU | RTX 20 系 | 超分需 RTX 20+；默认插帧后端需 **Ada/Blackwell**（冻结的 RIFE 源码构建需 Ampere+） |
 | 驱动 | 570+ | Wayland 开箱可用 |
 | VFX SDK | 1.3（`nvidia-vfx` 0.2.0.0） | `install.sh` 从 NVIDIA 官方索引获取，不进任何 Python 环境 |
-| Qt | 6.12+ | 否则自行构建 `full` 变体。⚠ 0.8.0 的 `standard` 包**不再随附 Qt 6.12.0 修复库**（构建机已是 6.12.1）；若你的发行版仍是 Qt **6.12.0**，请升级 Qt，或改用自带 Qt 的 `full` 包 |
+| Qt | 6.12+ | 否则改用预编译的 `full` 压缩包（自带 Qt）。⚠ 0.8.0 的 `standard` 包**不再随附 Qt 6.12.0 修复库**（构建机已是 6.12.1）；若你的发行版仍是 Qt **6.12.0**，请升级 Qt，或改用自带 Qt 的 `full` 包 |
 
 ## 播放
 
