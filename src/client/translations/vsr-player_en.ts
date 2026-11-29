@@ -166,15 +166,15 @@
         <location filename="../ui/ContextMenu.qml" line="210"/>
         <location filename="../ui/ContextMenu.qml" line="310"/>
         <location filename="../ui/ContextMenu.qml" line="366"/>
-        <location filename="../ui/ContextMenu.qml" line="448"/>
-        <location filename="../ui/ContextMenu.qml" line="466"/>
-        <location filename="../ui/ContextMenu.qml" line="619"/>
+        <location filename="../ui/ContextMenu.qml" line="446"/>
+        <location filename="../ui/ContextMenu.qml" line="464"/>
+        <location filename="../ui/ContextMenu.qml" line="617"/>
         <source>Auto</source>
         <translation>Auto</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="211"/>
-        <location filename="../ui/ContextMenu.qml" line="620"/>
+        <location filename="../ui/ContextMenu.qml" line="618"/>
         <source>Force</source>
         <translation>Force</translation>
     </message>
@@ -182,12 +182,12 @@
         <location filename="../ui/ContextMenu.qml" line="209"/>
         <location filename="../ui/ContextMenu.qml" line="218"/>
         <location filename="../ui/ContextMenu.qml" line="234"/>
+        <location filename="../ui/ContextMenu.qml" line="480"/>
         <location filename="../ui/ContextMenu.qml" line="482"/>
-        <location filename="../ui/ContextMenu.qml" line="484"/>
-        <location filename="../ui/ContextMenu.qml" line="513"/>
-        <location filename="../ui/ContextMenu.qml" line="621"/>
-        <location filename="../ui/ContextMenu.qml" line="636"/>
-        <location filename="../ui/ContextMenu.qml" line="656"/>
+        <location filename="../ui/ContextMenu.qml" line="511"/>
+        <location filename="../ui/ContextMenu.qml" line="619"/>
+        <location filename="../ui/ContextMenu.qml" line="634"/>
+        <location filename="../ui/ContextMenu.qml" line="654"/>
         <source>Off</source>
         <translation>Off</translation>
     </message>
@@ -232,7 +232,7 @@
         <translation>Audio delay</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="435"/>
+        <location filename="../ui/ContextMenu.qml" line="433"/>
         <source>Network stream</source>
         <translation>Network stream</translation>
     </message>
@@ -306,13 +306,13 @@
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="219"/>
-        <location filename="../ui/ContextMenu.qml" line="654"/>
+        <location filename="../ui/ContextMenu.qml" line="652"/>
         <source>90°</source>
         <translation>90°</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="220"/>
-        <location filename="../ui/ContextMenu.qml" line="655"/>
+        <location filename="../ui/ContextMenu.qml" line="653"/>
         <source>270°</source>
         <translation>270°</translation>
     </message>
@@ -328,7 +328,7 @@
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="235"/>
-        <location filename="../ui/ContextMenu.qml" line="634"/>
+        <location filename="../ui/ContextMenu.qml" line="632"/>
         <source>3D glasses</source>
         <translation>3D glasses</translation>
     </message>
@@ -413,70 +413,70 @@
         <translation>Title %1 · %2:%3:%4</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="408"/>
+        <location filename="../ui/ContextMenu.qml" line="406"/>
         <source>Chapter %1</source>
         <translation>Chapter %1</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="447"/>
+        <location filename="../ui/ContextMenu.qml" line="445"/>
         <source>Video tracks</source>
         <translation>Video tracks</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="514"/>
+        <location filename="../ui/ContextMenu.qml" line="512"/>
         <source>Load subtitle file…</source>
         <translation>Load subtitle file…</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="517"/>
+        <location filename="../ui/ContextMenu.qml" line="515"/>
         <source>Remove external subtitle</source>
         <translation>Remove external subtitle</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="523"/>
+        <location filename="../ui/ContextMenu.qml" line="521"/>
         <source>Nearby subtitles</source>
         <translation>Nearby subtitles</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="545"/>
+        <location filename="../ui/ContextMenu.qml" line="543"/>
         <source>Subtitle tracks</source>
         <translation>Subtitle tracks</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="644"/>
+        <location filename="../ui/ContextMenu.qml" line="642"/>
         <source>Top and bottom</source>
         <translation>Top and bottom</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="644"/>
+        <location filename="../ui/ContextMenu.qml" line="642"/>
         <source>Side by side</source>
         <translation>Side by side</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="645"/>
+        <location filename="../ui/ContextMenu.qml" line="643"/>
         <source>half</source>
         <translation>half</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="645"/>
+        <location filename="../ui/ContextMenu.qml" line="643"/>
         <source>full</source>
         <translation>full</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="256"/>
-        <location filename="../ui/ContextMenu.qml" line="649"/>
+        <location filename="../ui/ContextMenu.qml" line="647"/>
         <source>Right eye</source>
         <translation>Right eye</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="255"/>
-        <location filename="../ui/ContextMenu.qml" line="649"/>
+        <location filename="../ui/ContextMenu.qml" line="647"/>
         <source>Left eye</source>
         <translation>Left eye</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="236"/>
-        <location filename="../ui/ContextMenu.qml" line="635"/>
+        <location filename="../ui/ContextMenu.qml" line="633"/>
         <source>2D output</source>
         <translation>2D output</translation>
     </message>
@@ -613,140 +613,140 @@
         <translation>120 fps</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3479"/>
-        <location filename="../PlayerViewModel.cpp" line="3487"/>
+        <location filename="../PlayerViewModel.cpp" line="3472"/>
+        <location filename="../PlayerViewModel.cpp" line="3480"/>
         <source>Source</source>
         <translation>Source</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3528"/>
+        <location filename="../PlayerViewModel.cpp" line="3521"/>
         <source>Output</source>
         <translation>Output</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3560"/>
+        <location filename="../PlayerViewModel.cpp" line="3553"/>
         <source>VSR</source>
         <translation>VSR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3582"/>
+        <location filename="../PlayerViewModel.cpp" line="3575"/>
         <source>TrueHDR</source>
         <translation>TrueHDR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3624"/>
+        <location filename="../PlayerViewModel.cpp" line="3617"/>
         <source>FRUC</source>
         <translation>FRUC</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3646"/>
-        <location filename="../PlayerViewModel.cpp" line="3651"/>
+        <location filename="../PlayerViewModel.cpp" line="3639"/>
+        <location filename="../PlayerViewModel.cpp" line="3644"/>
         <source>Decoder</source>
         <translation>Decoder</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3656"/>
+        <location filename="../PlayerViewModel.cpp" line="3649"/>
         <source>Speed</source>
         <translation>Speed</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3658"/>
+        <location filename="../PlayerViewModel.cpp" line="3651"/>
         <source>Time</source>
         <translation>Time</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3662"/>
+        <location filename="../PlayerViewModel.cpp" line="3655"/>
         <source>Frames</source>
         <translation>Frames</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3666"/>
+        <location filename="../PlayerViewModel.cpp" line="3659"/>
         <source>GPU</source>
         <translation>GPU</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3669"/>
+        <location filename="../PlayerViewModel.cpp" line="3662"/>
         <source>Audio</source>
         <translation>Audio</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3742"/>
+        <location filename="../PlayerViewModel.cpp" line="3735"/>
         <source>First run: compiling AI kernels…</source>
         <translation>First run: compiling AI kernels…</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3826"/>
+        <location filename="../PlayerViewModel.cpp" line="3819"/>
         <source>Out of video memory, playback stopped</source>
         <translation>Out of video memory, playback stopped</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3827"/>
+        <location filename="../PlayerViewModel.cpp" line="3820"/>
         <source>Playback stopped: graphics driver error</source>
         <translation>Playback stopped: graphics driver error</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3833"/>
+        <location filename="../PlayerViewModel.cpp" line="3826"/>
         <source>Possible cause: VFX settings too high / app VRAM leak</source>
         <translation>Possible cause: VFX settings too high / app VRAM leak</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3835"/>
-        <location filename="../PlayerViewModel.cpp" line="3836"/>
+        <location filename="../PlayerViewModel.cpp" line="3828"/>
+        <location filename="../PlayerViewModel.cpp" line="3829"/>
         <source>See the log for details</source>
         <translation>See the log for details</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3905"/>
+        <location filename="../PlayerViewModel.cpp" line="3898"/>
         <source>Unrecognized format</source>
         <translation>Unrecognized format</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3906"/>
+        <location filename="../PlayerViewModel.cpp" line="3899"/>
         <source>Nothing to play</source>
         <translation>Nothing to play</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3907"/>
+        <location filename="../PlayerViewModel.cpp" line="3900"/>
         <source>Could not load the file</source>
         <translation>Could not load the file</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3908"/>
+        <location filename="../PlayerViewModel.cpp" line="3901"/>
         <source>Not supported</source>
         <translation>Not supported</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3909"/>
+        <location filename="../PlayerViewModel.cpp" line="3902"/>
         <source>Audio output failed to start</source>
         <translation>Audio output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3910"/>
+        <location filename="../PlayerViewModel.cpp" line="3903"/>
         <source>Video output failed to start</source>
         <translation>Video output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3911"/>
+        <location filename="../PlayerViewModel.cpp" line="3904"/>
         <source>Invalid request</source>
         <translation>Invalid request</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3912"/>
+        <location filename="../PlayerViewModel.cpp" line="3905"/>
         <source>Not implemented</source>
         <translation>Not implemented</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3913"/>
+        <location filename="../PlayerViewModel.cpp" line="3906"/>
         <source>Out of memory</source>
         <translation>Out of memory</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3915"/>
+        <location filename="../PlayerViewModel.cpp" line="3908"/>
         <source>Could not open the stream</source>
         <translation>Could not open the stream</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3916"/>
+        <location filename="../PlayerViewModel.cpp" line="3909"/>
         <source>Could not open the file</source>
         <translation>Could not open the file</translation>
     </message>

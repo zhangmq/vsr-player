@@ -393,10 +393,8 @@ PopupBase {
     }
 
     function chapterTimeLabel(sec) {
-        var s = Math.max(0, Math.floor(sec))
-        var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60
-        var p2 = function(v) { return (v < 10 ? "0" : "") + v }
-        return h > 0 ? h + ":" + p2(m) + ":" + p2(ss) : m + ":" + p2(ss)
+        // 时钟文本单一事实源 = PlayerViewModel::formatTime（h:mm:ss / m:ss）
+        return viewModel.formatTime(Math.round(Math.max(0, sec) * 1000))
     }
 
     /// Chapter row label: the container/disc name when there is one, else

@@ -166,15 +166,15 @@
         <location filename="../ui/ContextMenu.qml" line="210"/>
         <location filename="../ui/ContextMenu.qml" line="310"/>
         <location filename="../ui/ContextMenu.qml" line="366"/>
-        <location filename="../ui/ContextMenu.qml" line="448"/>
-        <location filename="../ui/ContextMenu.qml" line="466"/>
-        <location filename="../ui/ContextMenu.qml" line="619"/>
+        <location filename="../ui/ContextMenu.qml" line="446"/>
+        <location filename="../ui/ContextMenu.qml" line="464"/>
+        <location filename="../ui/ContextMenu.qml" line="617"/>
         <source>Auto</source>
         <translation>自动</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="211"/>
-        <location filename="../ui/ContextMenu.qml" line="620"/>
+        <location filename="../ui/ContextMenu.qml" line="618"/>
         <source>Force</source>
         <translation>强制</translation>
     </message>
@@ -182,12 +182,12 @@
         <location filename="../ui/ContextMenu.qml" line="209"/>
         <location filename="../ui/ContextMenu.qml" line="218"/>
         <location filename="../ui/ContextMenu.qml" line="234"/>
+        <location filename="../ui/ContextMenu.qml" line="480"/>
         <location filename="../ui/ContextMenu.qml" line="482"/>
-        <location filename="../ui/ContextMenu.qml" line="484"/>
-        <location filename="../ui/ContextMenu.qml" line="513"/>
-        <location filename="../ui/ContextMenu.qml" line="621"/>
-        <location filename="../ui/ContextMenu.qml" line="636"/>
-        <location filename="../ui/ContextMenu.qml" line="656"/>
+        <location filename="../ui/ContextMenu.qml" line="511"/>
+        <location filename="../ui/ContextMenu.qml" line="619"/>
+        <location filename="../ui/ContextMenu.qml" line="634"/>
+        <location filename="../ui/ContextMenu.qml" line="654"/>
         <source>Off</source>
         <translation>关闭</translation>
     </message>
@@ -232,7 +232,7 @@
         <translation>音频延迟</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="435"/>
+        <location filename="../ui/ContextMenu.qml" line="433"/>
         <source>Network stream</source>
         <translation>网络流</translation>
     </message>
@@ -306,13 +306,13 @@
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="219"/>
-        <location filename="../ui/ContextMenu.qml" line="654"/>
+        <location filename="../ui/ContextMenu.qml" line="652"/>
         <source>90°</source>
         <translation>90°</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="220"/>
-        <location filename="../ui/ContextMenu.qml" line="655"/>
+        <location filename="../ui/ContextMenu.qml" line="653"/>
         <source>270°</source>
         <translation>270°</translation>
     </message>
@@ -328,7 +328,7 @@
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="235"/>
-        <location filename="../ui/ContextMenu.qml" line="634"/>
+        <location filename="../ui/ContextMenu.qml" line="632"/>
         <source>3D glasses</source>
         <translation>眼镜 3D</translation>
     </message>
@@ -413,70 +413,70 @@
         <translation>标题 %1 · %2:%3:%4</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="408"/>
+        <location filename="../ui/ContextMenu.qml" line="406"/>
         <source>Chapter %1</source>
         <translation>第 %1 章</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="447"/>
+        <location filename="../ui/ContextMenu.qml" line="445"/>
         <source>Video tracks</source>
         <translation>视频轨道</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="514"/>
+        <location filename="../ui/ContextMenu.qml" line="512"/>
         <source>Load subtitle file…</source>
         <translation>加载字幕文件…</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="517"/>
+        <location filename="../ui/ContextMenu.qml" line="515"/>
         <source>Remove external subtitle</source>
         <translation>移除外部字幕</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="523"/>
+        <location filename="../ui/ContextMenu.qml" line="521"/>
         <source>Nearby subtitles</source>
         <translation>附近字幕</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="545"/>
+        <location filename="../ui/ContextMenu.qml" line="543"/>
         <source>Subtitle tracks</source>
         <translation>字幕轨道</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="644"/>
+        <location filename="../ui/ContextMenu.qml" line="642"/>
         <source>Top and bottom</source>
         <translation>上下并列</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="644"/>
+        <location filename="../ui/ContextMenu.qml" line="642"/>
         <source>Side by side</source>
         <translation>左右并排</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="645"/>
+        <location filename="../ui/ContextMenu.qml" line="643"/>
         <source>half</source>
         <translation>半</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="645"/>
+        <location filename="../ui/ContextMenu.qml" line="643"/>
         <source>full</source>
         <translation>全</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="256"/>
-        <location filename="../ui/ContextMenu.qml" line="649"/>
+        <location filename="../ui/ContextMenu.qml" line="647"/>
         <source>Right eye</source>
         <translation>右眼</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="255"/>
-        <location filename="../ui/ContextMenu.qml" line="649"/>
+        <location filename="../ui/ContextMenu.qml" line="647"/>
         <source>Left eye</source>
         <translation>左眼</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="236"/>
-        <location filename="../ui/ContextMenu.qml" line="635"/>
+        <location filename="../ui/ContextMenu.qml" line="633"/>
         <source>2D output</source>
         <translation>2D 输出</translation>
     </message>
@@ -555,140 +555,140 @@
 <context>
     <name>PlayerViewModel</name>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3479"/>
-        <location filename="../PlayerViewModel.cpp" line="3487"/>
+        <location filename="../PlayerViewModel.cpp" line="3472"/>
+        <location filename="../PlayerViewModel.cpp" line="3480"/>
         <source>Source</source>
         <translation>源</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3528"/>
+        <location filename="../PlayerViewModel.cpp" line="3521"/>
         <source>Output</source>
         <translation>输出</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3560"/>
+        <location filename="../PlayerViewModel.cpp" line="3553"/>
         <source>VSR</source>
         <translation>超分</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3582"/>
+        <location filename="../PlayerViewModel.cpp" line="3575"/>
         <source>TrueHDR</source>
         <translation>TrueHDR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3624"/>
+        <location filename="../PlayerViewModel.cpp" line="3617"/>
         <source>FRUC</source>
         <translation>插帧</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3646"/>
-        <location filename="../PlayerViewModel.cpp" line="3651"/>
+        <location filename="../PlayerViewModel.cpp" line="3639"/>
+        <location filename="../PlayerViewModel.cpp" line="3644"/>
         <source>Decoder</source>
         <translation>解码器</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3656"/>
+        <location filename="../PlayerViewModel.cpp" line="3649"/>
         <source>Speed</source>
         <translation>速度</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3658"/>
+        <location filename="../PlayerViewModel.cpp" line="3651"/>
         <source>Time</source>
         <translation>时间</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3662"/>
+        <location filename="../PlayerViewModel.cpp" line="3655"/>
         <source>Frames</source>
         <translation>帧数</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3666"/>
+        <location filename="../PlayerViewModel.cpp" line="3659"/>
         <source>GPU</source>
         <translation>显卡</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3669"/>
+        <location filename="../PlayerViewModel.cpp" line="3662"/>
         <source>Audio</source>
         <translation>音频</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3742"/>
+        <location filename="../PlayerViewModel.cpp" line="3735"/>
         <source>First run: compiling AI kernels…</source>
         <translation>首次运行：正在编译 AI 内核…</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3826"/>
+        <location filename="../PlayerViewModel.cpp" line="3819"/>
         <source>Out of video memory, playback stopped</source>
         <translation>显存不足，播放已停止</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3827"/>
+        <location filename="../PlayerViewModel.cpp" line="3820"/>
         <source>Playback stopped: graphics driver error</source>
         <translation>播放已停止：图形驱动错误</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3833"/>
+        <location filename="../PlayerViewModel.cpp" line="3826"/>
         <source>Possible cause: VFX settings too high / app VRAM leak</source>
         <translation>可能原因：VFX 参数过高 / 应用显存泄漏</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3835"/>
-        <location filename="../PlayerViewModel.cpp" line="3836"/>
+        <location filename="../PlayerViewModel.cpp" line="3828"/>
+        <location filename="../PlayerViewModel.cpp" line="3829"/>
         <source>See the log for details</source>
         <translation>详见日志</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3905"/>
+        <location filename="../PlayerViewModel.cpp" line="3898"/>
         <source>Unrecognized format</source>
         <translation>无法识别的格式</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3906"/>
+        <location filename="../PlayerViewModel.cpp" line="3899"/>
         <source>Nothing to play</source>
         <translation>没有可播放的内容</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3907"/>
+        <location filename="../PlayerViewModel.cpp" line="3900"/>
         <source>Could not load the file</source>
         <translation>无法载入文件</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3908"/>
+        <location filename="../PlayerViewModel.cpp" line="3901"/>
         <source>Not supported</source>
         <translation>不支持此格式</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3909"/>
+        <location filename="../PlayerViewModel.cpp" line="3902"/>
         <source>Audio output failed to start</source>
         <translation>音频输出初始化失败</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3910"/>
+        <location filename="../PlayerViewModel.cpp" line="3903"/>
         <source>Video output failed to start</source>
         <translation>视频输出初始化失败</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3911"/>
+        <location filename="../PlayerViewModel.cpp" line="3904"/>
         <source>Invalid request</source>
         <translation>无效的请求</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3912"/>
+        <location filename="../PlayerViewModel.cpp" line="3905"/>
         <source>Not implemented</source>
         <translation>尚未实现</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3913"/>
+        <location filename="../PlayerViewModel.cpp" line="3906"/>
         <source>Out of memory</source>
         <translation>内存不足</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3915"/>
+        <location filename="../PlayerViewModel.cpp" line="3908"/>
         <source>Could not open the stream</source>
         <translation>无法打开串流</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3916"/>
+        <location filename="../PlayerViewModel.cpp" line="3909"/>
         <source>Could not open the file</source>
         <translation>无法打开文件</translation>
     </message>
