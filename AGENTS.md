@@ -503,6 +503,14 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 ### 启动与会话行为（2026-10-17）
 
 - **命令行输入 = 播放列表（mpv 语义，2026-10-18）**：位置参数与 `--playlist <file|->` 按**出现顺序**登记（`Options::Input`）；`--playlist` 的内容在展开时插入它出现的位置。多条 → 首条 `loadfile`（replace + 播放）+ 其余 `loadfile … append`（`MpvController::appendFile`）。播放列表文件 = m3u/纯文本（跳过空行与 `#` 注释，去行尾 CR），`-` = 从 stdin 读到 **EOF**（ff2mpv wrapper 的 `--playlist=-` 就是这条；交互式终端下别用，会一直等）。给了输入就**不**走 idle 恢复、也不恢复上次列表；展开后为空 → 不载入媒体（对齐 mpv 空列表 → idle）。展开在读入时做（`main.cpp: expandInputs()`），`Options::parse` 保持纯字符串解析、不做 I/O。
+- **桌面入口的 Exec 必须是 `%U`（不能是 `%f`），否则 Dolphin 多选打开会起多个实例（2026-11-29）**：
+  KDE 的"多选 → 右键 → 打开方式"走 `KFileItemActions` → `KIO::ApplicationLauncherJob`，它按
+  `urls.count() > 1 && !KService::allowMultipleFiles()` 决定起几个进程（kio `applicationlauncherjob.cpp`），
+  而 `allowMultipleFiles()` 只在 Exec 里出现 **%U/%F** 时为真（用 KService 探针实测：`%f` → false，
+  `%U`/`%F` → true）。写 `%f` 就会每个文件起一个播放器。命令行从 0.3.0 起就按 mpv 语义接受多个位置
+  参数（首条播放、其余入队，目录交给 mpv 展开），`file://` URL 在 `PlayerViewModel::openFiles` 里经
+  `toLocalPath()` 转成本地路径，所以换 `%U` 之后多选 = 一个进程 + 一条播放列表。`data/vsr-player.desktop.in`
+  里也写了这段理由，别"简化"回 `%f`。
 - **无参数启动 = idle**：只恢复上次播放列表（`restorePlaylistIdle()` 全 `loadfile … append`，mpv 无 current 条目 → 不解码、不建滤镜链、不 Load 引擎、不做续播 seek），按播放才 `resumeLastPath()` → `playlist-play-index` 载入，mpv 用 watch_later 自动恢复上次进度。命令行给了文件、或显式 `-- --pause=yes` → 立即载入（mpv 语义）。
 - 起因：曾有"启动暂停"实现（`pause=yes` 选项 + 启动即载入），但 mpv 精确 seek 会把"关键帧→目标位置"的帧**过完滤镜链再丢掉**（实测 `start=12.302`/关键帧 6.25s → 142 源帧、VFG 570 输出帧白跑、海报晚 1.6s）；日志里那批 `vfg-status` 是丢弃帧不是播放。完整测量与被否方案：`docs/memory/startup-idle-policy.md`。
 - idle 时 mpv 的 `pause` 初值为 false → `pause` 观察器按 `updatePlaying(!p && fileLoaded_)` 判定，否则 UI 未载入就显示"播放中"。
