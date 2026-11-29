@@ -276,7 +276,32 @@ vsr-player: ../video/mp_image.c:607: mp_image_crop: 断言 "x1 <= img->w && y1 <
 - 3D 的 eye 裁剪按**源帧轴**做（SBS 切左右、TAB 切上下）。若文件同时带旋转
   元数据（极少见），裁剪轴与旋转后的视觉轴不一致。
 - 直播/线性流与纯音频不启用（`isLiveSource` / 无视频轨）；网络点播允许（预览实例会自己再拉一次流）。
-- `bd://` 蓝光标题允许预览（本地 ISO），但每次取帧要走 libbluray 定位。
+- 光盘：**DVD 不做缩略图**（没有 playlist 概念）；蓝光按当前 playlist 预览，
+  每次取帧要走 libbluray 定位（见 §11.7）。
 - 预览实例软解：4K exact 精修偶发 >1 s。
 
 （补充）RPC `set-preview-thumbnails <0|1>`：等价右键菜单「界面 → 缩略图」。
+
+### 11.7 光盘缩略图（仅蓝光，2026-11-29）
+
+同进程里第二个 mpv 打开**光盘路径本身**会崩：libdvdread ≤ 7.1.1 的输入后端是进程级
+全局函数指针，主实例与预览实例混用 builtin / libdvdcss 后端 → `dvdcss_seek(NULL)`
+（根因与最小复现见 `AGENTS.md`「光盘」）。所以预览实例**永不打开光盘路径**，蓝光改走
+一条不经过 libdvdread 的入口：
+
+- 主实例在 `BD_EVENT_PLAYLIST` 变化时打一行 `MSGL_STATUS` 结构化日志
+  `bd-playlist: <N>`（`src/mpv/stream/stream_bluray.c`）；客户端
+  `PlayerViewModel::onDiscPlaylist()` 收下（`main.cpp` 的日志回调转发）。
+- 预览源 = `bd://mpls/<N>/<device>`：`device` 由 `blurayDeviceFor()` 按
+  `stream_bluray.c` 的 `bdmv_dir_stream_open` 规则归一（`.iso` / `BDMV` / 含 `BDMV`
+  的目录；`bd://` 条目从 URL 里取）。预览实例只解 m2ts，纯 libbluray。
+- 盘菜单期间（`discMenuActive`）不喂；正片开始时会再来一条 `bd-playlist:`。
+- 键是 **playlist 号**，不是 title/edition：BD-J 盘会给 Java 程序播 `01xxx` 副本
+  playlist（不在 title 列表里，`current-edition` 只能报合成「光盘菜单」）。
+- `disc-menu=yes` 打开盘时首播（first-play）阶段也可能出 `bd-playlist:`；那时若用户
+  正好悬停，预览会先开一次首播 playlist，进菜单后自动收回（缩略图面板随之隐藏）。
+- 懒加载：网络源与光盘都懒加载（光盘首次悬停才开第二条 playlist，避免盘在播首播/菜单
+  时多开一个 reading 会话）；本地普通文件仍然载入即预载。
+
+待实测（要真实盘/镜像）：`bd-playlist:` 是否每次都到（含 playlist 0）、预览实例在同一
+进程里开 `bd://mpls/<N>` 的失败模式、光盘 seek 延迟与首帧时间。
