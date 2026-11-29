@@ -1,4 +1,5 @@
 #include "BlurayDisc.h"
+#include "TimeFormat.h"
 #include "Log.h"
 
 #include <QDir>
@@ -11,11 +12,8 @@ namespace bdisc {
 
 QString formatDuration(qint64 ms)
 {
-    const qint64 s = ms / 1000;
-    const qint64 h = s / 3600, m = (s % 3600) / 60, sec = s % 60;
-    const auto p2 = [](qint64 v) { return QString::number(v).rightJustified(2, '0'); };
-    return h > 0 ? QString("%1:%2:%3").arg(h).arg(p2(m), p2(sec))
-                 : QString("%1:%2").arg(m).arg(p2(sec));
+    // Same clock text as everywhere else (h:mm:ss / m:ss) — see TimeFormat.h.
+    return vsrClockFromMs(ms);
 }
 
 bool isBlurayPath(const QString &path)

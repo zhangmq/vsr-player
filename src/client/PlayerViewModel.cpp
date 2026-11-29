@@ -8,6 +8,7 @@
 #include "FrucBackend.h"
 #include "HdrOutput.h"        // hdr::setUpconvertOptIn / setUpconvertLuminanceOverride
 #include "TrueHdrParams.h"    // TrueHDR 参数区间/默认值（客户端单一来源）
+#include "TimeFormat.h"       // 时钟文本单一事实源（h:mm:ss / m:ss）
 #include "Log.h"
 
 #include <QMetaObject>
@@ -46,14 +47,6 @@ int64_t steadyNowMs() {
 // 静音前音量下限：进入静音时音量低于此值则记录此值——
 // 退出静音后保证可听（不记录 0/微小的 slider 残值）。
 constexpr double kMinUnmuteVolume = 0.05;
-
-QString fmtTime(int64_t ms) {
-    int64_t s = ms / 1000;
-    return QString("%1:%2:%3")
-        .arg(s / 3600,       2, 10, QChar('0'))
-        .arg((s % 3600) / 60, 2, 10, QChar('0'))
-        .arg(s % 60,         2, 10, QChar('0'));
-}
 
 /// 空状态卡里显示的源名：本地取文件名、URL/协议路径原样（QML 侧 elideMiddle）。
 QString sourceLabel(const QString &path) {
@@ -3656,7 +3649,7 @@ std::string PlayerViewModel::osdTextString() {
     lines << tag(tr("Speed")) + QStringLiteral("%1×").arg(speed_.load(), 0, 'f', 2);
 
     lines << tag(tr("Time")) + QStringLiteral("%1 / %2")
-        .arg(fmtTime(currentTime_.load())).arg(fmtTime(duration_.load()));
+        .arg(formatTime(currentTime_.load())).arg(formatTime(duration_.load()));
 
     // Frames：段内统计（rendered 客户端计数 / dropped 差值）
     lines << tag(tr("Frames")) + QStringLiteral("rendered %1  dropped %2")
@@ -4183,10 +4176,7 @@ void PlayerViewModel::setPreviewEnabled(bool on) {
 }
 
 QString PlayerViewModel::formatTime(qint64 ms) const {
-    if (ms <= 0) return QStringLiteral("0:00");
-    const qint64 s = ms / 1000;
-    const qint64 m = s / 60;
-    return QStringLiteral("%1:%2").arg(m).arg(s % 60, 2, 10, QLatin1Char('0'));
+    return vsrClockFromMs(ms);   // single source of truth: TimeFormat.h
 }
 
 QString PlayerViewModel::chapterTitleAt(qint64 ms) const {

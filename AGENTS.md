@@ -500,6 +500,17 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 - **损坏文件的硬解回退 = mpv 原生行为，接受**（2026-10-24 用户定）：`hwdec-software-fallback` 默认 3 连错（`AVERROR_INVALIDDATA` 也算）→ `force_fallback()` 永久软解；实测 h264 空洞冻结 9.2s（新软解器等关键帧）vs 保持硬解 4.1s。mpv 判据不区分"码流坏/硬件坏"，属上游设计；不做本地补丁，也不改 UI 的 "software-only" 判定（回退后按钮仍禁用，重开文件即恢复硬解）。
 
 
+### 时间文本：单一事实源 `src/client/TimeFormat.h`（2026-11-29）
+
+全 UI 的时钟文本只有一种格式：**≥1 小时用 `h:mm:ss`，否则 `m:ss`**（与光盘 title 行、
+章节行一直以来的显示一致）。C++ 用 `TimeFormat.h` 的 `vsrClockFromMs/FromSeconds`，
+QML 用 `viewModel.formatTime(ms)`（Q_INVOKABLE，薄封装）。
+覆盖：底栏 `当前 / 总长`、进度条悬停气泡、OSD 的 `Time` 行、章节行、3D 音量/进度条、光盘
+title 枚举日志。
+⚠ **不要在任何文件里再写一遍同样的换算**（改之前有 4 份：`formatTime` 只有 `m:ss` 导致
+1:37:47 的片子显示成 `97:47`、OSD 用零填充 `HH:MM:SS`、章节行与 3D 条各写一份 QML 版）。
+OSD 以前是 `00:03:12 / 01:18:30`，现在与其它处一致（`3:12 / 1:18:30`）。
+
 ### 启动与会话行为（2026-10-17）
 
 - **命令行输入 = 播放列表（mpv 语义，2026-10-18）**：位置参数与 `--playlist <file|->` 按**出现顺序**登记（`Options::Input`）；`--playlist` 的内容在展开时插入它出现的位置。多条 → 首条 `loadfile`（replace + 播放）+ 其余 `loadfile … append`（`MpvController::appendFile`）。播放列表文件 = m3u/纯文本（跳过空行与 `#` 注释，去行尾 CR），`-` = 从 stdin 读到 **EOF**（ff2mpv wrapper 的 `--playlist=-` 就是这条；交互式终端下别用，会一直等）。给了输入就**不**走 idle 恢复、也不恢复上次列表；展开后为空 → 不载入媒体（对齐 mpv 空列表 → idle）。展开在读入时做（`main.cpp: expandInputs()`），`Options::parse` 保持纯字符串解析、不做 I/O。
