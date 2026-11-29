@@ -154,10 +154,52 @@ full-then-standard)
     [ -d "$H/.local/lib/qt6" ] && bad "qt6 tree left" || ok "qt6 tree removed"
     ;;
 
+
+dep-hints)
+    H="$ROOT/scripts/dep-hints.sh"
+    [ -x "$H" ] || { bad "dep-hints.sh missing"; exit 1; }
+    out="$(printf 'libavcodec.so.63 libmpv.so.2\nlibplacebo.so.387 mpv-vsr\n' | VSR_PM=pacman VSR_QUERY=0 "$H")"
+    grep -q 'sudo pacman -Syu ffmpeg libplacebo' <<<"$out" && ok "pacman command" || bad "pacman command: $out"
+    grep -q 'partial upgrade' <<<"$out" && ok "pacman -Syu note" || bad "missing -Syu note"
+    out="$(printf 'libavcodec.so.63 libmpv.so.2\n' | VSR_PM=apt VSR_QUERY=0 "$H")"
+    grep -q 'apt-file' <<<"$out" && ok "apt suggests apt-file" || bad "apt hint missing"
+    out="$(printf 'libno-such.so.9 vsr-player\n' | VSR_PM=dnf VSR_QUERY=0 "$H")"
+    grep -q 'unresolved: libno-such.so.9' <<<"$out" && ok "dnf unresolved" || bad "dnf unresolved text"
+    grep -q 'full tarball' <<<"$out" && ok "points at full/source" || bad "no full/source advice"
+    ;;
+
+deps-guidance)
+    need_pkg || exit 0
+    P="$BASE/pkg6"; rm -rf "$P"; mkdir -p "$P"; tar -xJf "$STD_PKG" -C "$P"
+    P="$(find "$P" -maxdepth 1 -mindepth 1 -type d | head -1)"; setup_or_die "$P" "$STD_PKG"
+    # A soname nothing can provide: ldd/manifest must fail and the guidance must
+    # name it instead of dumping 63 raw lines at the user.
+    printf 'libvsr-does-not-exist.so.9 libmpv.so.2 /usr/lib/libvsr-does-not-exist.so.9\n' \
+        >> "$P/lib/vsr-player/deps.manifest"
+    H="$BASE/h8"; rm -rf "$H"; mkdir -p "$H"
+    rc=$(run "$BASE/p8.log" HOME="$H" -- "$P/install.sh" --no-vfx)
+    [ "$rc" != 0 ] && ok "fails (rc=$rc)" || bad "bogus dep installed"
+    grep -q 'dependency guidance:' "$BASE/p8.log" && ok "guidance printed" || bad "no guidance"
+    grep -q 'unresolved: libvsr-does-not-exist.so.9' "$BASE/p8.log" && ok "names the bad soname" || bad "bad soname not named"
+    grep -q 'full tarball' "$BASE/p8.log" && ok "full/source advice" || bad "no advice"
+    ;;
+
+ffmpeg-major)
+    need_pkg || exit 0
+    P="$BASE/pkg7"; rm -rf "$P"; mkdir -p "$P"; tar -xJf "$STD_PKG" -C "$P"
+    P="$(find "$P" -maxdepth 1 -mindepth 1 -type d | head -1)"; setup_or_die "$P" "$STD_PKG"
+    [ -f "$P/lib/vsr-player/VSR-FFMPEG-MAJOR" ] || { bad "package lacks VSR-FFMPEG-MAJOR"; exit 1; }
+    ok "package records FFmpeg major ($(cat "$P/lib/vsr-player/VSR-FFMPEG-MAJOR"))"
+    printf '55\n' > "$P/lib/vsr-player/VSR-FFMPEG-MAJOR"
+    H="$BASE/h9"; rm -rf "$H"; mkdir -p "$H"
+    rc=$(run "$BASE/p9.log" HOME="$H" -- "$P/install.sh" --no-vfx)
+    [ "$rc" = 0 ] && ok "install still succeeds" || bad "exit $rc"
+    grep -q 'FFmpeg major mismatch' "$BASE/p9.log" && ok "mismatch warning" || bad "no mismatch warning"
+    ;;
 all)
     # 每个用例是独立进程（计数器各自归零），这里只做汇总退出码。
     rc_all=0
-    for c in pkg-fresh pkg-rerun pkg-upgrade-junk home-empty pkg-broken dev-novfx full-then-standard; do
+    for c in pkg-fresh pkg-rerun pkg-upgrade-junk home-empty pkg-broken dev-novfx full-then-standard dep-hints deps-guidance ffmpeg-major; do
         echo "== $c"
         "$0" "$c" || rc_all=1
     done

@@ -354,8 +354,15 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   Qt 插件/QML 目录改为"旁路建好再整目录 rename"。空 `HOME` 直接拒绝（否则路径退化成 `/.local`、
   `rm -rf $VFX_SIBLING` 指向 `/nvidia_vfx.libs`）。full→standard 升级会移除旧的捆绑 Qt
   （否则 RUNPATH 顶替系统 Qt，跨 6.12.x 混装 = `QObjectPrivate … private API` 崩溃）。
-  回归用例：`tests/install/install_cases.sh`（隔离 HOME，7 个用例；本机 35 条断言、无 N 卡机器
-  30 条，均通过）。
+  回归用例：`tests/install/install_cases.sh`（隔离 HOME，10 个用例；本机 47 条断言、无 N 卡机器
+  42 条，均通过）。
+  ⚠ 缺依赖时的指引 = `scripts/dep-hints.sh`（随包分发，只打印**绝不安装**）：优先问包管理器
+  谁提供该 soname（`pacman -F` / `dnf repoquery --whatprovides` / `zypper what-provides` /
+  `apt-file`），pacman 另有静态兜底表（用 `pacman -Qo` 实测出来的）；查不到就直接说"没有这个
+  ABI，用 full 包或源码"。pacman 必须提示 `-Syu`（`-S` 是部分升级）。包内
+  `lib/vsr-player/VSR-FFMPEG-MAJOR` 由 `build_release.sh` 从 libmpv NEEDED 生成 ——
+  install.sh 的"运行时 FFmpeg major ≠ 构建 major"警告依赖它，此前是**双料死代码**
+  （文件没人生成 + ldd 查的是去版本化名 `libavcodec.so`，而包里实际是 `libavcodec.so.63`）。
 - 无 N 卡机器的测试构建：`NO_RTX=1 MPV_BUILD_DIR=build/mpv-nortx bash scripts/build_mpv.sh` +
   `VSR_MPV_BUILD=build/mpv-nortx bash scripts/install.sh --dev --no-rtx`（详见脚本头注释）。
 - 验证（2026-11-28，dev 构建）：① 真实显存饥饿（`build/scratch/gpu_hog` 压到 free≈640 MiB，

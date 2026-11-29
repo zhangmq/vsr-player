@@ -610,6 +610,18 @@ echo "--- [6/6] verify ---"
 # 依赖可解析性：standard 包不捆 FFmpeg/CUDA/Qt，靠系统提供 —— 若系统 soname 与
 # 构建机不一致，这里必须**明确失败**（否则表现为"双击没反应"，用户无从判断）。
 # 与 VFX 的策略一致：要么装成，要么明确报错。
+declare -A MISSING_WHO=()
+add_missing() {  # add_missing <soname> <who...>（去重，供 dep-hints.sh 汇总）
+    local son="$1" who; shift
+    for who in "$@"; do
+        [ -n "$who" ] || continue
+        case " ${MISSING_WHO[$son]:-} " in
+            *" $who "*) ;;
+            *) MISSING_WHO[$son]="${MISSING_WHO[$son]:-}${MISSING_WHO[$son]:+ }$who" ;;
+        esac
+    done
+}
+
 ldd_check() {  # ldd_check <二进制> <显示名>
     local bin="$1" name="$2" missing soname who
     [ -x "$bin" ] || return 0
@@ -626,6 +638,7 @@ ldd_check() {  # ldd_check <二进制> <显示名>
         [ -f "$LIB_DIR/deps.manifest" ] && \
             who="$(awk -v s="$soname" '$1==s{printf "%s ", $2}' "$LIB_DIR/deps.manifest" \
                    | sed 's/[[:space:]]*$//')"
+        add_missing "$soname" "$name" ${who//,/ }
         if [ -n "$who" ]; then
             echo "     $soname (needed by $who)" >&2
         else
@@ -658,6 +671,7 @@ manifest_check() {  # 依赖清单逐项校验（standard 契约："不符合就
             continue
         fi
         missing+="     $soname (needed by $needed_by; build host: $buildpath)"$'\n'
+        add_missing "$soname" ${needed_by//,/ }
         n=$((n+1))
     done < "$mf"
     if [ "$n" -gt 0 ]; then
@@ -714,13 +728,26 @@ if [ "$LDD_OK" -eq 0 ] && [ -f "$COMPAT_SH" ]; then
         echo "  → re-checking"; run_checks
     fi
 fi
-# 跨 major 的可见性：standard 不捆 FFmpeg，NEEDED 也没有版本号了 —— 拿构建期
-# 记录的主版本对照目标机实际装的 libavcodec，不一致必须说出来（能加载 ≠ 行为对：
-# ABI 结构体变化不会体现为 undefined symbol）。
+# 还缺依赖：给出按发行版解析过的安装指引（只打印，绝不自动安装）。
+# 放在 soname-compat 尝试之后——兼容软链修好了就不该再提装包。
+if [ "$LDD_OK" -eq 0 ] && [ "${#MISSING_WHO[@]}" -gt 0 ]; then
+    HINTS="$SRC/dep-hints.sh"
+    [ -f "$HINTS" ] || HINTS="$SRC/scripts/dep-hints.sh"
+    if [ -f "$HINTS" ]; then
+        echo "  → dependency guidance:"
+        for s in "${!MISSING_WHO[@]}"; do
+            printf '%s %s\n' "$s" "${MISSING_WHO[$s]}"
+        done | sort | bash "$HINTS" || true
+    fi
+fi
+
+# 跨 major 的可见性：standard 不捆 FFmpeg —— 拿构建期记录的主版本对照目标机
+# 实际装的 libavcodec，不一致必须说出来（能加载 ≠ 行为对：ABI 结构体变化不会
+# 体现为 undefined symbol）。
 FF_EXP_FILE="$LIB_DIR/VSR-FFMPEG-MAJOR"
 if [ -f "$FF_EXP_FILE" ]; then
     FF_WANT="$(tr -d '[:space:]' < "$FF_EXP_FILE")"
-    FF_SO="$(ldd "$BIN_DIR/vsr-player" 2>/dev/null | awk '$1=="libavcodec.so"{print $3; exit}' || true)"
+    FF_SO="$(ldd "$BIN_DIR/vsr-player" 2>/dev/null | awk '$1 ~ /^libavcodec\.so\./ {print $3; exit}' || true)"
     FF_HAVE=""
     [ -n "$FF_SO" ] && FF_HAVE="$(readelf -d "$FF_SO" 2>/dev/null \
         | sed -n 's/.*(SONAME).*\[libavcodec\.so\.\([0-9]*\)\].*/\1/p')"
