@@ -2,11 +2,12 @@
 
 > 本文件由 DeepSeek Harness 转写：来源 = 开发机上的 Claude Code 会话记忆（已筛选：保留知识/经验类 6 个主题，移除过程性/过期记录；清洗隐私/密钥后拉入仓库 `docs/memory/`）+ 原 `CLAUDE.md`（已于 2026-08 删除，信息脱节），并已对照 master 代码（`7bae9ce`）修正其中的失效/冲突信息。
 >
-> **⚠ 当前在办（接手先读）**：**0.8.0 已发布**（tag `v0.8.0` = `130649b`；standard ~7 MB /
-> full ~81 MB 两个包）。master 在此之上还有 PR #82（install 修复，已合）与 PR #83
-> （no-rtx 的 `hwdec` 自适应 + vfg 构建不再探测 TRT，待合）。**no-rtx 仍只支持源码安装**
-> （`NO_RTX=1` 构建 + `install.sh --dev --no-rtx`），不随发行包分发；下一步是把 libmpv 的
-> `libcuda`/`libnvrtc` NEEDED 改成运行时 dlopen，让 standard 包也能在无 N 卡机器上启动。
+> **⚠ 当前在办（接手先读）**：**0.8.0 已发布**（tag `v0.8.0` = `130649b`）；**下一个是 0.8.1**
+> （版本号已在 `meson.build` 里 bump）。PR #82（install 修复）、#83（no-rtx 的 `hwdec` 自适应 +
+> vfg 不再探测 TRT）已合入 master；**PR #84 是 0.8.1 的主体**：libmpv 的 `libcuda`/`libnvrtc`
+> 改为运行时 dlopen（standard 包从此能在无 N 卡机器上启停）、`cuCtxCreate` 参数顺序修复、
+> install.sh 审计（原子拷贝/空 HOME/旧 Qt/清残留/英文输出/按发行版给依赖命令）+ 回归套件。
+> **no-rtx 仍只支持源码安装**（`NO_RTX=1` + `install.sh --dev --no-rtx`），不随包分发。
 > 测试与构建命令见 `wiki/Development.md` 与 `README.md`；发布流程见本文件
 > 「版本号先对齐」「发版说明」两条。
 > （临时交接文档一律写在本地 `docs/handover/`、**用完即删**——它不随仓库分发，留着只会
