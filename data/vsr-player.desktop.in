@@ -9,9 +9,13 @@ GenericName[zh_CN]=视频播放器
 Comment=Video player with NVIDIA VFX AI super-resolution and frame interpolation
 Comment[zh_CN]=带 NVIDIA VFX AI 超分与插帧的视频播放器
 # @EXEC@ 由 scripts/install.sh 替换为安装后的绝对路径（不依赖 PATH）；
-# %f = 单个文件/目录（播放器支持目录 → 展开为播放列表）。
-# 不用 %U/%F：命令行只接受一个位置参数（多文件会 error: multiple video files）。
-Exec=@EXEC@ %f
+# %U = 多个文件/目录（URL 形态）。必须是 %U/%F：KService::allowMultipleFiles()
+# 只在 Exec 里出现 %U/%F 时为真，而 KIO 的 ApplicationLauncherJob 对"多选后
+# 打开"的判据正是 `urls.count() > 1 && !allowMultipleFiles()` —— 写 %f 就会
+# **每个文件起一个进程**（Dolphin 里多选 → 右键打开 → 多个播放器实例）。
+# 命令行本身从 0.3.0 起就按 mpv 语义接受多个位置参数：首条播放、其余入队，
+# 目录交给 mpv 展开，file:// URL 在 PlayerViewModel::openFiles 里转成本地路径。
+Exec=@EXEC@ %U
 TryExec=@EXEC@
 Icon=vsr-player
 Terminal=false
