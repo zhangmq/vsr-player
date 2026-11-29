@@ -21,7 +21,7 @@
 #include "FrucBackend.h"   // 档位默认值/合法性（单一来源，见 fruc::kMaxFpsDefault）
 
 class MpvController;
-class PreviewThumbnailer;
+class PreviewWorker;
 
 /// Single source of truth for all UI state.
 ///
@@ -207,7 +207,7 @@ class PlayerViewModel : public QObject {
     // currentIndex 由 PlaylistModel 自带 currentIndexChanged，切歌不再
     // 触发列表 reset（旧实现 QStringList 属性 + 共用 NOTIFY 全量重建）。
     Q_PROPERTY(PlaylistModel* playlistModel READ playlistModel CONSTANT)
-    // ── 进度条缩略图（PreviewThumbnailer：进程内第二个 libmpv + 软件渲染）──
+    // ── 进度条缩略图（子进程里跑第二个 libmpv + 软件渲染，见 PreviewWorker.h）──
     /// 每产出一张新图 +1：QML 用它当 image://vthumb/<serial> 的缓存破坏键。
     Q_PROPERTY(quint64 previewSerial READ previewSerial NOTIFY previewImageChanged)
     /// 当前缩略图尺寸（QML 按它算面板宽高比；无图时为空）。
@@ -260,9 +260,13 @@ class PlayerViewModel : public QObject {
     /// 覆盖用（跳过后面的换算），**不开放 UI、不落盘**（用户 2026-11-15）。
     Q_PROPERTY(int previewThumbWidth READ previewThumbWidth WRITE setPreviewThumbWidth
                NOTIFY previewThumbWidthChanged)
-    /// 缩略图**面板**宽（Qt 逻辑像素，固定 192）。QML 用它定组件几何，
-    /// 图片本身按 `previewThumbWidth`（= 本值 × DPR）渲染，HiDPI 下才不糊。
-    Q_PROPERTY(int previewThumbLogicalWidth READ previewThumbLogicalWidth CONSTANT)
+    /// 缩略图**面板长边上限**（Qt 逻辑像素，258 = 108 的 2.39 倍；更宽/更高的画面
+    /// 整体缩小、保持比例）。用户 2026-11-30 定（dpr2 时 516）。
+    Q_PROPERTY(int previewThumbLogicalMaxLongEdge READ previewThumbLogicalMaxLongEdge CONSTANT)
+    /// 缩略图**面板短边**（Qt 逻辑像素，固定 108 = 原 192×9/16 的高度）。
+    /// 用户 2026-11-30：按**短边**定尺寸——横屏固定高、竖屏固定宽，长边按画面
+    /// 宽高比算；按宽度定会让竖屏太小、按高度定会让竖屏只剩一条。
+    Q_PROPERTY(int previewThumbLogicalShortEdge READ previewThumbLogicalShortEdge CONSTANT)
     /// 当前文件的章节（[{time: 秒, title: 文本}]，mpv chapter-list 镜像）
     Q_PROPERTY(QVariantList chapters READ chapters NOTIFY chaptersChanged)
     /// 测试钩子：伪造"指针悬停在进度条某时间"。Wayland 下无法程序化移动
@@ -562,8 +566,14 @@ public:
     /// 缩略图的**渲染**宽（物理像素）：逻辑宽 × DPR，不随窗口尺寸变化
     /// （用户 2026-11-15 取消了"按窗口比例 + 上下限"）。
     int previewThumbWidth() const { return previewThumbWidth_; }
-    /// 缩略图**面板**宽（逻辑像素）：固定 192（kThumbLogicalWidth）。
+    /// 缩略图**面板短边**（逻辑像素）：固定 108（kThumbLogicalShortEdge）。
+    int previewThumbLogicalShortEdge() const { return kThumbLogicalShortEdge; }
+    /// 缩略图**面板长边上限**（逻辑像素）：258（kThumbLogicalMaxLongEdge）。
+    int previewThumbLogicalMaxLongEdge() const { return kThumbLogicalMaxLongEdge; }
+    /// 面板**16:9 等效宽度**（逻辑像素，192）：RPC/旧脚本的兼容口径，QML 已不用。
     int previewThumbLogicalWidth() const { return kThumbLogicalWidth; }
+    /// 渲染**短边**（物理像素）= 16:9 等效渲染宽 × 9/16（预览实例按它定尺寸）。
+    int thumbRenderShortEdge() const;
     /// QML 上报所在窗口的 devicePixelRatio（换屏/缩放到别的 DPI 时重算渲染宽）。
     Q_INVOKABLE void noteDevicePixelRatio(qreal dpr);
     /// 当前生效的 DPR（RPC/日志用；渲染宽 = 逻辑宽 × 它）
@@ -591,9 +601,10 @@ public:
     /// 冷缓存预热期间调用：空状态卡进入 opening（1），文案说明在编译 AI 内核。
     /// 载入被推迟到预热结束，这期间既不是 idle 也不是 playing（见 main.cpp）。
     void notePrewarm();
-    /// benchmark / 关闭开关：整个取帧功能停用（实例销毁）。
+    /// benchmark / 关闭开关：整个取帧功能停用（预览子进程退出）。
     void setPreviewEnabled(bool on);
-    PreviewThumbnailer *thumbnailer() const { return preview_; }
+    /// 预览后端（诊断/RPC 用；见 PreviewWorker.h）。
+    PreviewWorker *thumbnailer() const;
 
     MpvController *mpv() const { return mpv_; }
 
@@ -935,9 +946,14 @@ private:
 
     /// 把当前文件/3D 布局/旋转/HDR 推给缩略图实例（参数不变时是空操作）。
     void updatePreviewSource();
-
+    /// 网络源预览的停留门控：悬停停住 kNetworkPreviewDwellMs 才去拉流。
+    void startNetworkPreviewDwell(qint64 ms);
+    void onPreviewDwellTimeout();
     MpvController *mpv_ = nullptr;
-    PreviewThumbnailer *preview_ = nullptr;   ///< 懒创建；benchmark 下不创建
+    /// 预览后端：第二个 libmpv 只跑在**子进程**里（见 PreviewWorker.h）。
+    /// 主进程不创建任何预览实例——预览侧再怎么崩也带不走播放器；DVD 另外还
+    /// 需要进程隔离（libdvdread <= 7.1.1 的输入后端是进程级全局的）。
+    PreviewWorker *preview_ = nullptr;
     bool previewThumbnails_ = true;
     bool menuHideInvalid_ = false;
     bool show3dMenu_ = true;
@@ -950,11 +966,15 @@ private:
     int previewThumbWidth_ = 320;
     int thumbWidthOverride_ = 0;   ///< >0 = RPC 显式指定（渲染像素，测试用）
     qreal dpr_ = 1.0;              ///< QML 上报的窗口 DPR（默认 1）
-    /// 渲染宽：覆盖优先，否则 kThumbLogicalWidth × DPR
+    /// 渲染宽（16:9 等效，物理像素）：覆盖优先，否则 kThumbLogicalWidth × DPR
     int thumbRenderWidth() const;
 public:
-    /// 面板逻辑宽（Qt 逻辑像素，单一事实源）：组件尺寸按它定，图片按它×DPR 渲
-    /// 用户 2026-11-15：取消窗口比例后先试 240，再调 **192**。
+    /// 面板逻辑**短边**（Qt 逻辑像素，单一事实源）：组件短边按它定，图片按它×DPR 渲。
+    /// 108 = 原固定宽 192 的 16:9 高度（用户 2026-11-30：改成按短边定尺寸）。
+    static constexpr int kThumbLogicalShortEdge = 108;
+    /// 长边上限（逻辑 px）：258 = 108 × 2.39（用户 2026-11-30 定；dpr2 时 516）。
+    static constexpr int kThumbLogicalMaxLongEdge = 258;
+    /// 原"固定宽"口径保留给 RPC/覆盖值：192 = 16:9 等效宽度（= 高度 × 16/9）。
     static constexpr int kThumbLogicalWidth = 192;
 private:
     bool previewEnabled_ = true;              ///< benchmark/关闭开关
@@ -988,6 +1008,8 @@ private:
     /// 蓝光缩略图的源：`bd://mpls/<当前 playlist>/<设备>`；空 = 不适用
     ///（不是蓝光 / 还没收到 playlist 号 / 认不出设备）。**绝不返回光盘路径本身**。
     QString discPreviewSource() const;
+    /// DVD 的预览源 `dvd://<title>/<device>`（标题号来自主实例的 current-edition）。
+    QString dvdPreviewSource() const;
     int mediaPhase_ = 0;             ///< 见 mediaPhase Q_PROPERTY
     /// 主实例正在播的蓝光 playlist 号（`bd-playlist:` 行，见 onDiscPlaylist）。
     /// -1 = 不是蓝光（DVD 没有 playlist 概念）→ 预览实例不开这张盘。
@@ -1203,6 +1225,9 @@ private:
     //（音频每条都会让 mpv 重新对齐音画，逐条发会反复重同步）。
     // 乐观值（subDelay_/audioDelay_）立即更新，UI 无延迟；脏标记决定要不要发。
     QTimer delaySendTimer_;
+    /// 网络源预览"停留门控"（第一次悬停 → 停住 N ms 才加载，见 .cpp 的常量）。
+    QTimer previewDwellTimer_;
+    qint64 pendingNetworkHoverMs_ = -1;
     bool delaySubDirty_ = false;
     bool delayAudioDirty_ = false;
     void flushDelayWrites();

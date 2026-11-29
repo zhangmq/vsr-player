@@ -11,7 +11,8 @@ Item {
     anchors.fill: parent
 
     // ── 缩略图：组件按逻辑尺寸，图片按 DPR 渲染（用户 2026-11-15）───────
-    // 面板宽固定 `PlayerViewModel::kThumbLogicalWidth`(192) 逻辑 px，预览实例实际
+    // 面板高固定 `PlayerViewModel::kThumbLogicalHeight`(108) 逻辑 px、宽随画面宽高比，
+    // 预览实例实际
     // 渲染宽 = 192 × DPR —— dpr=2 的屏上必须给 384 px 的纹理，否则 Image 被放大
     // 两倍显示、缩略图发糊。
     // ⚠ 只在"显示底栏/预览面板"的窗口上报：2D 是播放窗口，3D 是桌面 control 窗口；

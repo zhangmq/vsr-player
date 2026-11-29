@@ -2,13 +2,14 @@
 
 #include <QCache>
 #include <QImage>
+
+#include "PreviewSource.h"
 #include <QObject>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QSet>
 #include <QSize>
 #include <QString>
-#include <QWaitCondition>
 
 #include <atomic>
 #include <cstdint>
@@ -21,7 +22,10 @@ struct mpv_handle;
 struct mpv_render_context;
 struct mpv_event;
 
-/// 进度条缩略图（seekbar thumbnail）：**进程内第二个 libmpv 实例 + 软件渲染**。
+/// 进度条缩略图（seekbar thumbnail）：**第二个 libmpv 实例 + 软件渲染**。
+///
+/// 这份实现只在**预览子进程**里运行（`vsr-player --preview-worker <sock>`，
+/// 见 PreviewWorker.h / PreviewSource.h）；主进程不再创建预览实例。
 ///
 /// 为什么是这个形态（调研见 docs/seekbar-thumbnail-research.md）：
 ///  - mpv 没有内建的"进度条缩略图"功能，OSC 只定义了 `user-data/osc/draw-preview`
@@ -44,26 +48,10 @@ struct mpv_event;
 ///     偏差最多一个 GOP）；同一桶已有图直接复用。
 ///  2. 悬停静止 `kExactDelayMs` 后对同一目标补 `absolute+exact` 精修，
 ///     到达后替换显示（并标记该桶已精确）。
-class PreviewThumbnailer : public QObject {
+class PreviewThumbnailer : public PreviewSource {
     Q_OBJECT
 public:
-    struct Params {
-        QString path;      ///< 空 = 无媒体（卸载）
-        int width = 320;   ///< 目标宽（像素）；高度按画面宽高比算
-        int eye = -1;      ///< -1 = 不裁；0 = 左/上眼；1 = 右/下眼
-        int layout = 0;    ///< 0 = 左右（SBS）；1 = 上下（TAB）
-        bool half = false; ///< true = 源里每眼已被压扁一半（裁完要还原宽高比）
-        int rotate = 0;    ///< 菜单旋转角（叠加在文件元数据之上，交给 mpv）
-        bool hdr = false;  ///< 内容 HDR → 插 tonemap 链
-        /// 源是 yt-dlp 解析出来的（`stream-open-filename` 与 path 不同，
-        /// 如 YouTube）：预览实例要自己跑一次 yt-dlp，否则拿不到可播的直链。
-        bool ytdl = false;
-        /// 主实例的 HTTP 头（ytdl_hook 会按站点设 `user-agent` /
-        /// `http-header-fields` 的**文件级**选项）：预览实例必须带同样的头，
-        /// 否则 bilibili 这类 CDN 直接 403（2026-11-15 实测）。
-        QString userAgent;
-        QString headers;
-    };
+    using Params = PreviewParams;
 
     static constexpr qint64 kBucketMs = 2000;   ///< 缓存/请求的时间桶
     static constexpr int kExactDelayMs = 80;    ///< 静止多久后补精确 seek
@@ -83,34 +71,13 @@ public:
     /// GUI 线程：指针离开进度条（丢弃未完成的目标；在途命令自然结束）。
     void cancel();
 
-    /// 关掉整个功能（benchmark 模式）：不创建实例、忽略请求。
-    void setEnabled(bool on);
-    bool enabled() const { return enabled_; }
-
     QImage image() const;
-    QSize imageSize() const;
-    quint64 serial() const { return serial_.load(); }
 
     // ── 统计（RPC/测试）──
     QString sourcePath() const;
     bool hasSource() const { return haveSource_.load(); }
-    qint64 lastLatencyMs() const { return lastLatencyMs_.load(); }
-    quint64 framesProduced() const { return frames_.load(); }
-    quint64 cacheHits() const { return cacheHits_.load(); }
+    quint64 cacheHits() const override { return cacheHits_.load(); }
     QString lastError() const;
-
-    /// 每次"当前请求被满足"（出新图，或命中同一桶的缓存图）+1。
-    /// RPC/测试用它判断"这一请求已经有结果"，不依赖图像是否变化
-    /// （同一时间桶重复请求时不会重复上传纹理）。
-    quint64 servedEpoch() const { return servedEpoch_.load(); }
-
-    /// RPC/测试用：等待 servedEpoch 超过 afterEpoch，并取出当前图。
-    /// 在**非 GUI** 线程调用（内部只 sleep 在 QWaitCondition 上）。
-    bool waitForServe(quint64 afterEpoch, int timeoutMs, QImage *out);
-
-signals:
-    void imageChanged();
-    void stateChanged();
 
 private:
     // ── 内部（GUI 线程）──
@@ -126,6 +93,7 @@ private:
     void onSeekWatchdog();
     void renderFrame();      // update 回调 → GUI 线程
     void publish(const QImage &img, qint64 bucket, bool exact, qint64 ms);
+    void noteServed();
     void showCached(qint64 bucket);
     void clearCache();
     void setError(const QString &e);
@@ -179,17 +147,10 @@ private:
     QTimer *exactTimer_ = nullptr;
     QTimer *seekWatchdog_ = nullptr;   ///< 在途 seek 超时兜底
 
-    // 产物（GUI 写；RPC 线程可读）
+    // 产物（GUI 写；事件线程可读）
     mutable QMutex imageMutex_;
     QImage image_;
-    std::atomic<quint64> serial_{0};
-    std::atomic<quint64> servedEpoch_{0};
-    std::atomic<qint64> lastLatencyMs_{-1};
-    std::atomic<quint64> frames_{0};
     std::atomic<quint64> cacheHits_{0};
-    QWaitCondition frameReadyCond_;
-
-    std::atomic<bool> enabled_{true};
     std::atomic<bool> createdFailed_{false};
     mutable QMutex errMutex_;
     QString lastError_;

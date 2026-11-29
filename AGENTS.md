@@ -2,19 +2,6 @@
 
 > 本文件由 DeepSeek Harness 转写：来源 = 开发机上的 Claude Code 会话记忆（已筛选：保留知识/经验类 6 个主题，移除过程性/过期记录；清洗隐私/密钥后拉入仓库 `docs/memory/`）+ 原 `CLAUDE.md`（已于 2026-08 删除，信息脱节），并已对照 master 代码（`7bae9ce`）修正其中的失效/冲突信息。
 >
-> **⚠ 当前在办（接手先读）**：**0.8.0 已发布**（tag `v0.8.0` = `130649b`）；**下一个是 0.8.1**
-> （版本号已在 `meson.build` 里 bump）。PR #82（install 修复）、#83（no-rtx 的 `hwdec` 自适应 +
-> vfg 不再探测 TRT）已合入 master；**PR #84 是 0.8.1 的主体**：libmpv 的 `libcuda`/`libnvrtc`
-> 改为运行时 dlopen（standard 包从此能在无 N 卡机器上启停）、`cuCtxCreate` 参数顺序修复、
-> install.sh 审计（原子拷贝/空 HOME/旧 Qt/清残留/英文输出/按发行版给依赖命令）+ 回归套件、
-> 启动预热只在有 AI 设备时跑（无 N 卡机器不再每次启动白等、空状态卡不再假装"拖文件进来"）+
-> 空状态卡的 opening 态（见「启动与会话行为」）。
-> **no-rtx 仍只支持源码安装**（`NO_RTX=1` + `install.sh --dev --no-rtx`），不随包分发。
-> 测试与构建命令见 `wiki/Development.md` 与 `README.md`；发布流程见本文件
-> 「版本号先对齐」「发版说明」两条。
-> （临时交接文档一律写在本地 `docs/handover/`、**用完即删**——它不随仓库分发，留着只会
-> 变成过期信息；长期结论按第 12 条分流到本文件 / `docs/` / `wiki/`。）
->
 > **本文件是项目的唯一权威指令**。原 CLAUDE.md 含未同步的过时内容与幻觉断言历史（modeset、Wayland embedding 两处已被证伪），删除后不再有冲突源；引用任何技术事实前，仍先对照代码验证（通用"证据优先/结论先验证"原则见 `~/.dsh/AGENTS.md`）。
 
 ## 项目是什么
@@ -1022,10 +1009,27 @@ GPU 占用：1080p 每眼 SBS（VSR 直通）+ VFG×2 @60fps = **13%**（RTX 506
 
 ### 进度条缩略图（PreviewThumbnailer，2026-11-15）
 
+**网络源的停留门控（用户 2026-11-30 定）**：网络源**第一次悬停不立刻拉流**——停住
+500 ms（`kNetworkPreviewDwellMs`）才让子进程开第二路连接，扫过进度条直接取消。
+理由：每次悬停都会在远端多开一路连接、拉几 MB（实测 3 次悬停 ≈ 9.1 MB），扫一下就建连
+既浪费也像异常并发；用户否掉了"缩短闲置关闭"（频繁建连更像爬虫）。预览复用主实例已解析
+的 `stream-open-filename`，**不会**再跑一次 yt-dlp/取流 API。本地文件与光盘不走这条。
+
+**运行位置（用户 2026-11-30 定）**：**所有源**的预览实例都跑在**子进程**里
+（`vsr-player --preview-worker <sock>`，`PreviewWorker` 走 unix socket 收发 BGRA 帧），
+主进程不再建预览 mpv——预览侧崩了带不走播放器；DVD 开盘另需这层隔离（libdvdread
+进程级后端）。源的选择仍在 `PlayerViewModel::updatePreviewSource()`：文件路径 /
+`stream-open-filename`（网络）/ `bd://mpls/<N>` / `dvd://<current-edition>`。
+协议、生命期与实测见 `docs/seekbar-thumbnail-research.md` §11.8。
+
 **形态**（用户 2026-11-15 拍板，当天第二版调整）：鼠标悬停进度条 → 上方浮出**单帧**缩略图 +
 `时间 · 章节名`，跟指针水平移动、窗口边缘夹取；没有缩略图（网络流/纯音频/首帧未到）
 时退化成只显示时间的**小气泡**。**不做**拖动时整条缩略图带、不做后台 storyboard
 预生成。
+
+**位置**：贴进度条上沿、跟随指针水平居中，左右/上方都按**当前面板尺寸**夹取
+（面板高度随画面宽高比变）。⚠ 不要写死"最小 y"常量——面板本来就画在组件外（组件贴
+窗口底部），写死常量会把它压回底栏/屏幕外（2026-11-30 踩过：`Math.max(4, …)`）。
 
 **面板版式**（用户 2026-11-15 两次要求）：缩略图**无边框、无圆角、铺满整个组件**
 （`Image.fillMode: PreserveAspectCrop` + `clip`，不留内边距、不露 letterbox）；
@@ -1033,17 +1037,25 @@ GPU 占用：1080p 每眼 SBS（VSR 直通）+ VFG×2 @60fps = **13%**（RTX 506
 - **时间**（始终有）：纯黑底（`#000000`）文字块，**横向居中、贴图片底边**，宽度按文字
   自然宽度取（上限 = 图片宽），超宽 `elide: ElideRight`；
 - **章节名**（有章节才显示，否则整条不出现、不留空条）：**半透明黑底**
-  （`#cc000000`，能看到下面的画面）、**占满图片宽度**、**贴图片顶部、左对齐**
+  （`#4d000000`，30% 不透明；用户 2026-11-30 两次要求更透明）、**占满图片宽度**、**贴图片顶部、左对齐**
   （`text-align: left` + 左右各 6 px 内边距），超宽同样右侧省略。
   ⚠ 用户明确要求章节名**不要**和时间挤在同一行（2026-11-15）。
 只有"取不到图"的退化气泡还保留原来的小圆角深色底（那是另一个形态，不是缩略图面板）。
 
-**尺寸口径（用户 2026-11-15 明确）**：**组件几何按 Qt 逻辑像素，图片按逻辑宽 × DPR 渲染**。
-- 面板/组件逻辑宽 = **固定 192**（`PlayerViewModel::kThumbLogicalWidth`，头文件里是
-  唯一事实源；QML 读 `previewThumbLogicalWidth`）。
-- 预览实例的**渲染宽** = `192 × DPR`（`noteDevicePixelRatio`，QML 在
-  `Component.onCompleted` / `Screen.onDevicePixelRatioChanged` 上报所在窗口的
-  `Screen.devicePixelRatio`）→ dpr=2 时出 384 px 纹理。⚠ 只给 192 px 纹理的话，
+**尺寸口径（用户 2026-11-15 定，2026-11-30 改为按「短边」）**：**组件几何按 Qt 逻辑像素，
+图片按逻辑尺寸 × DPR 渲染**；**短边固定、长边随画面宽高比**（横屏看高、竖屏看宽）。
+- 面板/组件逻辑**短边** = **固定 108**（`PlayerViewModel::kThumbLogicalShortEdge`，头文件
+  里是唯一事实源；QML 读 `previewThumbLogicalShortEdge`）：横屏 `高=108、宽=108×比例`，
+  竖屏 `宽=108、高=108/比例`。108 = 原固定宽 192 的 16:9 高度。
+  **长边上限 = 258 逻辑 px**（`kThumbLogicalMaxLongEdge` = 108×2.39，用户 2026-11-30 定；
+  dpr2 时 516）：宽高比超过 2.39 的画面**整体缩小、保持比例**（4:1 → 258×64 逻辑），
+  不会被拉成一条。
+  演进：先固定宽 192（4:3/竖屏偏大、宽银幕偏小）→ 改固定高 108（竖屏只剩 61 宽，
+  太小）→ **固定短边 108**（用户 2026-11-30 拍板；16:9 与 9:16 面积相同）。
+- 预览实例的**渲染短边** = `108 × DPR`（16:9 等效渲染宽 `192 × DPR` 的 9/16；
+  `noteDevicePixelRatio` 里 QML 在 `Component.onCompleted` /
+  `Screen.onDevicePixelRatioChanged` 上报所在窗口的 `Screen.devicePixelRatio`）→
+  dpr=2 时短边 216 px（16:9 = 384×216、9:16 = 216×384）。⚠ 只给 108 px 纹理的话，
   dpr=2 的屏上 Image 会被放大 2 倍显示，缩略图（尤其画面里的字幕/台标）发糊。
 - 只由**显示底栏的那个窗口**上报 DPR（`ownsUiChrome = controlMode || !stereo.active`）：
   2D 是播放窗口、3D 是桌面 control 窗口；presentation 窗口没有进度条，别让它
@@ -1057,7 +1069,7 @@ GPU 占用：1080p 每眼 SBS（VSR 直通）+ VFG×2 @60fps = **13%**（RTX 506
 也让面板尺寸可预期、测试口径唯一。
 ⚠ 因此**没有**"QML 上报窗口宽 → C++ 重算"这条链路（`noteWindowWidth` 已删），
 面板宽度不随窗口尺寸变化；DPR 变化（换屏/系统缩放）会重算渲染宽并清缓存重渲。
-RPC `set-preview-width` 是**渲染像素**的显式覆盖（测试/脚本用，不落盘、跳过 DPR
+RPC `set-preview-width` 仍按**16:9 等效渲染宽**覆盖（测试/脚本用，不落盘、跳过 DPR
 换算、clamp 160–640）；`get-preview-state` 同时给 `width`(渲染)/`logicalWidth`/
 `dpr`；旧设置键 `previewThumbWidth` 已弃用。
 
@@ -1095,25 +1107,29 @@ RPC `set-preview-width` 是**渲染像素**的显式覆盖（测试/脚本用，
 3. **half（每眼被压扁）必须 `setsar=1`**：crop 会把像素宽高比设为 1:2 以保持显示比，
    漏掉 `setsar=1` 时 mpv 的 `dw/dh` 再乘一次（640×360 → 640×720，缩略图变竖条）。
 
-**边界**：纯音频（无视频轨）不启用；直播只用 mpv 的通用信号 `isLiveSource()`
-（`seekable=no` 或 seek 失败后确认的线性源）排除。**光盘必须排除在"线性流"之外**：
+**边界**：纯音频（无视频轨）不启用；**直播流不再预先排除**（用户 2026-11-30 定：
+直播判据不可靠，一律"能不能拿到图"说话——预览实例 seek 成功就出图，失败就只剩
+时间气泡）。**光盘必须排除在"线性流"之外**：
 mpv 0.42 的 `demux_disc.c` 自己写着 `partially_seekable = !is_cdda`（定位归盘 VM 管），
 所以每张盘都报 `partially-seekable=yes`；若照 `isLiveSource()` 归类，一张盘会被当成直播
 ——盘的 watch_later 被删（永远不续播）、开播的 `--pause=yes` 被撤销、缩略图被判据
 `!isLiveSource()` 永久关掉（2026-11-29 实测：每张盘 FILE_LOADED 后必打
 `live/linear source (not seekable)`，缩略图在第一次 playlist 变化时被收回）。
-判据用 mpv 的 `file-format == "disc"`（`onFileLoadedFromEventThread`），并在
-`markLiveSource()` 里再兜一层（"Cannot seek" 那条路径也不能把盘打成直播）。
+⚠ **2026-11-30 更正**：`file-format == "disc"` 那条补丁已删——判据本身改成
+**只认 `seekable == false`**（`partially-seekable` 不是"直播"信号：它的语义是
+"能 seek，但只在本段/本 title 内"，正是续播与缩略图需要的；mpv 对每张盘都报
+`partially-seekable=yes`，`--force-seekable` 也走这条）。真正的直播流通常仍报
+`seekable=yes`，靠 `"Cannot seek"` → `noteLiveSeekFailure()` → `markLiveSource()`
+那条路径识别；`markLiveSource()` 里保留 `isDiscPath()` 兜底（盘菜单/盘 VM 拒绝
+seek 也会打 "Cannot seek"）。
 
-⚠ **直播流的缩略图"不可信"（2026-11-15 用户定：判不准就不做控制）**：试过两道额外判据都被否：
-- **`duration > 0` 才算点播**：会误伤 HLS **点播**（实测 mux 的 HLS VOD `duration` 也是 `None`）；
-- **"时长在增长"= 直播**：bilibili 直播确实是从 14.5→17.6→21.1s 增长（且 `seekable=yes`），
-  但这条属于**站点行为特征**，且会在点播解析阶段误触发（实测把 bilibili 点播误判成直播、
-  缩略图全没了）。
-
-结论：**不再按站点/时长特征猜直播**，只保留 `isLiveSource()`；因此当 mpv 把某个直播流报成
-`seekable=yes` 时（bilibili 直播就是），进度条悬停会出图，**这张图对直播没有意义**，
-文档层面标注即可。其余说明：；**网络点播（HTTP/HLS VOD，可 seek）允许**（用户 2026-11-15 报"网络流无法生成
+⚠ **预览不再看直播判据（2026-11-30 用户定）**：以前试过的两条直播判据都不成立——
+`duration > 0` 会误伤 `duration` 未知的 HLS 点播；"时长在增长"会在点播解析阶段误触发
+（实测把 bilibili 点播误判成直播、缩略图全没了）。而且 bilibili **直播**反而报
+`seekable=yes`（实测 `seekable=yes / partially-seekable=no`，`duration` 还按墙钟增长），
+所以`isLiveSource()` 对"预览能不能取到图"根本没有判别力。现在**取消这道预判**：
+能不能出图只看取帧结果（seek 失败由预览实例的看门狗放弃，面板退回时间气泡）。
+`isLiveSource()` 仍保留给**续播/seek 门控**用，别混在一起。其余说明：；**网络点播（HTTP/HLS VOD，可 seek）允许**（用户 2026-11-15 报"网络流无法生成
 缩略图"是这里的过度拦截）——预览实例会自己再拉一次流，代价是带宽/首帧时延；
 **yt-dlp 源（YouTube 等，"网络流"菜单那类）**：主实例的 `stream-open-filename` 是
 `edl://`（内含签名直链），复制给预览实例未必能开，所以让**预览实例自己跑一次
@@ -1433,7 +1449,8 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     光盘这条路本身是死路（① 不预览）——但蓝光盘有第二条无需 libdvdread 的入口：同一条
     playlist 直接由 libbluray 打开（`bd://mpls/<N>//<device>`），预览只解 m2ts，**不碰
     libdvdread**，于是"两个 libdvdread 使用者"根本不存在，也就不用管谁先谁后
-    （播放列表自动进阶那条缺口随之消失）。DVD 没有 playlist 概念 → 维持"不预览"。
+    （播放列表自动进阶那条缺口随之消失）。DVD 没有 playlist 概念，开盘本身只能在
+    **子进程**里做（见下条），预览源用 `dvd://<current-edition>/<device>`。
     原决策空间（三选一）：① 预览实例不打开光盘；② 两个实例都 `--dvda-probe=no`（放弃
     `.iso` 的 DVD-Audio 自动识别）；③ vendor 一份打上 `21ba2d46` 的 libdvdread。
     **②的 overlay 选项已删除**（不再需要；删掉也就不再有"丢掉 DVD-Audio 识别"的代价），

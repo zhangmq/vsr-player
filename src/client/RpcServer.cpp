@@ -1,7 +1,7 @@
 #include "RpcServer.h"
 #include "MpvController.h"
 #include "PlayerViewModel.h"
-#include "PreviewThumbnailer.h"
+#include "PreviewWorker.h"
 #include "StereoController.h"
 #include "Keymap.h"
 #include "KeyRouter.h"
@@ -1144,7 +1144,7 @@ void RpcServer::handleLine(int fd, const std::string &line) {
         } else if (args.size() < 2) {
             response = formatResponse("usage: preview <out.png> <seconds>");
         } else {
-            PreviewThumbnailer *th = vm->thumbnailer();
+            PreviewWorker *th = vm->thumbnailer();
             char *end = nullptr;
             const double sec = strtod(args[1].c_str(), &end);
             if (!th || end == args[1].c_str() || *end != '\0' || !std::isfinite(sec)) {
@@ -1198,7 +1198,7 @@ void RpcServer::handleLine(int fd, const std::string &line) {
         // 缩略图引擎状态（测试/诊断；不触发取帧）。
         if (!vm) {
             response = formatResponse("no view model");
-        } else if (PreviewThumbnailer *th = vm->thumbnailer()) {
+        } else if (PreviewWorker *th = vm->thumbnailer()) {
             QJsonObject o;
             o.insert("ready", vm->previewReady());
             o.insert("available", vm->previewAvailable());
@@ -1214,7 +1214,12 @@ void RpcServer::handleLine(int fd, const std::string &line) {
             o.insert("latencyMs", double(th->lastLatencyMs()));
             o.insert("frames", double(th->framesProduced()));
             o.insert("cacheHits", double(th->cacheHits()));
-            // width = 渲染宽（物理像素）= 逻辑宽 × dpr；logicalWidth = 面板逻辑宽
+            // 尺寸口径（用户 2026-11-30 起按**短边**定）：shortEdge = 渲染短边
+            // （物理像素，横屏是高、竖屏是宽）= 16:9 等效渲染宽 × 9/16；
+            // logicalShortEdge = 面板逻辑短边（108）。width/logicalWidth 仍报
+            // 16:9 等效值，保持旧脚本可用。
+            o.insert("shortEdge", vm->thumbRenderShortEdge());
+            o.insert("logicalShortEdge", vm->previewThumbLogicalShortEdge());
             o.insert("width", vm->previewThumbWidth());
             o.insert("logicalWidth", vm->previewThumbLogicalWidth());
             o.insert("dpr", vm->previewDevicePixelRatio());

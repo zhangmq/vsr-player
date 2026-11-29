@@ -80,7 +80,11 @@ Item {
                  (progress.hovered || progress.debugHoverMs >= 0) && root.duration > 0
         cursorX: progress.x + progress.hoverX
         hoverMs: progress.hoverMs
-        y: progress.y - height - 8
+        // 面板高度随画面宽高比变（108…192 逻辑 px），所以位置必须按当前高度算：
+        // 贴着进度条上沿往上长，但**不能超出窗口顶部**（本组件贴窗口底，窗口顶 =
+        // -root.y）。⚠ 这里以前写死 `Math.max(4, …)`，把 y 抬回 4 → 面板被压到
+        // 底栏里/屏幕外（2026-11-30 用户报"缩略图位置错了"）。
+        y: Math.max(4 - root.y, progress.y - height - 8)
     }
 
     // ── bottombar ────────────────────────────────────────────────

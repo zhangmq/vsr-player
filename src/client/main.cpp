@@ -1,6 +1,7 @@
 /// vsr-player — Qt Quick client: mpv + VSR video playback
 #include <atomic>
 #include <clocale>
+#include <cstring>
 #include <cstdio>
 #include <chrono>
 #include <fstream>
@@ -40,6 +41,7 @@
 #include "Video.h"
 #include "MpvController.h"
 #include "PlayerViewModel.h"
+#include "PreviewWorker.h"
 #include "RpcServer.h"
 #include "StereoController.h"
 #include "Keymap.h"
@@ -168,7 +170,7 @@ protected:
     }
 };
 
-// 进度条缩略图：把 PreviewThumbnailer 的最新一帧交给 QML 的 Image。
+// 进度条缩略图：把预览子进程（PreviewWorker）的最新一帧交给 QML 的 Image。
 // 每次出新图 previewSerial +1 → QML 的 source 变成 image://vthumb/<serial>，
 // 天然绕开 QQmlEngine 的 URL 缓存（Image 侧 cache:false 双保险）。
 class PreviewImageProvider : public QQuickImageProvider
@@ -205,6 +207,14 @@ private:
 // 一份偏移键映射；现在只剩这一条通路（见 Keymap.h 文件头）。
 
 int main(int argc, char *argv[]) {
+    // 预览子进程（`--preview-worker <socket>`）：必须是**第一件事**——它是一个
+    // 纯 QCoreApplication 进程（不建窗口/Vulkan/音频，只跑第二个 libmpv 取帧），
+    // 要在 QGuiApplication 构造前分出去。协议见 PreviewWorker.h。
+    for (int i = 1; i + 1 < argc; i++) {
+        if (std::strcmp(argv[i], "--preview-worker") == 0)
+            return vsrRunPreviewWorker(argc, argv, QString::fromLocal8Bit(argv[i + 1]));
+    }
+
     // Qt Quick Controls 的 style 必须由应用自己钉死：默认会跟随会话环境
     // （KDE Plasma 在会话里设 QT_QUICK_CONTROLS_STYLE=org.kde.desktop），同一份
     // QML 在别的机器上就会换成另一套控件外观——实测播放列表滚动条在装了
