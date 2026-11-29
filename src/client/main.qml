@@ -109,9 +109,15 @@ Item {
         // (bars on hover, centre play button) so the user can drive the player.
         // Pausing is reachable while the chrome is hidden -- Space is routed to the
         // player, not to the disc.
+        // ⚠ "hidden" must also mean "not interactive": an opacity-0 item still owns
+        // its hit area, and the disc menu's own buttons sit exactly where our chrome
+        // would be. Every chrome element that takes input therefore consumes this
+        // single flag (centre play button, bottom bar); without it the invisible
+        // 72×72 centre button swallowed clicks meant for the menu (user 2026-11-29).
+        readonly property bool discMenuPlaying: viewModel.discMenuActive && viewModel.playing
         property bool showUi: (bottomBar.mouseInRegion || topBar.mouseInRegion
                                || anyPopupOpen)
-                              && !(viewModel.discMenuActive && viewModel.playing)
+                              && !discMenuPlaying
         onShowUiChanged: viewModel.overlaysVisible = showUi
         property var _popups: []
         readonly property bool anyPopupOpen: {
@@ -193,7 +199,10 @@ Item {
             // playback" row is the same action), otherwise the two overlap. In a 3D
             // session the video lives on the glasses screen and the control window
             // puts the glasses hint in the centre, so the button would overlap that.
-            visible: viewModel.hasMedia && !controlMode
+            // 光盘菜单播放中：整个 chrome 让位（uiLayer.discMenuPlaying），这颗
+            // 按钮也一起退出命中测试——否则它淡出后仍是画面正中的 72×72 点击区，
+            // 会把菜单中心项的点击抢成"播放/暂停"。暂停后（菜单交互结束）自动回来。
+            visible: viewModel.hasMedia && !controlMode && !uiLayer.discMenuPlaying
             onClicked: viewModel.togglePlayPause()
         }
 
@@ -227,6 +236,9 @@ Item {
         BottomBar {
             id: bottomBar
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            // 同上：进度条/按钮在 chrome 让位时仍是透明但可点的区域（进度条很宽，
+            // 菜单底部的按钮会被它吃掉），所以整条让出输入。正常播放不受影响。
+            enabled: !uiLayer.discMenuPlaying
             playing: viewModel.playing
             fullscreen: viewModel.fullscreen
             hwDecoding: viewModel.hwDecoding
