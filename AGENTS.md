@@ -1357,7 +1357,7 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
   （约 30 s）→ ~38.5 s 时 `disc-menu-active=1`、日志
   `current-edition 1->6 (menu_active=1)` + `overlay on`；`edition-list` = N 条 title +
   `Disc Menu`。`--disc-menu=no`（默认关时）直接进最长 title（1:18:30 / 1:48:26）。
-- **偏离清单（overlay vs 上游 v0.42.0，2026-11-29 核对）**：三处，全在 `stream_bluray.c`
+- **偏离清单（overlay vs 上游 v0.42.0，2026-11-29 核对）**：四处
   1. `stream_info_bdmv_dir.stream_origin` 由 `UNSAFE` 改成
      `STREAM_ORIGIN_FS`——否则"目录 / m3u 里的 ISO、BDMV 目录"被 `check_origin()` 拒掉
      （现象：`Failed to recognize file format`、`[disc] probed stream 0 failed`、
@@ -1369,6 +1369,8 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
      变化时一条），给客户端的进度条缩略图开同一条 playlist；另把 `current_playlist`
      初始化成 -1（上游 `talloc_zero` 给 0，playlist 0 会被当成"没变"而漏报）。
      纯日志/初始化，无播放行为变化。见下面「光盘 + 缩略图」。
+  4. `demux/demux_disc.c`（2026-11-29 新增）：BD 的 `d_seek()` 标记 + `d_read_packet()`
+     重开 slave，修"seek 后时间轴偏 26.5 小时"（见本节最后一条）。DVD 路径不变。
   （`demux_playlist.c` 的补丁 2026-11-26 撤掉；`current_title` 兜底解析 2026-11-27 删除。）
 
 - **限制：BD-J 盘播"01xxx 副本 playlist"时 `current-edition` 只能是合成「Disc Menu」
@@ -1463,6 +1465,53 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     ② 预览实例在同一进程里开 `bd://mpls/<N>` 不崩、能取到帧；③ 光盘上的 seek 延迟与
     首帧时间。光盘是**懒加载**（首次悬停才开第二条 playlist）：盘在播首播/菜单时不多开
     reading 会话；代价是首次悬停要等这次打开。
+
+- **光盘 seek 会把时间轴打飞 ~26.5 小时（2026-11-29 修，overlay `demux/demux_disc.c`）**
+  - 现象：光盘播放中在进度条上点一下（或 `seek N absolute`），右端时长突然变成 **26:58:04**
+    这种值；此后每次 seek 都只按"目标差值"移动，绘制的时间轴整体偏 ~95444 s。
+  - 复现（离屏，`vo=null`，用户给的流程）：HDMV 菜单 → `discnav down/select` 选章节 →
+    seek 几次 → `discnav menu` 回根菜单 → 再选另一个章节 → **再 seek（向后）** → 中招。
+    实测：`seek 400` 后 `time-pos=95845.8 / duration=95845.9`。
+  - **触发条件的实测刻画（2026-11-29，纯上游 mpv 0.42.0）**：**取于起播位置 + seek 方向**，
+    不是"盘的类型"——
+    · 同一张测试盘（feature 1:37:47，mpeg2video 1080i）里选**第 1 章**（tp≈0）起播 → seek 1200 → seek 300 反复两轮，**不触发**；
+    · 选**后段章节**（tp=3290 / 54:50）起播 → 第一次向后 seek（400）**必触发**，
+      之后每次 seek 只按目标差值移动（2000 → 95845+1600=97446），**向前 seek 越过原位置**
+      （5000）后恢复。
+    · 另两张测试盘（h264 1080p / 3D MVC）用同样的"盲按 down+select"没让它们从后段起播
+      （落在 10–105 s 的短 playlist 上），所以**是否所有盘都会中招尚未验证**；
+      线索：这张盘的 feature clip `in_time = 54000000`（600 s），即该盘 m2ts 的 PTS 从 600 s 起算。
+  - 根因：`stream_bluray.c` 的定位本身是对的（`bd_seek_time()` 后 `bd_tell_time()` = 目标，
+    overlay 记的 segment 也正常：`raw_base=600 / time=0`），但 **libavformat（mpegts slave）
+    的上下文跨 seek 保留**：向后 seek 后它把变小的 PTS 当成 33 位回绕，给 PTS 加了
+    `1<<33` ticks（2^33/90000 = 95443.7 s）。`demux_disc` 的 `map_packet()` 再减
+    `seg.raw_base`，于是整条时间轴平移。
+  - 修法（新 overlay `src/mpv/demux/demux_disc.c`）：BD 的 `d_seek()` 标记
+    `seek_needs_reopen`，`d_read_packet()` 在读完 nav 状态后**重开 slave**（与 title/menu
+    跳转路径同一套 `reopen_slave()`），新位置从零开始探测，ffmpeg 不再有旧时间戳状态。
+    DVD 不重开（保持上游行为，DVD 的 jump 由 seek 自身处理）。
+  - 代价：实测同一张盘 seek 耗时中位数 **51 ms**（含重开；首个带盘内跳转的 411 ms 是盘导航本身）。
+  - 验证：上面流程跑 3 轮（每轮菜单→章节→3 次 seek→回菜单），`duration` 恒为 `5867.99`
+    （1:37:47），`seek 400` → `time-pos=402.47`；修前同一流程第 2 轮必中招。
+  - **无盘复现 + 为什么没给上游提 issue（2026-11-30）**：复现程序已固化在
+    `tests/disc/mpegts-wrap-ref/`（`gen.sh` 用 ffmpeg 生成 180 s、PTS 从 600 s 起的 mpegts；
+    `repro.c` 从文件 83% 处打开 demuxer 再读开头，输出 `pts=8643934592` = 600 s + 2³³/90000），
+    同一份内容也发布成公开 gist <https://gist.github.com/zhangmq/f85a7f91dc2f110df4f3be25f3c06111>，
+    发版说明里引用这个链接。**不给上游提 issue 是刻意的**：FFmpeg 的
+    [security 页面](https://ffmpeg.org/security.html) 明确写 "Automated submissions are not accepted"、
+    "LLM-generated patches are not accepted"；mpv 的 `DOCS/contribute.md` 虽然允许 AI 辅助，但要求
+    提交者本人能逐行解释、独立复现并在 review 里自己作答（禁止当 LLM 的代理）。
+    本项目维护者无法保证这两点（英文沟通也吃力），所以只发布可自行验证的复现材料，
+    不把 AI 代写的分析塞进上游 tracker。**要动这段结论前先确认上游政策有没有变。**
+  - **上游对应**（2026-11-29 联网核实）：同族 issue 有
+    [#15679 "Timing discrepancy with bd:// playback after seeking"](https://github.com/mpv-player/mpv/issues/15679)
+    （2025-01 开、2026-10-31 关，理由"fixed by #18662"）与
+    [#18481](https://github.com/mpv-player/mpv/issues/18481)（BD 菜单导航后 ASS 字幕失同步，
+    "suspect disc timestamp rebasing"）。#18662 = *demux_disc: refactor sparse stream handling*
+    （2026-10-24 合入 master，引入 `stream_segment`/`raw_base`）**已在我们的基座 0.42.0 里**
+    （`third_party/mpv/demux/demux_disc.c` 有 7 处、`stream/stream.h` 4 处该符号），所以我们踩的是
+    它**没覆盖到的剩余路径**（26.5 小时这种量级的上游 issue 里没有）。0.42.0 之后（截至 2026-11-29）
+    `demux_disc.c` / `demux_lavf.c` 也没有相关修复 → 上游现状仍会中招。上游修好后就删这个 overlay。
 
 **概念边界（用户 2026-11-26 定，按上游理念）**：
 - **播放列表条目 = 一个实际文件**（或 URL）。title 与章节都**不进播放列表**：
