@@ -68,7 +68,7 @@ pkg-fresh)
     [ -f "$L/libmpv.so.2" ] && ok "libmpv.so.2 installed" || bad "libmpv.so.2 missing"
     readelf -d "$L/libmpv.so.2" 2>/dev/null | grep -qi 'libcuda' \
         && bad "libmpv NEEDs libcuda" || ok "no libcuda NEEDED"
-    grep -q '依赖清单校验通过（63 项' "$BASE/p1.log" && ok "manifest 63 ok" || bad "manifest count"
+    grep -q 'dependency manifest satisfied (63 entries)' "$BASE/p1.log" && ok "manifest 63 ok" || bad "manifest count"
     grep -q 'VFX:❌' "$BASE/p1.log" && ok "VFX:❌ with --no-vfx" || bad "VFX state"
     [ -f "$H/.local/bin/translations/vsr-player_zh_CN.qm" ] && ok "translations" || bad "translations"
     [ -f "$H/.local/share/applications/vsr-player.desktop" ] && ok "desktop entry" || bad "desktop entry"
@@ -79,7 +79,7 @@ pkg-rerun)
     H="$BASE/h1"; P="$(extract "$STD_PKG" "$BASE/pkg1")"; setup_or_die "$P" "$STD_PKG"
     rc=$(run "$BASE/p2.log" HOME="$H" -- "$P/install.sh" --no-vfx)
     [ "$rc" = 0 ] && ok "rerun exit 0" || bad "rerun exit $rc"
-    grep -q '清理旧 libmpv' "$BASE/p2.log" && bad "rerun pruned something" || ok "rerun clean"
+    grep -q 'removing stale libmpv' "$BASE/p2.log" && bad "rerun pruned something" || ok "rerun clean"
     [ -f "$H/.local/lib/vsr-player/libmpv.so.2" ] && ok "libmpv still there" || bad "libmpv gone"
     ;;
 
@@ -104,7 +104,7 @@ home-empty)
     P="$(extract "$STD_PKG" "$BASE/pkg1")"; setup_or_die "$P" "$STD_PKG"
     rc=$(run "$BASE/p4.log" HOME= -- "$P/install.sh" --no-vfx)
     [ "$rc" != 0 ] && ok "fails with empty HOME (rc=$rc)" || bad "empty HOME accepted"
-    grep -q 'HOME 未设置' "$BASE/p4.log" && ok "clear message" || bad "no clear message"
+    grep -q 'HOME is not set' "$BASE/p4.log" && ok "clear message" || bad "no clear message"
     ;;
 
 pkg-broken)
@@ -148,7 +148,7 @@ full-then-standard)
     PS="$(extract "$STD_PKG" "$BASE/pkg1")"; setup_or_die "$PS" "$STD_PKG"
     rc=$(run "$BASE/pf2.log" HOME="$H" -- "$PS/install.sh" --no-vfx)
     [ "$rc" = 0 ] && ok "standard-over-full exit 0" || bad "standard-over-full exit $rc"
-    grep -q '移除旧 full 安装的捆绑 Qt' "$BASE/pf2.log" && ok "stale bundled Qt removed" || bad "bundled Qt kept"
+    grep -q 'removed the bundled Qt of a previous full install' "$BASE/pf2.log" && ok "stale bundled Qt removed" || bad "bundled Qt kept"
     n=$(ls "$H/.local/lib" 2>/dev/null | grep -c '^libQt6')
     [ "$n" -eq 0 ] && ok "no bundled Qt left" || bad "libQt6 left=$n"
     [ -d "$H/.local/lib/qt6" ] && bad "qt6 tree left" || ok "qt6 tree removed"
