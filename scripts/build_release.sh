@@ -19,9 +19,10 @@
 #   ├── lib/vsr-player/       # 安装 → ~/.local/lib/vsr-player/（与 VFX 汇合）
 #   │   ├── libmpv.so.2       #    libmpv + 闭包捆绑依赖（RPATH 同款）
 #   │   ├── deps.manifest     #    完整系统依赖清单（standard 的"不符合就不能用"契约）
+#   │   ├── VSR-FFMPEG-MAJOR   #    构建期 FFmpeg 主版本（install.sh 的跨 major 告警）
 #   │   ├── 光盘媒体栈         #    libcdio*/libdvd*/libbluray（cdda/蓝光/ISO）· 仅 full
 #   │   ├── libplacebo + shader 栈 + libmujs + libsndio  # 仅 full（SONAME 易变，见 4b2/4b3）
-#   │   ├── ffmpeg ×7         #    仅 full（standard 用系统 FFmpeg，NEEDED 去版本化）
+#   │   ├── ffmpeg ×7         #    仅 full（standard 用系统 FFmpeg，要求精确 soname）
 #   │   ├── libnvrtc/builtins/cudart.so.13   # 仅 full（standard 用系统 CUDA runtime）
 #   │   └── libnvinfer(+plugin).so.11        # 仅 rife：TRT 11.2.1.2（engine 版本绑定）
 #   ├── lib/                  # 仅 full：Qt6 库（插件 RUNPATH 期望 <prefix>/lib）

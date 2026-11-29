@@ -54,7 +54,7 @@ vsr-player <video>
 | 安装方式 | 操作 |
 |---|---|
 | **源码构建** | 重跑 `./scripts/build-from-source.sh` —— 一条命令就能重建出与当前系统库匹配的二进制。**这正是推荐源码路线的首要原因** |
-| **standard 压缩包**（薄包：系统库 + 一份经校验的依赖清单；自行构建的 full 变体则携带 FFmpeg、CUDA、Qt、媒体栈、libplacebo 与 libsndio） | 它的库来自你的系统，所以 soname 提升仍可能弄坏它 —— 但不会是静默的：`install.sh` 会校验 `deps.manifest`，指出缺失的库以及谁需要它。对于已经装好的播放器，`ldd ~/.local/bin/vsr-player \| grep 'not found'` 能指出元凶。依次：① 下载**更新的压缩包** ② 改用源码构建 ③ 下面的临时办法 |
+| **standard 压缩包**（薄包：系统库 + 一份经校验的依赖清单；自行构建的 full 变体则携带 FFmpeg、CUDA、Qt、媒体栈、libplacebo 与 libsndio） | 它的库来自你的系统，所以 soname 提升仍可能弄坏它 —— 但不会是静默的：`install.sh` 会校验 `deps.manifest`，指出缺失的库、谁需要它，并打印该发行版上安装它的命令（只打印，不自动安装）。对于已经装好的播放器，`ldd ~/.local/bin/vsr-player \| grep 'not found'` 能指出元凶。依次：① 下载**更新的压缩包** ② 改用源码构建 ③ 下面的临时办法 |
 
 **临时办法（不要长期使用）**：为缺失的 soname 创建兼容软链 —— **仅当新旧库 ABI 兼容时才安全**：
 

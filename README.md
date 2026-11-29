@@ -182,7 +182,8 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 libmpv, the two Wayland helper modules and a machine-readable
 dependency manifest. FFmpeg, the media stack, CUDA, libplacebo and **Qt ≥ 6.12** come from
 your system (VFX is downloaded at install time), and `install.sh` refuses to install when
-the system cannot satisfy a manifest entry — naming the missing library and what needs it:
+the system cannot satisfy a manifest entry — naming the missing library, what needs it, and
+the distro-specific command that would install it (nothing is installed automatically):
 
 ```bash
 tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz

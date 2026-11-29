@@ -47,16 +47,19 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 
 | | standard（薄包，约 7 MB） | full（自包含，约 86 MB） |
 |---|---|---|
-| 包内携带 | **薄包（约 7 MB）**：`vsr-player`、`mpv-vsr`、`libmpv.so.2`、两个 Wayland 辅助模块（`libvsr-color-feedback`、`libvsr-idle-wayland`）、`deps.manifest`（系统必须提供什么的可机读清单）、图标字体、翻译、许可证、桌面资源、`COMPONENTS.md` | 同样的内容 **+ 所有在发行版升级中真实出过问题的东西**：FFmpeg ×7、CUDA 运行时、Qt6（库 / 平台插件 / QML 模块）、光盘媒体栈、libplacebo 及其着色器栈、libmujs、libsndio |
-| 来自系统 | **其余全部**：FFmpeg 9.x（`libav*`，`NEEDED` 去版本化并在安装时校验）、CUDA 驱动/运行时、Vulkan loader、Wayland/X11 客户端库、音频栈（PipeWire/Pulse/ALSA/JACK）、媒体栈（libcdio/libdvd/libbluray）、libplacebo、libass、libarchive 等，以及 **Qt ≥ 6.12** | 只保留无法携带的 ABI：glibc/C++ 运行时、NVIDIA 驱动、Vulkan loader、DRM/GBM、X11/Wayland 客户端库、音频服务器库 |
+| 包内携带 | **薄包（约 7 MB）**：`vsr-player`、`mpv-vsr`、`libmpv.so.2`、两个 Wayland 辅助模块（`libvsr-color-feedback`、`libvsr-idle-wayland`）、`deps.manifest`（系统必须提供什么的可机读清单）、`dep-hints.sh`（按发行版给出安装指引）、`VSR-FFMPEG-MAJOR`（构建期 FFmpeg 主版本）、图标字体、翻译、许可证、桌面资源、`COMPONENTS.md` | 同样的内容 **+ 所有在发行版升级中真实出过问题的东西**：FFmpeg ×7、CUDA 运行时、Qt6（库 / 平台插件 / QML 模块）、光盘媒体栈、libplacebo 及其着色器栈、libmujs、libsndio |
+| 来自系统 | **其余全部**：FFmpeg 9.x（`libav*`，精确 soname 如 `libavcodec.so.63`，由 `deps.manifest` 校验）、CUDA 驱动/运行时、Vulkan loader、Wayland/X11 客户端库、音频栈（PipeWire/Pulse/ALSA/JACK）、媒体栈（libcdio/libdvd/libbluray）、libplacebo、libass、libarchive 等，以及 **Qt ≥ 6.12** | 只保留无法携带的 ABI：glibc/C++ 运行时、NVIDIA 驱动、Vulkan loader、DRM/GBM、X11/Wayland 客户端库、音频服务器库 |
 | VFX 运行时 | **从不打包**（NVIDIA 的 SLA 禁止再分发）—— `install.sh` 从 NVIDIA 索引下载，或你自行放到 `~/.local/lib/vsr-player/` | 同上 |
 | 适用 | 使用 FFmpeg 9.x 与 Qt ≥ 6.12 的滚动发行版（Arch/CachyOS/Fedora…） | Qt < 6.12 的发行版，或希望 Qt 自包含时 |
 
 `standard` 按约定就是薄包：系统库留在系统里，包内提供 `deps.manifest` —— 每个必需的 soname 一行，并注明谁需要它。
-`install.sh` 会校验清单，**缺东西时拒绝安装**，打印缺失的 soname 及其所属者，而不是甩给你一行光秃秃的加载器错误。
+`install.sh` 会校验清单，**缺东西时拒绝安装**：打印缺失的 soname、谁需要它，以及该发行版上安装它的命令
+（依次问 `pacman -F` / `dnf repoquery --whatprovides` / `zypper what-provides` / `apt-file`；**只打印，绝不自动安装**）。
+pacman 上给的是 `-Syu` 而不是 `-S`——部分升级会坏系统。
 `full` 则反过来，携带所有在发行版升级中真实出过问题的库；只有系统 ABI（glibc、NVIDIA 驱动、Vulkan loader、
-DRM/GBM、显示/音频客户端库）留在外面。FFmpeg 是唯一把 `NEEDED` 条目**去版本化**的依赖（`libavcodec.so` 不带
-soname 后缀），从而不锁定发行版版本；安装器会记录并校验主版本号：
+DRM/GBM、显示/音频客户端库）留在外面。`standard` 不捆 FFmpeg：二进制记录的是精确 soname（`libavcodec.so.63`），
+系统必须提供这一代 ABI；包里同时记录构建期主版本，这样兼容软链把别的 major 拉进来时安装器能告警
+（符号对得上 ≠ 行为对）：
 
 - `lib/vsr-player/VSR-FFMPEG-MAJOR` 记录构建该包所用的 FFmpeg 主版本；安装器会与目标系统比对，不一致时告警。
 - 缺失的 soname 会被明确报出（并带兼容软链兜底：用 `ldd -r` 校验，缺符号则回滚）。

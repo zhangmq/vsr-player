@@ -55,6 +55,7 @@ wiki/               source for the GitHub wiki (see wiki/README.md)
 |---|---|
 | `tests/vfg/vfg_timing_probe.c` | 纯 NvVFX 的 VFG 计时，不涉及播放器（横屏与竖屏路径） |
 | `tests/fs_stress.sh` | 全屏切换压力测试（设备丢失回归） |
+| `tests/install/install_cases.sh` | `install.sh` 回归用例（隔离 HOME）：全新/重跑/升级、坏包、发行版依赖指引、FFmpeg 主版本告警、full→standard |
 | `tests/hotkeys/test_hotkeys.py` | 键位表、弹出面板交接、菜单状态机、单眼分支 —— 通过 JSON IPC 驱动真实播放器并注入按键 |
 | `tests/hotkeys/test_stereo_keys.py` | 用第二块屏幕充当眼镜的真实 3D 会话：按键路由、帮助叠加层、两个窗口、退出/恢复 |
 | `tests/hotkeys/test_thumbnails.py` | 悬停缩略图：尺寸与 DPR、网络流、首次悬停回放、重试冷却、菜单开关 |

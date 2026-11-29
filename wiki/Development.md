@@ -57,6 +57,7 @@ Gotchas worth knowing:
 |---|---|
 | `tests/vfg/vfg_timing_probe.c` | pure NvVFX VFG timing, no player (landscape vs portrait paths) |
 | `tests/fs_stress.sh` | fullscreen toggling stress (device-loss regressions) |
+| `tests/install/install_cases.sh` | `install.sh` regression cases in throwaway HOMEs: fresh/rerun/upgrade, broken package, distro dependency guidance, FFmpeg-major warning, full→standard |
 | `tests/hotkeys/test_hotkeys.py` | key map, popup hand-off, menu state machine, single-eye branch — drives a real player through the JSON IPC and injects keys |
 | `tests/hotkeys/test_stereo_keys.py` | real 3D session with a second screen as the glasses: key routing, help overlay, both windows, exit/restore |
 | `tests/hotkeys/test_thumbnails.py` | hover thumbnails: size and DPR, network streams, first-hover replay, retry cooldown, menu toggle |

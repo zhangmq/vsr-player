@@ -1428,14 +1428,20 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     规则每个第三方库都会报未捆绑）；`soname-compat.sh` 加黑名单——**libplacebo /
     libnvrtc / libcudart 禁止自动兼容链接**（跨 major 是静默不兼容，`ldd -r` 也
     查不出来），缺了就明确报错并建议用 full。
-  - **跨 major 的可见性（2026-10-26）**：去版本化后 NEEDED 里没有 major 了，而
+  - **跨 major 的可见性（2026-10-26）**：去版本化后 NEEDED 里没有 major 了（⚠ 当前构建是精确
+    soname，所以这条检查只在 `soname-compat.sh` 软链把别的 major 拉进来时才会触发），而
     跨 ffmpeg major **没有 ABI 承诺**（符号齐全 ≠ 结构体/语义一致，`ldd -r` 查不出来）。
     所以 `build_release.sh` 在 staging 里写 `lib/vsr-player/VSR-FFMPEG-MAJOR`
     （从 `$MPV_DIST/_build/libmpv.so.2` 的 NEEDED 读，注意 staging 早于 `needed_of()`
     定义 → 用 readelf 直读），`install.sh [6/6]` 拿它对照目标机实际
     `libavcodec.so.<N>` 的 SONAME：一致打 `✅ FFmpeg 主版本匹配`，不一致打 ⚠ 并提示
     "符号能对上不代表行为对，要确定性用 full 变体"（实测两支都验过）。
-  - **FFmpeg NEEDED 去版本化（2026-10-26，用户要求；standard 变体）**：
+  - **FFmpeg NEEDED 去版本化（2026-10-26，用户要求；standard 变体）——⚠ 当前构建里已不存在
+    （2026-11-29 审计）**：`d46ea88`（0.8.0 基座 rebase）把
+    `python3 scripts/rewrite-needed.py --ffmpeg …` 的调用删掉了 → 0.8.0 起 standard 的
+    `libmpv.so.2` / `mpv-vsr` NEEDED 仍是精确 soname（`libavcodec.so.63`，实测 0.8.0 包与
+    staging 都是），`VSR-FFMPEG-MAJOR` 也一直没生成（2026-11-29 才补上生成逻辑）。下面的
+    机制描述是**历史设计**；要么恢复改写、要么把文档口径钉死成"精确 soname"。设计原意如下：
     `scripts/rewrite-needed.py` 在打包时把 `lib/vsr-player/libmpv.so.2` 和 `mpv-vsr`
     的 `DT_NEEDED` 从 `libavcodec.so.63` 改成 `libavcodec.so`（原地截短 .dynstr 里
     那个字符串），安装时由 `soname-compat.sh` 按**目标机实际版本**建

@@ -52,20 +52,23 @@ For when you would rather not compile, or your distro lacks FFmpeg 9.x developme
 
 | | standard (thin, ~7 MB) | full (self-contained, ~86 MB) |
 |---|---|---|
-| What it ships | **thin (~7 MB)**: `vsr-player`, `mpv-vsr`, `libmpv.so.2`, the two Wayland helper modules (`libvsr-color-feedback`, `libvsr-idle-wayland`), `deps.manifest` (machine-readable list of what the system must provide), icon font, translations, licenses, desktop assets, `COMPONENTS.md` | the same **+ everything that has actually broken on distro upgrades**: FFmpeg ×7, CUDA runtime, Qt6 (libraries / platform plugins / QML modules), the optical-media stack, libplacebo + its shader stack, libmujs, libsndio |
-| Comes from the system | **everything else**: FFmpeg 9.x (`libav*`, `NEEDED` de-versioned and checked at install time), CUDA driver/runtime, Vulkan loader, Wayland/X11 client libs, the audio stack (PipeWire/Pulse/ALSA/JACK), the media stack (libcdio/libdvd/libbluray), libplacebo, libass, libarchive, …, plus **Qt ≥ 6.12** | only the ABI that cannot be carried: glibc/C++ runtime, NVIDIA driver, Vulkan loader, DRM/GBM, X11/Wayland client libs, the audio server libraries |
+| What it ships | **thin (~7 MB)**: `vsr-player`, `mpv-vsr`, `libmpv.so.2`, the two Wayland helper modules (`libvsr-color-feedback`, `libvsr-idle-wayland`), `deps.manifest` (machine-readable list of what the system must provide), `dep-hints.sh` (distro-aware install guidance), `VSR-FFMPEG-MAJOR` (build-time FFmpeg major), icon font, translations, licenses, desktop assets, `COMPONENTS.md` | the same **+ everything that has actually broken on distro upgrades**: FFmpeg ×7, CUDA runtime, Qt6 (libraries / platform plugins / QML modules), the optical-media stack, libplacebo + its shader stack, libmujs, libsndio |
+| Comes from the system | **everything else**: FFmpeg 9.x (`libav*`, exact sonames such as `libavcodec.so.63`, verified through `deps.manifest`), CUDA driver/runtime, Vulkan loader, Wayland/X11 client libs, the audio stack (PipeWire/Pulse/ALSA/JACK), the media stack (libcdio/libdvd/libbluray), libplacebo, libass, libarchive, …, plus **Qt ≥ 6.12** | only the ABI that cannot be carried: glibc/C++ runtime, NVIDIA driver, Vulkan loader, DRM/GBM, X11/Wayland client libs, the audio server libraries |
 | VFX runtime | **never bundled** (NVIDIA's SLA forbids redistribution) — `install.sh` downloads it from NVIDIA's index, or you place it in `~/.local/lib/vsr-player/` yourself | same |
 | For | rolling-release distros (Arch/CachyOS/Fedora…) with FFmpeg 9.x and Qt ≥ 6.12 | distros with Qt < 6.12, or when you want a self-contained Qt |
 
 `standard` is thin by contract: system libraries stay on the system, and the package ships
 `deps.manifest` — one line per required soname plus what needs it. `install.sh` verifies the
-manifest and **refuses to install when something is missing**, printing the missing soname
-and its owner instead of leaving you with a bare loader error. `full` flips the default and
+manifest and **refuses to install when something is missing**, printing the missing soname,
+its owner, and the command that would install it for your distro (it queries `pacman -F`,
+`dnf repoquery --whatprovides`, `zypper what-provides` or `apt-file`; **nothing is installed
+automatically**). On pacman it prints `-Syu`, never `-S`, because a partial upgrade is unsafe. `full` flips the default and
 carries every library that has actually broken on distro upgrades; only the system ABI
 (glibc, NVIDIA driver, Vulkan loader, DRM/GBM, display/audio client libraries) stays
-outside. FFmpeg is the one dependency whose `NEEDED` entries are **de-versioned**
-(`libavcodec.so` without the soname suffix) so a distro version is not pinned; the installer
-records and checks the major version:
+outside. FFmpeg is not bundled in `standard`: the binaries record the exact soname
+(`libavcodec.so.63`), so the system must provide that ABI, and the package also records the
+build-time major version so the installer can warn when a compatibility symlink makes a
+different major load (matching symbols do not mean matching behaviour):
 
 - `lib/vsr-player/VSR-FFMPEG-MAJOR` records the FFmpeg major version the package was built
   against; the installer compares it with the target system and warns on mismatch.
