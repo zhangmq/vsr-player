@@ -6,7 +6,9 @@
 > （版本号已在 `meson.build` 里 bump）。PR #82（install 修复）、#83（no-rtx 的 `hwdec` 自适应 +
 > vfg 不再探测 TRT）已合入 master；**PR #84 是 0.8.1 的主体**：libmpv 的 `libcuda`/`libnvrtc`
 > 改为运行时 dlopen（standard 包从此能在无 N 卡机器上启停）、`cuCtxCreate` 参数顺序修复、
-> install.sh 审计（原子拷贝/空 HOME/旧 Qt/清残留/英文输出/按发行版给依赖命令）+ 回归套件。
+> install.sh 审计（原子拷贝/空 HOME/旧 Qt/清残留/英文输出/按发行版给依赖命令）+ 回归套件、
+> 启动预热只在有 AI 设备时跑（无 N 卡机器不再每次启动白等、空状态卡不再假装"拖文件进来"）+
+> 空状态卡的 opening 态（见「启动与会话行为」）。
 > **no-rtx 仍只支持源码安装**（`NO_RTX=1` + `install.sh --dev --no-rtx`），不随包分发。
 > 测试与构建命令见 `wiki/Development.md` 与 `README.md`；发布流程见本文件
 > 「版本号先对齐」「发版说明」两条。

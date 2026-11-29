@@ -94,20 +94,35 @@ TRT 升级后旧引擎会在反序列化时被拒绝（插帧静默降级为直�
 bash tests/fruc/build_rife_full_engine.sh
 ```
 
-## 首次运行像卡住 10–15 s（引擎内核缓存）
+## 首次运行要编译 AI 内核（10–15 s）
 
-在从未跑过 CUDA 计算的 HOME 里，**首次**运行必须编译超分引擎内核，因此画面要 10–15 s 才出现。启动
-日志会说明：
+在从未跑过 CUDA 计算的 HOME 里，超分/插帧引擎首次加载必须先编译内核，缓存落在
+`$HOME/.nv/ComputeCache`：每个 HOME 一次性（约 10–15 s），之后任何尺寸/倍率都只需约 0.15 s；
+**重启不会**使它失效，**驱动大版本升级**是否失效**尚未验证**。
+
+有 AI 设备（有与渲染设备同 UUID 的 CUDA 卡）时，客户端会在启动时用随包的 `mpv-vsr` 先把内核编译掉，
+并**推迟载入媒体**直到它结束——等待发生在开播之前，窗口显示：
 
 ```
-first run on this HOME: engine kernel cache is empty (<path>) — the first super-resolution
-engine load compiles kernels and can take 10-15 s (one-time; later loads ~0.15 s)
+正在打开…
+首次运行：正在编译 AI 内核…
 ```
 
-- 每个 HOME 一次性开销（`$HOME/.nv/ComputeCache`）；之后的引擎加载约 0.15 s。
-- 该缓存**与尺寸/倍率无关**：热过一次之后，其他缩放倍率/插帧倍率同样很快。
-- **重启不会**使其失效。**驱动大版本升级**是否会使它失效**尚未验证**。
-- 这只是一条提示 —— 没有预热：首帧仍然要等 10–15 s。
+日志：
+
+```
+first run on this HOME: engine kernel cache is empty — the first super-resolution engine
+load compiles kernels and can take 10-15 s (one-time; later loads ~0.15 s)
+```
+
+**没有** AI 设备时无事可编译，预热直接跳过，播放立刻开始：
+
+```
+engine kernel cache is empty (~/.nv/ComputeCache) but no AI device is available
+— skipping prewarm, loading media immediately
+```
+
+若随包的 `mpv-vsr` 缺失或不可执行，载入不会被卡住（日志 `prewarm failed to start → loading media now`）。
 
 ## 蓝光：没有菜单，或 Title 面板停在「Disc menu」
 

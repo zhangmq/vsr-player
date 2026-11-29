@@ -109,23 +109,40 @@ current system TRT:
 bash tests/fruc/build_rife_full_engine.sh
 ```
 
-## First run appears frozen for 10–15 s (engine kernel cache)
+## First run has to compile the AI kernels (10–15 s)
 
 The **first** run in a HOME that has never run CUDA compute has to compile the
-super-resolution engine kernels, so the picture takes 10–15 s to appear. The startup log says
-so:
+super-resolution/interpolation engine kernels; the cache lands in `$HOME/.nv/ComputeCache`.
+It is a one-time cost per HOME (10–15 s), after which every size/multiplier loads in about
+0.15 s. A **reboot does not** invalidate it; whether a **major driver upgrade** does is **not
+verified**.
+
+On a machine with an AI device (a CUDA device with the same UUID as the render device) the
+client compiles that cache at startup with the bundled `mpv-vsr` helper and **defers loading
+the media** until it exits — the wait happens before playback, and the window shows:
 
 ```
-first run on this HOME: engine kernel cache is empty (<path>) — the first super-resolution
-engine load compiles kernels and can take 10-15 s (one-time; later loads ~0.15 s)
+Opening…
+First run: compiling AI kernels…
 ```
 
-- One-time cost per HOME (`$HOME/.nv/ComputeCache`); later engine loads take about 0.15 s.
-- The cache is **independent of size/multiplier**: after one warm run, every other
-  scale/multiplier is fast too.
-- A **reboot does not** invalidate it. Whether a **major driver upgrade** does is **not
-  verified**.
-- This is a notice only — there is no pre-warm: the first frame still waits 10–15 s.
+The log says:
+
+```
+first run on this HOME: engine kernel cache is empty — the first super-resolution engine
+load compiles kernels and can take 10-15 s (one-time; later loads ~0.15 s)
+```
+
+**Without** an AI device there is nothing to compile: the pre-warm is skipped and playback
+starts immediately:
+
+```
+engine kernel cache is empty (~/.nv/ComputeCache) but no AI device is available
+— skipping prewarm, loading media immediately
+```
+
+If the bundled `mpv-vsr` is missing or not executable the load is not held either
+(`prewarm failed to start → loading media now`).
 
 ## Blu-ray: no menu, or the Title panel stays on "Disc menu"
 
