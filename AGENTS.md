@@ -1085,7 +1085,14 @@ RPC `set-preview-width` 是**渲染像素**的显式覆盖（测试/脚本用，
    漏掉 `setsar=1` 时 mpv 的 `dw/dh` 再乘一次（640×360 → 640×720，缩略图变竖条）。
 
 **边界**：纯音频（无视频轨）不启用；直播只用 mpv 的通用信号 `isLiveSource()`
-（`seekable=no` 或 seek 失败后确认的线性源）排除。
+（`seekable=no` 或 seek 失败后确认的线性源）排除。**光盘必须排除在"线性流"之外**：
+mpv 0.42 的 `demux_disc.c` 自己写着 `partially_seekable = !is_cdda`（定位归盘 VM 管），
+所以每张盘都报 `partially-seekable=yes`；若照 `isLiveSource()` 归类，一张盘会被当成直播
+——盘的 watch_later 被删（永远不续播）、开播的 `--pause=yes` 被撤销、缩略图被判据
+`!isLiveSource()` 永久关掉（2026-11-29 实测：每张盘 FILE_LOADED 后必打
+`live/linear source (not seekable)`，缩略图在第一次 playlist 变化时被收回）。
+判据用 mpv 的 `file-format == "disc"`（`onFileLoadedFromEventThread`），并在
+`markLiveSource()` 里再兜一层（"Cannot seek" 那条路径也不能把盘打成直播）。
 
 ⚠ **直播流的缩略图"不可信"（2026-11-15 用户定：判不准就不做控制）**：试过两道额外判据都被否：
 - **`duration > 0` 才算点播**：会误伤 HLS **点播**（实测 mux 的 HLS VOD `duration` 也是 `None`）；
@@ -1200,6 +1207,15 @@ RPC：`preview <png> <秒>`、`get-preview-state`、`get-chapters`、`get|set-pr
   `m_config_cache_update()` 读值，`no` 立即 `mp_subfilter_destroy()`；选项
   change flag = `UPDATE_IMGPAR`（只 reset 解码器参数 + 强制刷新），**不重建用户
   滤镜链**（VSR/VFG 引擎保留）。只读状态 `deinterlace-active`（`player/command.c:1441`）。
+
+⚠ **判"反交错有没有生效"看帧率，不看日志里那条失败行**（2026-11-29 实测，用户纠正）：
+切换文件的那一瞬间可能打一次 `failed to configure the filter graph` +
+`Disabling filter userdeint because it has failed.` ——那是**旧链拆解**时的一次配置失败，
+紧接着 `Playing: <新文件>` 会重建链并成功；画面照常有反交错。
+真正的判据 = **交付帧率翻倍**：29.97i 的盘在链上会以 **59.94 fps** 进入滤镜
+（bwdif `send_field` 每场一帧），所以日志里的
+`vfg: max-fps engaged (src=59.940060 k=2 cap=60)` + `vfg-status: mode=passthrough
+reason=max-fps` 是**正常现象**（59.94 × 2 > 60），不是插帧坏掉。
 
 **本项目的接入（三态开关，右键**二级菜单**）**：
 
@@ -1318,20 +1334,30 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
   `--bluray-min-title-length`（文档自己举例 180 s），但我们评估后认为把这类偏好的
   UI 做全（阈值档位、重开生效的提示、它会改变 `edition` 编号的说明）属于臃肿、
   用处不大，所以**不暴露**，保持上游默认（0 = 全列）。
-- ⚠ **进菜单模式下断点续播静默失效**（实测 `--disc-menu=yes --start=1800`：盘 VM 接管，
-  start 被忽略）。**2026-11-26 用户定：先按静默失效处理**，不特殊处理、不提示，后续再讨论。
+- ⚠ **光盘不能续播（已知限制，2026-11-29 用户确认）**：两层原因，都不用再"修"——
+  ① mpv 自己就不给盘写位置：`player/configfiles.c:328` 的
+  `if ((demux && (!demux->seekable || demux->partially_seekable)) …) → "Not seekable, or time
+  unknown - not saving position."`，而盘恒为 `partially_seekable`（`demux_disc.c:1181`），
+  所以 watch_later 条目里**从来没有 `start`**（实测退出日志就有这句）；
+  ② 就算手工给了 `--disc-menu=yes --start=1800`，盘 VM 接管后 start 也被忽略。
+  客户端不必为此加任何门控（把盘从"直播流"里摘出来、恢复 `save-position-on-quit` 也不会
+  让它续播，只是不再删盘的其他 watch_later 状态）。
 - 实测（本机 20.6 GB / 18.8 GB 两张盘）：`--disc-menu=yes` 打开 → 先播盘上的 first-play
   （约 30 s）→ ~38.5 s 时 `disc-menu-active=1`、日志
   `current-edition 1->6 (menu_active=1)` + `overlay on`；`edition-list` = N 条 title +
   `Disc Menu`。`--disc-menu=no`（默认关时）直接进最长 title（1:18:30 / 1:48:26）。
-- **偏离清单（overlay vs 上游 v0.42.0，2026-11-27 核对）**：只剩两处
-  1. `stream_bluray.c`：`stream_info_bdmv_dir.stream_origin` 由 `UNSAFE` 改成
+- **偏离清单（overlay vs 上游 v0.42.0，2026-11-29 核对）**：三处，全在 `stream_bluray.c`
+  1. `stream_info_bdmv_dir.stream_origin` 由 `UNSAFE` 改成
      `STREAM_ORIGIN_FS`——否则"目录 / m3u 里的 ISO、BDMV 目录"被 `check_origin()` 拒掉
      （现象：`Failed to recognize file format`、`[disc] probed stream 0 failed`、
      `mp2: Header missing`；`bd://` 条目仍按上游被拒）。
-  2. `stream_bluray.c`：`BD_EVENT_PLAYLIST` 里一行 INFO 诊断
+  2. `BD_EVENT_PLAYLIST` 里一行 INFO 诊断
      （`disc title: playlist N -> title M` / `... is not in the title list (no title)`，
      只在 playlist 或 title 变化时打）。纯日志，无行为变化。
+  3. `BD_EVENT_PLAYLIST` 里一行 **`MSGL_STATUS` 结构化通道** `bd-playlist: <N>`（playlist
+     变化时一条），给客户端的进度条缩略图开同一条 playlist；另把 `current_playlist`
+     初始化成 -1（上游 `talloc_zero` 给 0，playlist 0 会被当成"没变"而漏报）。
+     纯日志/初始化，无播放行为变化。见下面「光盘 + 缩略图」。
   （`demux_playlist.c` 的补丁 2026-11-26 撤掉；`current_title` 兜底解析 2026-11-27 删除。）
 
 - **限制：BD-J 盘播"01xxx 副本 playlist"时 `current-edition` 只能是合成「Disc Menu」
@@ -1367,6 +1393,65 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
 
 - 老快照/老列表里的 `bd://mpls/N//dev` 条目**仍能播**（走 `bluray_stream_open` 的
   `mpls/<n>` 解析），只是它们各算"一条盘流"，与新的"一张盘一条"混在同一个播放列表里。
+- **光盘 + 同进程第二个 mpv（进度条缩略图）会崩：libdvdread 的进程级输入后端（2026-11-29 实测）**
+  - 现象：开着缩略图，打开一个 `.iso`（光盘镜像）→ SIGSEGV，栈 `dvdcss_seek ← UDFFindFile ←
+    DVDOpenFile ← ifoOpenVMGI ← open_s_internal(mpv 的 ifo_dvda) ← stream_create`，`rdi=0`、
+    fault addr `0x10`。与 VSR/GPU/`%U` 多选无关（单开一张盘也一样，只是窗口小）。
+  - 根因（库）：libdvdread **≤ 7.1.1** 把输入后端放在**进程级全局函数指针**
+    （`dvdinput_open/seek/read/title`，`dvdinput_setup()` 按盘类型改写）。本机 libdvdread 编译时
+    没有 DVD-Audio/CPXM 头（运行期日志 `DVD-Audio headers not present`），所以
+    `DVDOpenAudio()`（mpv 对 `.iso` 的自动探测）退回 **builtin** 后端（句柄里 `dvdcss == NULL`）；
+    同进程里任何一次 DVD-Video 打开（`DVDOpen`/dvdnav）会把全局指针切成 libdvdcss → 那个
+    builtin 句柄的下一次读 → `dvdcss_seek(NULL)`。
+  - 最小复现（不碰用户素材，顺序执行就崩）：`DVDOpenAudio(A)` → `DVDOpen(B)` →
+    `ifoOpenVMGI(A)` → rc=139（探针源码曾在 `build/scratch/dvdprobe/t2.c`）。
+  - 我们进程里的第二个使用者 = **进度条缩略图的第二个 libmpv 实例**（本地源是 eager load，
+    不需要悬停就会打开同一文件）。
+  - 上游已修（**未发版**）：`21ba2d46` *"move dvdinput global variables in the dvdread_t"*
+    （2026-08-05，7.1.1 之后；master 的 `dvd_input.c` 已是 `ctx->dvdinput_*`；libdvdnav/我们
+    的 libmpv 都 `NEEDED libdvdread.so.8`，ABI 不变）。libdvdread **没有运行期版本符号**，
+    所以补丁无法按"库修没修好"自动开关。
+  - 同进程里 libdvdread 的"当前后端"只有一份，**任何一次 open 都会改写它**，所有活着的句柄按它
+    解释：预览 open 会把主实例探测中的 builtin 句柄毒化；主实例 open（dvda 探测）会把预览的 css
+    句柄毒化。所以"预览日常静止"不安全，延迟打开也只是缩小窗口。
+  - 明确不可行：**只给第二实例关 dvda 探测**不够（对称方向还在）；**一视频一实例 + 切走即销毁**
+    也不够（自动进阶在主实例侧微秒级开始，客户端来不及先销毁）。
+  - **定案（2026-11-29）：预览实例永不打开光盘路径；蓝光走 `bd://mpls/<N>` 旁路。**
+    光盘这条路本身是死路（① 不预览）——但蓝光盘有第二条无需 libdvdread 的入口：同一条
+    playlist 直接由 libbluray 打开（`bd://mpls/<N>//<device>`），预览只解 m2ts，**不碰
+    libdvdread**，于是"两个 libdvdread 使用者"根本不存在，也就不用管谁先谁后
+    （播放列表自动进阶那条缺口随之消失）。DVD 没有 playlist 概念 → 维持"不预览"。
+    原决策空间（三选一）：① 预览实例不打开光盘；② 两个实例都 `--dvda-probe=no`（放弃
+    `.iso` 的 DVD-Audio 自动识别）；③ vendor 一份打上 `21ba2d46` 的 libdvdread。
+    **②的 overlay 选项已删除**（不再需要；删掉也就不再有"丢掉 DVD-Audio 识别"的代价），
+    ③ 仍未做。
+  - **落地（2026-11-29）**：
+    · mpv 侧：`stream_bluray.c` 在 `BD_EVENT_PLAYLIST` 变化时打 `MSGL_STATUS` 结构化行
+      `bd-playlist: <N>`（与滤镜的 `*-status:` 同一通道；客户端 `msg-level all=status`
+      收得到，`request_log_messages("status")` 也放行）。**不用属性**：那要 overlay
+      `player/command.c`（8.7k 行）+ `stream/stream.h` + `player/discnav.c` 三份，代价远超收益。
+    · 客户端：`main.cpp` 把行转到 `PlayerViewModel::onDiscPlaylist()`；`updatePreviewSource()`
+      里光盘只允许 `discPreviewSource()` 造出的 `bd://mpls/<N>/<device>`（`blurayDeviceFor()`
+      按 `bdmv_dir_stream_open` 的规则把 `.iso`/`BDMV`/含 `BDMV` 的目录归一成设备；
+      `bd://` 条目从 URL 里取设备）。`discMenuActive_` 期间不喂；**换源/换盘由 `path`
+      观察器统一 `forgetDiscPlaylist()`**（换盘三条路——打开/列表点击/`playlist-next|prev`
+      + 自动进阶——不都经过 `openFiles()`，漏一条就会拿旧盘的号开新盘：实测
+      `bd://mpls/5//<新盘>` → `Couldn't start playlist '00005'`）。**播放列表号是键**（`current-edition` 在 BD-J 盘上不可靠，
+      见上一条）；playlist 0 也合法（故 `current_playlist` 初值改成 -1）。
+    · `isDiscPath()` 必须**在主实例打开之前**认全光盘源（mpv 的 `file-format == "disc"`
+      要载入后才有）：`.iso`/BDMV/含 BDMV 目录、`VIDEO_TS.IFO`/含 `VIDEO_TS` 的目录、
+      `.ifo`、`bd:`/`br:`/`bluray:`/`dvd:`/`dvdnav:`/`dvda:` 协议。另加兜底
+      `discSource_ && !discLike` → 不喂（宁可不出图，也不让预览去开盘）。
+    · 已删除的半成品：`PreviewThumbnailer::dropDiscHandles()`、`discPreviewBlocked_`
+      时序门、预览实例的 `dvda-probe=no`、`src/mpv/options/options.h` +
+      `src/mpv/stream/stream_dvda.c` 两份 overlay。
+  - **已验证**：客户端 `loadfile bd://mpls/…` 的 origin 放行（`loadfile` 建的播放列表条目
+    是 `STREAM_ORIGIN_DIRECT`，`check_origin()` 对 DIRECT 放行任何来源；CLI 实测
+    `bd://mpls/1//nonexistent.iso` 走到 `[bd] Couldn't open Blu-ray device`）。
+  - **待实测（要一张盘/镜像）**：① 主实例打开时会真的打出 `bd-playlist:`（含 playlist 0）；
+    ② 预览实例在同一进程里开 `bd://mpls/<N>` 不崩、能取到帧；③ 光盘上的 seek 延迟与
+    首帧时间。光盘是**懒加载**（首次悬停才开第二条 playlist）：盘在播首播/菜单时不多开
+    reading 会话；代价是首次悬停要等这次打开。
 
 **概念边界（用户 2026-11-26 定，按上游理念）**：
 - **播放列表条目 = 一个实际文件**（或 URL）。title 与章节都**不进播放列表**：

@@ -950,6 +950,14 @@ int main(int argc, char *argv[]) {
                 const QString line = QString::fromUtf8(text).trimmed();
                 QMetaObject::invokeMethod(&viewModel, "onVfxError",
                                           Qt::QueuedConnection, Q_ARG(QString, line));
+            } else if (strncmp(text, "bd-playlist:", 12) == 0) {
+                // Current Blu-ray playlist of the main instance (structured
+                // channel in stream_bluray.c). The thumbnail instance reopens
+                // that playlist as bd://mpls/<N>//<device> — pure libbluray —
+                // instead of touching the disc path itself.
+                const int playlist = QByteArray(text + 12).trimmed().toInt();
+                QMetaObject::invokeMethod(&viewModel, "onDiscPlaylist",
+                                          Qt::QueuedConnection, Q_ARG(int, playlist));
             } else if (strstr(text, "Cannot seek")) {
                 // 直播/线性流：mpv 拿上次保存的位置去 seek 广播流的滑动窗口
                 //（stream.c "Cannot seek backward in linear streams!" /

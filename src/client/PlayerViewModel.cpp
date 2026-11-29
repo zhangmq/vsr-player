@@ -63,6 +63,75 @@ QString sourceLabel(const QString &path) {
     return name.isEmpty() ? path : name;
 }
 
+/// 光盘源（镜像/光盘目录/协议 URL）。**预览实例永远不打开这些路径**
+/// （见 updatePreviewSource 的注释）：libdvdread <= 7.1.1 的输入后端是进程级
+/// 全局函数指针，主实例与预览实例同时持盘会混用 builtin / libdvdcss 后端 →
+/// `dvdcss_seek(NULL)` 崩溃。这个判断是"不做缩略图"的**路径侧**依据，必须在
+/// 主实例打开之前就成立（mpv 的 `file-format == "disc"` 要等载入后才可用）。
+bool isDiscPath(const QString &path) {
+    if (path.startsWith(QLatin1String("bd:")) || path.startsWith(QLatin1String("br:")) ||
+        path.startsWith(QLatin1String("bluray:")) ||
+        path.startsWith(QLatin1String("dvd:")) || path.startsWith(QLatin1String("dvdnav:")) ||
+        path.startsWith(QLatin1String("dvda:")))
+        return true;
+    if (bdisc::isBlurayPath(path))   // 任何 .iso、BDMV 目录 / 含 BDMV 的目录
+        return true;
+    // DVD 磁盘：`ifo_dvdnav` 认领 VIDEO_TS.IFO、含 VIDEO_TS 的目录（stream_bluray.c
+    // 的同款规则看 BDMV）。裸 .vob 不算（ffmpeg 按普通 mpeg 解，不碰 libdvdread）。
+    const QFileInfo fi(path);
+    if (fi.isFile())
+        return path.endsWith(QLatin1String(".ifo"), Qt::CaseInsensitive);
+    if (fi.isDir()) {
+        return fi.fileName().compare(QLatin1String("VIDEO_TS"), Qt::CaseInsensitive) == 0 ||
+               QFileInfo::exists(path + QStringLiteral("/VIDEO_TS.IFO")) ||
+               QFileInfo::exists(path + QStringLiteral("/VIDEO_TS/VIDEO_TS.IFO"));
+    }
+    return false;
+}
+
+/// `bd://…` URL 里的设备部分：`bd://<title>/<device>` 与 `bd://mpls/<n>/<device>`
+/// 两种形态，设备本身可以带斜杠（ISO 绝对路径）。空 = 没有设备。
+QString blurayDeviceFromUrl(const QString &path) {
+    const int scheme = path.indexOf(QLatin1String("://"));
+    if (scheme < 0)
+        return QString();
+    QString rest = path.mid(scheme + 3);
+    int slash = rest.indexOf(QLatin1Char('/'));
+    if (slash < 0)
+        return QString();
+    const QString first = rest.left(slash);
+    rest = rest.mid(slash + 1);
+    if (first.compare(QLatin1String("mpls"), Qt::CaseInsensitive) == 0) {
+        slash = rest.indexOf(QLatin1Char('/'));
+        if (slash < 0)
+            return QString();
+        rest = rest.mid(slash + 1);
+    }
+    return rest;
+}
+
+/// 光盘路径 → libbluray 设备（= `bd://` 的 device 参数，也是 `bd_open()` 的参数）。
+/// 规则与 stream_bluray.c 的 `bdmv_dir_stream_open` 一致：.iso 文件、BDMV 目录、
+/// 含 BDMV 的目录、MovieObject.bdmv。空 = 认不出（不猜）。
+QString blurayDeviceFor(const QString &path) {
+    if (path.contains(QLatin1String("://")))
+        return blurayDeviceFromUrl(path);
+    const QFileInfo fi(path);
+    if (fi.isFile()) {
+        return fi.suffix().compare(QLatin1String("iso"), Qt::CaseInsensitive) == 0
+                   ? fi.absoluteFilePath() : QString();
+    }
+    if (!fi.isDir())
+        return QString();
+    if (fi.fileName().compare(QLatin1String("BDMV"), Qt::CaseInsensitive) == 0)
+        return fi.absolutePath();   // <root>/BDMV → <root>
+    if (QFileInfo(path + QStringLiteral("/BDMV")).isDir())
+        return fi.absoluteFilePath();
+    if (QFileInfo::exists(path + QStringLiteral("/MovieObject.bdmv")))
+        return fi.absolutePath();
+    return QString();
+}
+
 bool isSubtitleFile(const QString &p) {
     const QString ext = p.section('.', -1).toLower();
     static const char *subs[] = {"srt", "ass", "ssa", "vtt", "sub", "sbv"};
@@ -255,8 +324,17 @@ void PlayerViewModel::attach(MpvController *mpv) {
             // 软解启动 1080p h264/hevc 必挂（窗口无响应、只能杀进程）。
             // path 观察值 p 已经够用，直接传下去。
             const QString path = QString::fromStdString(p);
-            if (!path.isEmpty())
+            if (!path.isEmpty()) {
+                const bool sourceChanged = path != lastPath_;
                 lastPath_ = path;
+                // 换源/换盘：上一张盘的 playlist 号作废（同一张盘内的 playlist
+                // 变化由 `bd-playlist:` 行更新）。**必须在这里收口**——换盘的三条
+                // 路（打开/列表点击/`playlist-next|prev` + 自动进阶）不都经过
+                // openFiles()，漏一条就会拿上一张盘的号去开新盘（实测：
+                // `bd://mpls/5//<新盘>` → "Couldn't start playlist '00005'"）。
+                if (sourceChanged)
+                    forgetDiscPlaylist();
+            }
             refreshCanDeleteCurrentFile(path);   // 换文件 → "能否删除"跟着变
         });
     });
@@ -759,7 +837,13 @@ void PlayerViewModel::attach(MpvController *mpv) {
     mpv_->observeProperty("disc-menu-active", MPV_FORMAT_FLAG, [this, post] {
         const bool v = mpv_->propertyFlag("disc-menu-active");
         post([this, v] {
-            if (discMenuActive_ != v) { discMenuActive_ = v; emit discMenuActiveChanged(); }
+            if (discMenuActive_ != v) {
+                discMenuActive_ = v;
+                emit discMenuActiveChanged();
+                // 菜单期间不喂缩略图（播的是菜单 playlist，见 updatePreviewSource）；
+                // 进/出菜单都重新评估一次。
+                updatePreviewSource();
+            }
         });
     });
 
@@ -1284,6 +1368,12 @@ bool PlayerViewModel::isLiveSource() const
 void PlayerViewModel::markLiveSource(const char *why)
 {
     if (isLiveSource())
+        return;
+    // 光盘永远不算直播/线性流（哪怕 mpv 报 `partially-seekable`，见
+    // onFileLoadedFromEventThread 的注释）。这里再兜一层：另一条进入路径是
+    // mpv 的 "Cannot seek" 报错（盘菜单/盘 VM 拒绝 seek 时会打），它不能把
+    // 一张盘打成直播——否则盘的 watch_later 被删、缩略图被关掉。
+    if (isDiscPath(lastPath_))
         return;
     if (lastPath_.isEmpty())
         liveSourcePending_ = true;   // 检测早于 FILE_LOADED：记 pending，加载完成时归属
@@ -3281,8 +3371,16 @@ void PlayerViewModel::onFileLoadedFromEventThread() {
     const double loadedVolume = mpv_->propertyDouble("volume") / 100.0;
     int64_t drops = mpv_->propertyInt64("frame-drop-count");
     // 直播/线性流：不可 seek 或仅部分可 seek → resume 无意义（见 isLiveSource）
-    const bool linear = !mpv_->propertyFlag("seekable")
-                     || mpv_->propertyFlag("partially-seekable");
+    // ⚠ 光盘不是直播流，必须排除：mpv 的 demux_disc.c 自己写着
+    // `partially_seekable = !is_cdda`——盘的定位归盘 VM 管，于是每张盘都报
+    // `partially-seekable=yes`。以前这条判据把光盘也算成"线性流"，后果是盘的
+    // watch_later 被删（怎么播都不再续播）、开播时的暂停被撤销、以及缩略图被
+    // 永久关掉（预览源的判据里有 `!isLiveSource()`；实测 2026-11-29：每张盘
+    // FILE_LOADED 后必打 `live/linear source (not seekable)`）。
+    // 判据用 mpv 自己的 `file-format == "disc"`（权威、不靠路径猜）。
+    const bool disc = mpv_->propertyString("file-format") == "disc";
+    const bool linear = !disc && (!mpv_->propertyFlag("seekable")
+                                  || mpv_->propertyFlag("partially-seekable"));
     QMetaObject::invokeMethod(this, [this, p, paused, drops, linear, loadedVolume] {
         setFileLoaded(true);
         if (loadedVolume >= 0.0 && loadedVolume <= 1.0)
@@ -3866,6 +3964,37 @@ bool PlayerViewModel::previewReady() const {
     return preview_ && previewActive_ && preview_->hasSource();
 }
 
+void PlayerViewModel::onDiscPlaylist(int playlist) {
+    if (playlist == discPlaylist_)
+        return;
+    discPlaylist_ = playlist;
+    // 只对蓝光有意义（DVD 没有 playlist）。这条行同时是"盘真的在播某条时间轴"
+    // 的信号：未进入正片（盘菜单/首播）时也会来，按 discMenuActive_ 过滤。
+    MLOG_INFO("disc: playlist %d (main instance)", playlist);
+    updatePreviewSource();
+}
+
+void PlayerViewModel::forgetDiscPlaylist() {
+    if (discPlaylist_ < 0)
+        return;
+    discPlaylist_ = -1;
+    MLOG_VERBOSE("disc: playlist forgotten (source change)");
+    // 立刻收回：新盘/新源载入后再由 `bd-playlist:` 补上（不收回的话会拿旧盘的
+    // 号去开新盘——`bd://mpls/5//<新盘>` 打 "Couldn't start playlist '00005'"）。
+    updatePreviewSource();
+}
+
+QString PlayerViewModel::discPreviewSource() const {
+    if (discPlaylist_ < 0 || lastPath_.isEmpty())
+        return QString();
+    const QString device = blurayDeviceFor(lastPath_);
+    if (device.isEmpty())
+        return QString();
+    // 与 stream_bluray.c 的 URL 解析对齐：`bd://mpls/<n>/<device>`；设备是绝对
+    // 路径（前导 `/`）时就成了 `mpls/<n>//abs/path`，正是它的分隔形态。
+    return QStringLiteral("bd://mpls/%1/%2").arg(discPlaylist_).arg(device);
+}
+
 void PlayerViewModel::updatePreviewSource() {
     if (!preview_) return;
     const bool haveVideo = videoWidth_.load() > 0 && videoHeight_.load() > 0;
@@ -3878,14 +4007,39 @@ void PlayerViewModel::updatePreviewSource() {
     // `duration` 会增长（14.5→17.6→21.1s），而成 HLS 点播的 `duration` 可能是
     // 未知——两者都不可靠（用户 2026-11-15：判不准就不做控制，文档里说明
     // "直播流的缩略图不可信"即可）。
+    // 光盘源：预览实例**绝不打开光盘路径本身**（2026-11-29 崩溃根因，勿删）：
+    // 一张盘是一个 libdvdread/libdvdnav 句柄，而 libdvdread（<= 7.1.1）的输入
+    // 后端是**进程级全局函数指针**（dvdinput_open/seek/read 各只有一个，
+    // `dvdinput_setup()` 按盘类型改写）。同进程里第二个 mpv 再开同一张盘，就会把
+    // 后端从 builtin 切到 libdvdcss，另一个活着的句柄里 dvdcss==NULL →
+    // `dvdcss_seek(NULL)` 段错误（崩溃栈 UDFFindFile→dvdcss_seek，rdi=0；本机
+    // libdvdread 编译时没有 DVD-Audio 头，`DVDOpenAudio` 走 builtin，另一次打开
+    // 走 css → 混用即崩）。所以这里只给预览两种源：
+    //  · 蓝光 → `bd://mpls/<主实例当前 playlist>/<设备>`：纯 libbluray、零
+    //    libdvdread，且直接开正在播的那条 playlist（不走盘菜单/导航）。playlist
+    //    号来自主实例的 `bd-playlist:` 行（onDiscPlaylist）——title 索引在 BD-J
+    //    盘上不可靠，不能当键（见 AGENTS「光盘」）。
+    //  · DVD → 没有 playlist 概念（discPlaylist_ 恒 -1）→ 不做缩略图。
+    // 盘菜单期间（discMenuActive_）也不喂：那时播的是菜单 playlist，取出来的只是
+    // 菜单背景；正片开始后 `bd-playlist:` 会再来一条（缩略图只对正片有意义）。
+    const bool discLike = isDiscPath(path);
+    const QString discSrc = discLike ? discPreviewSource() : QString();
+    const bool discReady = !discLike || (!discSrc.isEmpty() && !discMenuActive_);
+    // 兜底：mpv 说这是盘（`file-format == "disc"`）但路径侧没认出 → 也不喂。
+    // 宁可这段时间不出图，也不能让预览实例去开一张盘（见上面的崩溃根因）。
+    const bool discUnsafe = discSource_ && !discLike;
     const bool usable = previewEnabled_ && previewThumbnails_ && fileLoaded_ &&
-                        !path.isEmpty() && haveVideo && !isLiveSource();
+                        !path.isEmpty() && haveVideo && !isLiveSource() &&
+                        discReady && !discUnsafe;
 
     PreviewThumbnailer::Params p;
     p.width = previewThumbWidth_;
     // 网络源**懒加载**（用户 2026-11-15 定）：没悬停过就不让预览实例去 load，
     // 免得不悬停也把同一路流拉第二遍。悬停一次后 previewWanted_ 置真，
     // 本次文件内保持载入（拖动/反复悬停都命中缓存）。
+    // 光盘也**懒加载**：只有用户真的悬停进度条，才去开第二条 playlist——
+    // 盘还在播首播/菜单时不去多开一个 reading 会话（省掉启动期的第二次打开 +
+    // AACS 握手），代价是首次悬停要等这次打开（大头仍然是每次 seek）。
     // ⚠ 不因为"失败"而隐藏面板：面板形态固定（无图时是时间气泡），
     // 开不开缩略图由「界面 → 缩略图」开关决定，不随某个源的成功/失败变脸。
     //
@@ -3900,9 +4054,9 @@ void PlayerViewModel::updatePreviewSource() {
     // 再进来一次；绝不让预览实例自己跑 yt-dlp（它拿不到 cookie，`worst`
     // 这种格式也未必存在，2026-11-15 就是这么一直出不了图的）。
     const bool resolved = !networkSource_ || !openFilename_.isEmpty();
-    const QString src = networkSource_ ? openFilename_ : path;
-    const bool deferNetwork = networkSource_ && !previewWanted_;
-    p.path = (usable && !deferNetwork && resolved) ? src : QString();
+    const QString src = networkSource_ ? openFilename_ : (discLike ? discSrc : path);
+    const bool deferLoad = (networkSource_ || discLike) && !previewWanted_;
+    p.path = (usable && !deferLoad && resolved) ? src : QString();
     p.ytdl = false;
     p.userAgent = previewUserAgent_;
     p.headers = previewHeaders_;
@@ -3911,9 +4065,10 @@ void PlayerViewModel::updatePreviewSource() {
 
     // 诊断（低频，仅 -v）：预览为什么这次不装载/装载什么
     MLOG_VERBOSE("preview: update net=%d wanted=%d defer=%d resolved=%d active=%d "
-                 "edl=%d path=%s",
-                 networkSource_ ? 1 : 0, previewWanted_ ? 1 : 0, deferNetwork ? 1 : 0,
+                 "edl=%d disc=%d playlist=%d menu=%d path=%s",
+                 networkSource_ ? 1 : 0, previewWanted_ ? 1 : 0, deferLoad ? 1 : 0,
                  resolved ? 1 : 0, usable ? 1 : 0, int(openFilename_.size()),
+                 discLike ? 1 : 0, discPlaylist_, discMenuActive_ ? 1 : 0,
                  (p.path.isEmpty() ? "(none)" : "set"));
 
     const int layout = stereoLayout_.load();   // -1 = 3D 未激活
@@ -3948,7 +4103,8 @@ void PlayerViewModel::maybeReplayDeferredPreview() {
     if (!preview_->hasSource()) {
         // 还没装载：这次滞留的悬停就是"用户想看"的证据 → 允许立刻开始懒加载
         //（装载完成会再走 stateChanged 回到这里补发）。
-        if (networkSource_ && !previewWanted_) {
+        // 网络与光盘都是懒加载（见 updatePreviewSource）。
+        if ((networkSource_ || isDiscPath(lastPath_)) && !previewWanted_) {
             previewWanted_ = true;
             updatePreviewSource();
         }
@@ -3964,11 +4120,11 @@ void PlayerViewModel::requestPreview(qint64 ms) {
     if (!preview_) return;
     MLOG_VERBOSE("preview: hover %.1fs (net=%d wanted=%d active=%d)", double(ms) / 1000.0,
                  networkSource_ ? 1 : 0, previewWanted_ ? 1 : 0, previewActive_ ? 1 : 0);
-    // 网络源懒加载：第一次悬停才让预览实例去 load（之后本文件内保持）。
+    // 网络源/光盘懒加载：第一次悬停才让预览实例去 load（之后本文件内保持）。
     // ⚠ 这一步必须在"是否就绪"判断**之前**：实测（2026-11-15，b 站）进入播放
     // 瞬间就悬停时，edl 还没解析出来，旧代码在这里直接 return，连"想看"都没记，
     // 结果整段只有时间气泡，必须再动一次鼠标才出图。
-    if (networkSource_ && !previewWanted_) {
+    if ((networkSource_ || isDiscPath(lastPath_)) && !previewWanted_) {
         previewWanted_ = true;
         updatePreviewSource();
     }

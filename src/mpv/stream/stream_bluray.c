@@ -765,6 +765,16 @@ static int bluray_stream_fill_buffer(stream_t *s, void *buf, int len)
                     MP_INFO(s, "disc title: playlist %u -> title %d\n",
                             playlist, title);
             }
+            // Structured channel for the client (progress-bar thumbnails): the
+            // playlist number is the only stable key for "which timeline is
+            // playing" (title indices are not -- a BD-J disc can play 01xxx
+            // copies that are in no title list; see the disc section of
+            // AGENTS.md). The client reopens the same playlist in its second
+            // (thumbnail) mpv instance as `bd://mpls/<N>//<device>`, which is
+            // pure libbluray. MSGL_STATUS is the level the client subscribes to
+            // (same as the VFX filters' `*-status:` lines).
+            if (playlist != prev_playlist)
+                mp_msg(s->log, MSGL_STATUS, "bd-playlist: %d\n", playlist);
             break;
         }
         case BD_EVENT_PLAYITEM:
@@ -1622,6 +1632,9 @@ static int bluray_stream_open_internal(stream_t *s)
     // these should be set before any callback
     b->current_angle = -1;
     b->current_title = -1;
+    // Not 0: playlist 0 is a valid playlist, and the client must be told about
+    // it (the bd-playlist: line fires on a change).
+    b->current_playlist = -1;
     b->pending_scr = -1;
 
     // initialize libbluray event queue
