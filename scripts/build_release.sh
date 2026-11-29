@@ -19,9 +19,10 @@
 #   ├── lib/vsr-player/       # 安装 → ~/.local/lib/vsr-player/（与 VFX 汇合）
 #   │   ├── libmpv.so.2       #    libmpv + 闭包捆绑依赖（RPATH 同款）
 #   │   ├── deps.manifest     #    完整系统依赖清单（standard 的"不符合就不能用"契约）
+#   │   ├── VSR-FFMPEG-MAJOR   #    构建期 FFmpeg 主版本（install.sh 的跨 major 告警）
 #   │   ├── 光盘媒体栈         #    libcdio*/libdvd*/libbluray（cdda/蓝光/ISO）· 仅 full
 #   │   ├── libplacebo + shader 栈 + libmujs + libsndio  # 仅 full（SONAME 易变，见 4b2/4b3）
-#   │   ├── ffmpeg ×7         #    仅 full（standard 用系统 FFmpeg，NEEDED 去版本化）
+#   │   ├── ffmpeg ×7         #    仅 full（standard 用系统 FFmpeg，要求精确 soname）
 #   │   ├── libnvrtc/builtins/cudart.so.13   # 仅 full（standard 用系统 CUDA runtime）
 #   │   └── libnvinfer(+plugin).so.11        # 仅 rife：TRT 11.2.1.2（engine 版本绑定）
 #   ├── lib/                  # 仅 full：Qt6 库（插件 RUNPATH 期望 <prefix>/lib）
@@ -225,6 +226,16 @@ collect_to() {  # collect_to <outdir> <soname> <search-dirs...>（SONAME 即目�
 }
 LIB="$STAGE/lib/vsr-player"
 collect() { collect_to "$LIB" "$@"; }
+
+# 记录构建期 FFmpeg 主版本：install.sh 拿它对照目标机上实际解析到的 libavcodec
+# （standard 不捆 FFmpeg，soname-compat 还可能把别的 major 软链进来）。没有这个
+# 文件，install.sh 的 FFmpeg-major 检查永远不触发（2026-11-29 审计发现）。
+FF_MAJOR="$(needed_of "$LIB/libmpv.so.2" \
+    | sed -n 's/^libavcodec\.so\.\([0-9][0-9]*\)$/\1/p' | head -1)"
+if [ -n "$FF_MAJOR" ]; then
+    printf '%s\n' "$FF_MAJOR" > "$LIB/VSR-FFMPEG-MAJOR"
+    echo "  ✓ VSR-FFMPEG-MAJOR = $FF_MAJOR"
+fi
 
 # 4a. 核心集：FFmpeg / CUDA runtime 仅 full 变体捆绑（standard 用系统提供——分层是
 #     用户 2026-10-26 定的：standard = 薄包，full = 自洽包）。
@@ -565,7 +576,8 @@ if [ "$VARIANT" = full ]; then
 else
     DEPS_TEXT='- NVIDIA 显卡 + 驱动（`libcuda.so.1`）
 - 系统 Qt ≥ 6.12（GUI 版；`mpv-vsr` 命令行版不需要）
-- 系统 FFmpeg（soname 需与本包一致：libavcodec.so.63 等）——本包不捆绑
+- 系统 FFmpeg（soname 需与本包一致：libavcodec.so.63 等）——本包不捆绑；FFmpeg 不同 major
+  之间不可互换（每个 major 有独立符号版本），对不上请改用 full 变体或源码构建
 - 系统 CUDA runtime（libnvrtc.so.13 + libnvrtc-builtins + libcudart.so.13）
   ——本包不捆绑（需 CUDA Toolkit 或同 soname 运行时）'
 fi
@@ -608,6 +620,8 @@ PYEOF
 cp scripts/install.sh "$STAGE/install.sh" && chmod +x "$STAGE/install.sh"
 # 缺 soname 的兼容兜底（install.sh 的 [6/6] 会在系统 ffmpeg/CUDA 大版本升级后调用它）
 cp scripts/soname-compat.sh "$STAGE/soname-compat.sh" && chmod +x "$STAGE/soname-compat.sh"
+# 缺依赖时按发行版给出安装指引（只打印，不执行）；install.sh 从包根目录调用它。
+cp scripts/dep-hints.sh "$STAGE/dep-hints.sh" && chmod +x "$STAGE/dep-hints.sh"
 
 # ── 依赖清单（standard 的"不符合就不能用"契约）──────────────────────
 # 一行一个 soname（不在包内的）：<soname> <needed-by,...> <构建机路径>。

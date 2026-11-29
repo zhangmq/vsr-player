@@ -2,11 +2,14 @@
 
 > 本文件由 DeepSeek Harness 转写：来源 = 开发机上的 Claude Code 会话记忆（已筛选：保留知识/经验类 6 个主题，移除过程性/过期记录；清洗隐私/密钥后拉入仓库 `docs/memory/`）+ 原 `CLAUDE.md`（已于 2026-08 删除，信息脱节），并已对照 master 代码（`7bae9ce`）修正其中的失效/冲突信息。
 >
-> **⚠ 当前在办（接手先读）**：**0.8.0 已发布**（tag `v0.8.0` = `130649b`；standard ~7 MB /
-> full ~81 MB 两个包）。master 在此之上还有 PR #82（install 修复，已合）与 PR #83
-> （no-rtx 的 `hwdec` 自适应 + vfg 构建不再探测 TRT，待合）。**no-rtx 仍只支持源码安装**
-> （`NO_RTX=1` 构建 + `install.sh --dev --no-rtx`），不随发行包分发；下一步是把 libmpv 的
-> `libcuda`/`libnvrtc` NEEDED 改成运行时 dlopen，让 standard 包也能在无 N 卡机器上启动。
+> **⚠ 当前在办（接手先读）**：**0.8.0 已发布**（tag `v0.8.0` = `130649b`）；**下一个是 0.8.1**
+> （版本号已在 `meson.build` 里 bump）。PR #82（install 修复）、#83（no-rtx 的 `hwdec` 自适应 +
+> vfg 不再探测 TRT）已合入 master；**PR #84 是 0.8.1 的主体**：libmpv 的 `libcuda`/`libnvrtc`
+> 改为运行时 dlopen（standard 包从此能在无 N 卡机器上启停）、`cuCtxCreate` 参数顺序修复、
+> install.sh 审计（原子拷贝/空 HOME/旧 Qt/清残留/英文输出/按发行版给依赖命令）+ 回归套件、
+> 启动预热只在有 AI 设备时跑（无 N 卡机器不再每次启动白等、空状态卡不再假装"拖文件进来"）+
+> 空状态卡的 opening 态（见「启动与会话行为」）。
+> **no-rtx 仍只支持源码安装**（`NO_RTX=1` + `install.sh --dev --no-rtx`），不随包分发。
 > 测试与构建命令见 `wiki/Development.md` 与 `README.md`；发布流程见本文件
 > 「版本号先对齐」「发版说明」两条。
 > （临时交接文档一律写在本地 `docs/handover/`、**用完即删**——它不随仓库分发，留着只会
@@ -87,6 +90,15 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
    - **PR 描述里必须写 `Closes #NN`**（2026-11-16 教训）：PR #60 只在正文提到 #57、
      没写关闭关键字 → 合并后 issue 既没自动关闭、也没建立 PR 关联；事后把
      `Closes #57` 补进**已合并** PR 的正文，关联能补上（实测有效）。
+   - **一个 PR 要把主题内的连带问题一起解决完**（2026-11-29 用户明确要求）：
+     同一个主题下发现的相邻缺陷、文档、文案、测试、安装/打包影响，都在**这个 PR**
+     里收口——不许留"下个 PR 再说"的尾巴，也不许只改一半就让别人 review。
+     自检标准：**用户照着 PR 描述验收时，不会因为缺一块而必须再开一轮**；
+     描述里写了的行为，代码/文案/测试/文档四处都得对得上。
+   - **确实必须拆分的例外（2026-11-29 用户补充）**：只有在改动面/风险确实要分开时才拆
+     （例如行为修复与需要单独长测的架构改动）。这时后继 PR **必须在描述里写明前置条件**：
+     依赖哪个 PR/分支、合并顺序、以及"在本 PR 合并前不能单独合并/发布"，正文放一行可检索的
+     `Depends on #NN`。不写前置条件的拆分 = 让人以为它能独立合并，等于把连带问题丢掉。
    - 一个 PR 一个主题，描述里贴验证输出（测试命令 + 关键断言结果）；
    - 当天就犯过：L1/L2 键位重构的 PR #55 建好 2 分钟内用 `--admin` squash 合并，
      分支保护本来就是"必须 review"，绕过它等于把 review 这一步删掉。
@@ -327,14 +339,56 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   `vfx-error` 根本到不了客户端（现象：真实的 -1002 失败只在 stderr 里，卡片不弹）。已改为所有
   转发消息都过 `logCb_`，stderr 转发行为不变。
 - **标准包在无 NVIDIA 驱动的机器上起不来（2026-11-28 实测，`error while loading shared libraries:
-  libcuda.so.1`）**：`libmpv.so.2` 的 NEEDED 里只有 `libcuda.so.1` / `libnvrtc.so.13` 是我们自己的
-  VFX 滤镜带进来的（系统 FFmpeg 的 libavutil/libavcodec **不** NEED libcuda，mpv 的 cuda hwdec 走
-  FFmpeg 的运行时加载；VFX SDK 库本来就是 `vfx_loader.c` dlopen 的）。所以**把滤镜里的 cu*/nvrtc*
-  调用改成运行时 dlopen（照 `CudaProbe` / `vfx_loader` 的函数表模式）可以彻底去掉这两个 NEEDED**，
-  一个包就能在所有机器上启动（无驱动时 `cuda_load_libraries()` 失败 → 按 `reason=sdk` 直通 + 禁用
-  面板）。工作量 = 一张函数表 + 约 30 个调用点机械替换，风险集中在错误路径。
-  **暂缓**：目前没有对无 N 卡机器公开发布的打算（用户 2026-11-28），只为测试保留了
-  `-Dno_rtx=true` 构建路径（见下条）。
+  libcuda.so.1`）→ 已修（2026-11-29）**：`libmpv.so.2` 的 NEEDED 里只有 `libcuda.so.1` /
+  `libnvrtc.so.13` 是我们自己的 VFX 滤镜带进来的（系统 FFmpeg 的 libavutil/libavcodec **不** NEED
+  libcuda，mpv 的 cuda hwdec 本来就是 `dlopen` 的；VFX SDK 库也由 `vfx_loader.c` dlopen）。
+  修法 = **同名符号前向转发**（`video/filter/cuda_dyn.c`）：它定义滤镜对象引用到的全部 25 个 `cu*`
+  + 8 个 `nvrtc*` 符号，函数体是"首次调用时 `dlopen("libcuda.so.1")` / `dlopen("libnvrtc.so.13")`
+  + `dlsym`"，库/符号缺失时返回 `CUDA_ERROR_NOT_INITIALIZED` / `NVRTC_ERROR_INTERNAL_ERROR`；
+  meson 只留 CUDA **头文件**（`-I/opt/cuda/include`），不再 `-lcuda`/`-lnvrtc`。
+  ⚠ 表里的 dlsym 名必须是 ABI 名（`cuMemAlloc_v2`/`cuCtxCreate_v4`/`cuMemcpy2DAsync_v2` …），
+  `cuda.h` 的 `#define` 会把定义体里的公开名自动改写成它们；**漏一个就是链接期 `undefined
+  reference`**（这是刻意的失败模式，别加回 `-lcuda` 掩盖）。`nm -u` 是核对清单。
+  运行时自检：`cuda_dyn_probe()`（`CudaDynInfo`：库是否加载、驱动 API 版本、nvrtc 版本、错误串）；
+  首次使用时打一行 `cuda-dyn: libcuda loaded (driver API 13.5, cuInit=0, 1 device)`，
+  无驱动时打 `cuda-dyn: libcuda: ...` 然后整条链直通（客户端 `aiAvailable=false` 已禁用 VFX 面板，
+  不需要滤镜再报 `reason=sdk`）。验证：`readelf -d libmpv.so.2.6.0` 无 cuda/nvrtc；
+  `mpv --vo=null --vf=hwup,vsr:scale=2` 无显示环境下 init ok + NVRTC 编译成功；
+  `CUDA_VISIBLE_DEVICES=999` 时 `cuInit=100` 且降级为直通不崩。
+  `install.sh` 的 `libcuda` 检查已同步降级为**警告**（不改 `OK`、不中止），另加一条 `libnvrtc` 软检查
+  （它已不在 manifest 里，缺失只影响超分）；**VFX 下载逻辑不变且不能按"有没有 N 卡"跳过**——安装是唯一
+  的下载机会（用户 2026-11-29 明确），独显被禁用/挂起时跳过等于永远装不上。
+  ⚠ 安装卫生：`deps.manifest` 只由**发布包**生成 —— dev 安装会删掉旧发布包留下的那份（否则缺
+  libcuda/libnvrtc 的机器上会报假失败）；包/dev 安装都会清理"当前来源不再提供"的 `libmpv.so*`
+  旧名字（`.so.2.5.0` 之类，SONAME 是 `libmpv.so.2`，它们不加载但会让人判断错版本）。
+  ⚠ **任何 `.so` 复制必须走 `copy_into`（temp + rename）**：正在运行的播放器 mmap 着这些文件，
+  `cp` 的截断式覆盖会让它 SIGBUS（VFX 库、cudart sibling、捆绑 Qt 都踩过这个口子，2026-11-29 修）；
+  Qt 插件/QML 目录改为"旁路建好再整目录 rename"。空 `HOME` 直接拒绝（否则路径退化成 `/.local`、
+  `rm -rf $VFX_SIBLING` 指向 `/nvidia_vfx.libs`）。full→standard 升级会移除旧的捆绑 Qt
+  （否则 RUNPATH 顶替系统 Qt，跨 6.12.x 混装 = `QObjectPrivate … private API` 崩溃）。
+  回归用例：`tests/install/install_cases.sh`（隔离 HOME，10 个用例；本机 47 条断言、无 N 卡机器
+  42 条，均通过）。
+  ⚠ 缺依赖时的指引 = `scripts/dep-hints.sh`（随包分发，只打印**绝不安装**）：优先问包管理器
+  谁提供该 soname（`pacman -F` / `dnf repoquery --whatprovides` / `zypper what-provides` /
+  `apt-file`），pacman 另有静态兜底表（用 `pacman -Qo` 实测出来的）；查不到就直接说"没有这个
+  ABI，用 full 包或源码"。pacman 必须提示 `-Syu`（`-S` 是部分升级）。包内
+  `lib/vsr-player/VSR-FFMPEG-MAJOR` 由 `build_release.sh` 从 libmpv NEEDED 生成 ——
+  install.sh 的"运行时 FFmpeg major ≠ 构建 major"警告依赖它，此前是**双料死代码**
+  （文件没人生成 + ldd 查的是去版本化名 `libavcodec.so`，而包里实际是 `libavcodec.so.63`）。
+  ⚠ **FFmpeg 跨 major 根本不可桥接（2026-11-29 实测，推翻 2026-10-26 的 de-versioning 前提）**：
+  FFmpeg 每个 major 有独立的**符号版本命名空间**（`libavutil.so.61` 只定义 `LIBAVUTIL_61`），
+  而 libmpv 引用了 121 个 `LIBAVUTIL_61` + 59 个 `LIBAVCODEC_63` + …。把 NEEDED 去版本化、
+  再建 `.so.63 → .so.61` 兼容软链后，加载器直接报
+  `version 'LIBAVUTIL_61' not found`（用 Debian 13 的 FFmpeg 7.1.5 库实测，`ldd -r` 七个库
+  全部同款）→ `soname-compat.sh` 的校验会回滚，用户看到的仍是缺库。所以扩大 standard
+  覆盖面只有三条真路：**同 major / full 包（自带 FFmpeg）/ 源码构建**。
+  现状：`soname-compat.sh` 把 FFmpeg 家族加入"拒绝跨 major"（只允许同 soname 换路径）；
+  `dep-hints.sh` 遇到"本机有同族但不同 major"时直说装包无用、指向 full/源码，且**不再**
+  建议 `pacman -S ffmpeg`（那会再装错一代）；`rewrite-needed.py --ffmpeg` 保持不调用。
+  各发行版实测（2026-11-29 联网）：Arch/CachyOS、Debian sid、Ubuntu 26.04、Fedora 45、
+  NixOS unstable、Tumbleweed(packman) = FFmpeg 9（`.63`）；Debian 13 = 7.1.5（`.61`）、
+  Debian 12 = 5.1.9（`.59`）、Ubuntu 24.04 LTS = 6.1.1（`.60`）、Fedora 44 = 8（`.62`）、
+  RHEL/EPEL 10 = 7.1.5（`.61`）、Alpine edge = 6/7（`.60/.61`）。
 - 无 N 卡机器的测试构建：`NO_RTX=1 MPV_BUILD_DIR=build/mpv-nortx bash scripts/build_mpv.sh` +
   `VSR_MPV_BUILD=build/mpv-nortx bash scripts/install.sh --dev --no-rtx`（详见脚本头注释）。
 - 验证（2026-11-28，dev 构建）：① 真实显存饥饿（`build/scratch/gpu_hog` 压到 free≈640 MiB，
@@ -452,6 +506,19 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 - **无参数启动 = idle**：只恢复上次播放列表（`restorePlaylistIdle()` 全 `loadfile … append`，mpv 无 current 条目 → 不解码、不建滤镜链、不 Load 引擎、不做续播 seek），按播放才 `resumeLastPath()` → `playlist-play-index` 载入，mpv 用 watch_later 自动恢复上次进度。命令行给了文件、或显式 `-- --pause=yes` → 立即载入（mpv 语义）。
 - 起因：曾有"启动暂停"实现（`pause=yes` 选项 + 启动即载入），但 mpv 精确 seek 会把"关键帧→目标位置"的帧**过完滤镜链再丢掉**（实测 `start=12.302`/关键帧 6.25s → 142 源帧、VFG 570 输出帧白跑、海报晚 1.6s）；日志里那批 `vfg-status` 是丢弃帧不是播放。完整测量与被否方案：`docs/memory/startup-idle-policy.md`。
 - idle 时 mpv 的 `pause` 初值为 false → `pause` 观察器按 `updatePlaying(!p && fileLoaded_)` 判定，否则 UI 未载入就显示"播放中"。
+- **引擎预热只对"有 AI 设备"的机器生效，且预热期间要显示正确的空状态卡（2026-11-29）**：
+  冷启动预热（`main.cpp` 的 `warmupProc`）在 `~/.nv/ComputeCache` 为空时用随包 `mpv-vsr`
+  跑 4 帧把内核编译掉，并把 `loadFile` 推迟到子进程退出（异步：`QProcess` + `finished`，
+  **不阻塞**；`FailedToStart` 时 Qt 不发 `finished`，必须另接 `errorOccurred`，否则只能等
+  90 s 兜底）。判据必须是 `aiAvailable && cache 为空`——无 CUDA 的机器上 `~/.nv` **永远
+  不会出现**，只看缓存会让每次启动都白等（zmq-ally / AMD 核显实测 2.1 s），且这期间
+  `mediaPhase` 为 0 → 窗口显示"拖文件进来"的 idle 卡；用户 2026-11-29 报的"打开网络视频时
+  仍显示 idle 弹窗"就是它，**与网络路径无关**（本地文件同样复现）。
+  现在 `mediaPhase` 三态齐用：`0 idle / 1 opening / 3 failed`；预热推迟期间调
+  `PlayerViewModel::notePrewarm()` 进 1，空状态卡显示 "Opening… / 首次运行：正在编译 AI
+  内核…"；从 idle 打开任何源（`openFiles` / `resumeLastPath`）也进 1 并显示源名，出口 =
+  `FILE_LOADED`→2、`END_FILE`/失败→3、`stop`→0（不会停在 1）。文案走 i18n（`Opening…`、
+  `First run: compiling AI kernels…`）。
 - **`--audio-wait-open` 自 mpv 0.33 起就是空操作（0.42 / master 仍如此，2026-11-27 复核）**：
   选项 → `opts->audio_wait_open`，唯一消费者在 `player/audio.c:496` 把它写进
   `ao_chain.ao_resume_time`（声明 `player/core.h:201`），**全树没有任何读取者**。
@@ -1400,14 +1467,21 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     规则每个第三方库都会报未捆绑）；`soname-compat.sh` 加黑名单——**libplacebo /
     libnvrtc / libcudart 禁止自动兼容链接**（跨 major 是静默不兼容，`ldd -r` 也
     查不出来），缺了就明确报错并建议用 full。
-  - **跨 major 的可见性（2026-10-26）**：去版本化后 NEEDED 里没有 major 了，而
+  - **跨 major 的可见性（2026-10-26）**：去版本化后 NEEDED 里没有 major 了（⚠ 当前构建是精确
+    soname，所以这条检查只在 `soname-compat.sh` 软链把别的 major 拉进来时才会触发），而
     跨 ffmpeg major **没有 ABI 承诺**（符号齐全 ≠ 结构体/语义一致，`ldd -r` 查不出来）。
     所以 `build_release.sh` 在 staging 里写 `lib/vsr-player/VSR-FFMPEG-MAJOR`
     （从 `$MPV_DIST/_build/libmpv.so.2` 的 NEEDED 读，注意 staging 早于 `needed_of()`
     定义 → 用 readelf 直读），`install.sh [6/6]` 拿它对照目标机实际
     `libavcodec.so.<N>` 的 SONAME：一致打 `✅ FFmpeg 主版本匹配`，不一致打 ⚠ 并提示
     "符号能对上不代表行为对，要确定性用 full 变体"（实测两支都验过）。
-  - **FFmpeg NEEDED 去版本化（2026-10-26，用户要求；standard 变体）**：
+  - **FFmpeg NEEDED 去版本化（2026-10-26，用户要求；standard 变体）——⚠ 当前构建里已不存在
+    （2026-11-29 审计）**：`d46ea88`（0.8.0 基座 rebase）把
+    `python3 scripts/rewrite-needed.py --ffmpeg …` 的调用删掉了（且 2026-11-29 实测证明它
+    对跨 major 本来就无效，见「失败兜底」节的符号版本命名空间一段）→ 0.8.0 起 standard 的
+    `libmpv.so.2` / `mpv-vsr` NEEDED 仍是精确 soname（`libavcodec.so.63`，实测 0.8.0 包与
+    staging 都是），`VSR-FFMPEG-MAJOR` 也一直没生成（2026-11-29 才补上生成逻辑）。下面的
+    机制描述是**历史设计**；要么恢复改写、要么把文档口径钉死成"精确 soname"。设计原意如下：
     `scripts/rewrite-needed.py` 在打包时把 `lib/vsr-player/libmpv.so.2` 和 `mpv-vsr`
     的 `DT_NEEDED` 从 `libavcodec.so.63` 改成 `libavcodec.so`（原地截短 .dynstr 里
     那个字符串），安装时由 `soname-compat.sh` 按**目标机实际版本**建

@@ -11,7 +11,7 @@
 | GPU | NVIDIA RTX 20 系列或更新，用于 VSR；插帧的默认 VFG 后端需要 **Ada/Blackwell**（冻结的 RIFE 源码构建后端需要支持 FP16 Tensor Core 的 Ampere 及以上） | 全部 |
 | Driver | 570+（含 CUDA；Wayland 开箱即用 —— 现代驱动默认启用 DRM modeset） | 全部 |
 | VFX SDK | NVIDIA VFX SDK **1.3**（`nvidia-vfx` 0.2.0.0 wheel）—— 提供 VSR、VFG **和** TrueHDR；`install.sh` 从 NVIDIA 官方索引（`pypi.nvidia.com`）下载并解包，绝不装进 Python 环境 | 全部 |
-| Qt | 6.12+（Quick、QuickControls、Vulkan） | 源码构建 / standard 压缩包（没有预编译的 full 包 —— 请用 `--variant=full` 自行构建） |
+| Qt | 6.12+（Quick、QuickControls、Vulkan） | 源码构建 / standard 压缩包（预编译的 `full` 压缩包自带 Qt） |
 | C++ 编译器 | GCC 13+（C++20） | 源码构建 |
 | 构建工具 | meson、ninja、CUDA Toolkit（`/opt/cuda`）；TensorRT（`trtexec`）仅用于构建冻结的 RIFE 后端 | 源码构建 |
 
@@ -45,18 +45,22 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 
 适用于不想编译，或发行版缺少 FFmpeg 9.x 开发包的情况。
 
-| | standard（唯一分发的预编译包） | full（仅源码构建 —— `--variant=full`） |
+| | standard（薄包，约 7 MB） | full（自包含，约 86 MB） |
 |---|---|---|
-| 包内携带 | **薄包（约 7 MB）**：`vsr-player`、`mpv-vsr`、`libmpv.so.2`、两个 Wayland 辅助模块（`libvsr-color-feedback`、`libvsr-idle-wayland`）、两个打过补丁的 Qt 6.12.0 库（仅当系统 Qt 仍是 6.12.0 时使用 —— Arch/CachyOS 现在已是 6.12.1）、`deps.manifest`（系统必须提供什么的可机读清单）、图标字体、翻译、许可证、桌面资源、`COMPONENTS.md` | 同样的内容 **+ 所有在发行版升级中真实出过问题的东西**：FFmpeg ×7、CUDA 运行时、Qt6（库 / 平台插件 / QML 模块）、光盘媒体栈、libplacebo 及其着色器栈、libmujs、libsndio |
-| 来自系统 | **其余全部**：FFmpeg 9.x（`libav*`，`NEEDED` 去版本化并在安装时校验）、CUDA 驱动/运行时、Vulkan loader、Wayland/X11 客户端库、音频栈（PipeWire/Pulse/ALSA/JACK）、媒体栈（libcdio/libdvd/libbluray）、libplacebo、libass、libarchive 等，以及 **Qt ≥ 6.12** | 只保留无法携带的 ABI：glibc/C++ 运行时、NVIDIA 驱动、Vulkan loader、DRM/GBM、X11/Wayland 客户端库、音频服务器库 |
+| 包内携带 | **薄包（约 7 MB）**：`vsr-player`、`mpv-vsr`、`libmpv.so.2`、两个 Wayland 辅助模块（`libvsr-color-feedback`、`libvsr-idle-wayland`）、`deps.manifest`（系统必须提供什么的可机读清单）、`dep-hints.sh`（按发行版给出安装指引）、`VSR-FFMPEG-MAJOR`（构建期 FFmpeg 主版本）、图标字体、翻译、许可证、桌面资源、`COMPONENTS.md` | 同样的内容 **+ 所有在发行版升级中真实出过问题的东西**：FFmpeg ×7、CUDA 运行时、Qt6（库 / 平台插件 / QML 模块）、光盘媒体栈、libplacebo 及其着色器栈、libmujs、libsndio |
+| 来自系统 | **其余全部**：FFmpeg 9.x（`libav*`，精确 soname 如 `libavcodec.so.63`，由 `deps.manifest` 校验）、CUDA 驱动/运行时、Vulkan loader、Wayland/X11 客户端库、音频栈（PipeWire/Pulse/ALSA/JACK）、媒体栈（libcdio/libdvd/libbluray）、libplacebo、libass、libarchive 等，以及 **Qt ≥ 6.12** | 只保留无法携带的 ABI：glibc/C++ 运行时、NVIDIA 驱动、Vulkan loader、DRM/GBM、X11/Wayland 客户端库、音频服务器库 |
 | VFX 运行时 | **从不打包**（NVIDIA 的 SLA 禁止再分发）—— `install.sh` 从 NVIDIA 索引下载，或你自行放到 `~/.local/lib/vsr-player/` | 同上 |
 | 适用 | 使用 FFmpeg 9.x 与 Qt ≥ 6.12 的滚动发行版（Arch/CachyOS/Fedora…） | Qt < 6.12 的发行版，或希望 Qt 自包含时 |
 
 `standard` 按约定就是薄包：系统库留在系统里，包内提供 `deps.manifest` —— 每个必需的 soname 一行，并注明谁需要它。
-`install.sh` 会校验清单，**缺东西时拒绝安装**，打印缺失的 soname 及其所属者，而不是甩给你一行光秃秃的加载器错误。
+`install.sh` 会校验清单，**缺东西时拒绝安装**：打印缺失的 soname、谁需要它，以及该发行版上安装它的命令
+（依次问 `pacman -F` / `dnf repoquery --whatprovides` / `zypper what-provides` / `apt-file`；**只打印，绝不自动安装**）。
+pacman 上给的是 `-Syu` 而不是 `-S`——部分升级会坏系统。
 `full` 则反过来，携带所有在发行版升级中真实出过问题的库；只有系统 ABI（glibc、NVIDIA 驱动、Vulkan loader、
-DRM/GBM、显示/音频客户端库）留在外面。FFmpeg 是唯一把 `NEEDED` 条目**去版本化**的依赖（`libavcodec.so` 不带
-soname 后缀），从而不锁定发行版版本；安装器会记录并校验主版本号：
+DRM/GBM、显示/音频客户端库）留在外面。`standard` 不捆 FFmpeg：二进制记录的是精确 soname（`libavcodec.so.63`），
+系统必须提供这一代 ABI。**不同 major 无法桥接**：FFmpeg 给每个 major 单独的符号版本命名空间
+（`LIBAVUTIL_61`），加载器会直接拒绝（`version 'LIBAVUTIL_61' not found`），装发行版自带的 `ffmpeg`
+也解决不了。包里同时记录构建期主版本，安装器据此把"版本对不上"讲清楚，而不是只丢一行加载器错误：
 
 - `lib/vsr-player/VSR-FFMPEG-MAJOR` 记录构建该包所用的 FFmpeg 主版本；安装器会与目标系统比对，不一致时告警。
 - 缺失的 soname 会被明确报出（并带兼容软链兜底：用 `ldd -r` 校验，缺符号则回滚）。
@@ -65,19 +69,24 @@ soname 后缀），从而不锁定发行版版本；安装器会记录并校验�
 
 实践中的含义：`standard` 压缩包不会因为 `pacman -Syu` 升级了某个光盘/placebo/sndio 库就挂掉，但它仍然要求
 发行版相对较新（FFmpeg 与 Qt）。如果你的 FFmpeg/Qt 较旧 —— 或者希望完全不受系统媒体库影响 —— 请源码构建
-（同样的权衡，只是本地编译）或构建 full 变体。
+（同样的权衡，只是本地编译），或者直接用预编译的 `full` 压缩包。
 
 ```bash
 tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ./install.sh                         # installs to ~/.local, no sudo
 ```
 
-用 `pkg-config --modversion Qt6Quick` 检查 Qt：≥ 6.12 → 用 standard；否则自行构建 full 变体。
+用 `pkg-config --modversion Qt6Quick` 检查 Qt：≥ 6.12 → 用 standard；否则用预编译的 `full` 压缩包（自带 Qt）。
 
 **在没有 NVIDIA GPU 的机器上构建** —— `bash scripts/build-from-source.sh --no-rtx`（mpv 构建则用
 `-Dno_rtx=true`）会完全去掉 CUDA/VFX 部分，因此二进制能在没有 N 卡的机器上启动。AI 功能从构造上就不存在；
 这用于测试播放器外壳与打包检查。下限是 6.12，因为包是用 **Qt 6.12.0** 构建的，而 Qt 6 的二进制兼容性是
 **单向**的（用 6.x 构建的包能在 6.x 及更新的 6.y 上运行，不能在更旧的版本上运行）。
+
+**预编译包在没有 NVIDIA GPU 的机器上** —— 发行包不链接任何 CUDA 库：`libmpv` 在运行时解析驱动与
+NVRTC（日志里的 `cuda-dyn`），因此在 AMD/Intel 机器上也能安装并启动。AI 滤镜退化为直通、画质菜单
+禁用；`install.sh` 对缺少驱动只告警、不再中止安装。安装时仍会下载 VFX 运行时，因为安装是唯一的下载
+机会 —— 今天独显被禁用或挂起，不代表以后不会用到。
 
 **可选的 `-rife` 包已停止提供**（自 0.4.0 起）：RIFE 后端已冻结，不再以预编译包的形式分发。它仍作为
 源码构建选项保留 —— `./scripts/build-from-source.sh --fruc-backend=rife`，或用
@@ -126,8 +135,8 @@ ninja -C build                  # build the Qt client
 - **开发安装**：`./scripts/install.sh` 也能直接从仓库检出运行（dev 模式 —— 自动拾取构建树，无需压缩包）。
   当存在过期的 `build/client-dist` 时，加 `--dev` 强制使用开发树。
 - **可分发构建**：`./scripts/build_release.sh [--variant=standard|full] [--fruc-backend=vfg|rife]` ——
-  release 构建 + `$ORIGIN` 相对 RPATH + 依赖收集 + 闭合检查 + 压缩包。只分发 `--variant=standard`；
-  `--variant=full`（打包 Qt）供 Qt < 6.12 的用户自行构建。`build_mpv.sh`/客户端构建接受 `MPV_BUILD_DIR`、
+  release 构建 + `$ORIGIN` 相对 RPATH + 依赖收集 + 闭合检查 + 压缩包。两个变体都会分发：`--variant=standard` 是薄包，`--variant=full` 打包 Qt 与媒体栈，
+  面向 Qt < 6.12 的发行版。`build_mpv.sh`/客户端构建接受 `MPV_BUILD_DIR`、
   `BUILDTYPE`、`DIST_RPATH` 环境变量覆盖（发布脚本会用到）。
 
 ## 版本兼容性
@@ -136,7 +145,7 @@ ninja -C build                  # build the Qt client
 |-----------|---------|---------------|
 | **VFX SDK ↔ 驱动** | NVIDIA 索引上最新的 wheel 可能要求更新的驱动；旧驱动 + 新 VFX → VSR 加载失败 | 升级驱动，或锁定较旧的 VFX 版本（见下文） |
 | **RIFE 引擎 ↔ TensorRT**（冻结后端，仅源码构建） | 引擎文件内嵌构建它的确切 TRT 版本 —— 版本不匹配会导致反序列化失败（双向均已验证） | 用系统 TRT 重建引擎（`bash tests/fruc/build_rife_full_engine.sh`），或安装匹配的 TRT。VFX SDK 自带的 TRT 10 库与 RIFE 的 TRT 11 可在同一进程内共存（RTLD_LOCAL 隔离）。不适用于默认的 VFG 后端 |
-| **Qt** | 源码构建与 standard 压缩包硬性要求 ≥ 6.12 | 升级系统 Qt，或自行构建 full 变体（`--variant=full`） |
+| **Qt** | 源码构建与 standard 压缩包硬性要求 ≥ 6.12 | 升级系统 Qt，或改用预编译的 `full` 压缩包（自带 Qt） |
 | **GPU** | VSR 需要 RTX 20+；默认的 VFG 插帧后端需要 **Ada/Blackwell**，冻结的 RIFE 源码构建后端需要 Ampere+ | 更旧的 GPU：VSR 可用，插帧不可用（直通） |
 | **驱动** | VFX 需要 570+ | 升级，或锁定较旧的 VFX wheel |
 

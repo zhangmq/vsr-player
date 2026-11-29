@@ -54,7 +54,7 @@ vsr-player <video>
 | 安装方式 | 操作 |
 |---|---|
 | **源码构建** | 重跑 `./scripts/build-from-source.sh` —— 一条命令就能重建出与当前系统库匹配的二进制。**这正是推荐源码路线的首要原因** |
-| **standard 压缩包**（薄包：系统库 + 一份经校验的依赖清单；自行构建的 full 变体则携带 FFmpeg、CUDA、Qt、媒体栈、libplacebo 与 libsndio） | 它的库来自你的系统，所以 soname 提升仍可能弄坏它 —— 但不会是静默的：`install.sh` 会校验 `deps.manifest`，指出缺失的库以及谁需要它。对于已经装好的播放器，`ldd ~/.local/bin/vsr-player \| grep 'not found'` 能指出元凶。依次：① 下载**更新的压缩包** ② 改用源码构建 ③ 下面的临时办法 |
+| **standard 压缩包**（薄包：系统库 + 一份经校验的依赖清单；自行构建的 full 变体则携带 FFmpeg、CUDA、Qt、媒体栈、libplacebo 与 libsndio） | 它的库来自你的系统，所以 soname 提升仍可能弄坏它 —— 但不会是静默的：`install.sh` 会校验 `deps.manifest`，指出缺失的库、谁需要它，并打印该发行版上安装它的命令（只打印，不自动安装）。FFmpeg 是例外：major 之间不可互换（每个 major 有独立符号版本），对不上就只能用 full 包或源码构建。对于已经装好的播放器，`ldd ~/.local/bin/vsr-player \| grep 'not found'` 能指出元凶。依次：① 下载**更新的压缩包** ② 改用源码构建 ③ 下面的临时办法 |
 
 **临时办法（不要长期使用）**：为缺失的 soname 创建兼容软链 —— **仅当新旧库 ABI 兼容时才安全**：
 
@@ -94,20 +94,35 @@ TRT 升级后旧引擎会在反序列化时被拒绝（插帧静默降级为直�
 bash tests/fruc/build_rife_full_engine.sh
 ```
 
-## 首次运行像卡住 10–15 s（引擎内核缓存）
+## 首次运行要编译 AI 内核（10–15 s）
 
-在从未跑过 CUDA 计算的 HOME 里，**首次**运行必须编译超分引擎内核，因此画面要 10–15 s 才出现。启动
-日志会说明：
+在从未跑过 CUDA 计算的 HOME 里，超分/插帧引擎首次加载必须先编译内核，缓存落在
+`$HOME/.nv/ComputeCache`：每个 HOME 一次性（约 10–15 s），之后任何尺寸/倍率都只需约 0.15 s；
+**重启不会**使它失效，**驱动大版本升级**是否失效**尚未验证**。
+
+有 AI 设备（有与渲染设备同 UUID 的 CUDA 卡）时，客户端会在启动时用随包的 `mpv-vsr` 先把内核编译掉，
+并**推迟载入媒体**直到它结束——等待发生在开播之前，窗口显示：
 
 ```
-first run on this HOME: engine kernel cache is empty (<path>) — the first super-resolution
-engine load compiles kernels and can take 10-15 s (one-time; later loads ~0.15 s)
+正在打开…
+首次运行：正在编译 AI 内核…
 ```
 
-- 每个 HOME 一次性开销（`$HOME/.nv/ComputeCache`）；之后的引擎加载约 0.15 s。
-- 该缓存**与尺寸/倍率无关**：热过一次之后，其他缩放倍率/插帧倍率同样很快。
-- **重启不会**使其失效。**驱动大版本升级**是否会使它失效**尚未验证**。
-- 这只是一条提示 —— 没有预热：首帧仍然要等 10–15 s。
+日志：
+
+```
+first run on this HOME: engine kernel cache is empty — the first super-resolution engine
+load compiles kernels and can take 10-15 s (one-time; later loads ~0.15 s)
+```
+
+**没有** AI 设备时无事可编译，预热直接跳过，播放立刻开始：
+
+```
+engine kernel cache is empty (~/.nv/ComputeCache) but no AI device is available
+— skipping prewarm, loading media immediately
+```
+
+若随包的 `mpv-vsr` 缺失或不可执行，载入不会被卡住（日志 `prewarm failed to start → loading media now`）。
 
 ## 蓝光：没有菜单，或 Title 面板停在「Disc menu」
 

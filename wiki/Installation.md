@@ -11,7 +11,7 @@ Three paths, in order of preference.
 | GPU | NVIDIA RTX 20-series or newer for VSR; frame interpolation needs **Ada/Blackwell** for the default VFG backend (the frozen RIFE source-build backend needs Ampere+ with FP16 Tensor Cores) | all |
 | Driver | 570+ (with CUDA; Wayland works out of the box — DRM modeset is enabled by default on modern drivers) | all |
 | VFX SDK | NVIDIA VFX SDK **1.3** (`nvidia-vfx` 0.2.0.0 wheel) — provides VSR, VFG **and** TrueHDR; `install.sh` downloads and unpacks it from NVIDIA's official index (`pypi.nvidia.com`), never into a Python environment | all |
-| Qt | 6.12+ (Quick, QuickControls, Vulkan) | source build / standard tarball (no prebuilt full package — build it with `--variant=full`) |
+| Qt | 6.12+ (Quick, QuickControls, Vulkan) | source build / standard tarball (the prebuilt `full` tarball bundles Qt) |
 | C++ compiler | GCC 13+ (C++20) | source build |
 | Build | meson, ninja, CUDA Toolkit (`/opt/cuda`); TensorRT (`trtexec`) only to build the frozen RIFE backend | source build |
 
@@ -50,22 +50,27 @@ to skip if you already have it, plus `--no-install` / `--jobs N`.
 
 For when you would rather not compile, or your distro lacks FFmpeg 9.x development packages.
 
-| | standard (the only distributed prebuilt package) | full (source build only — `--variant=full`) |
+| | standard (thin, ~7 MB) | full (self-contained, ~86 MB) |
 |---|---|---|
-| What it ships | **thin (~7 MB)**: `vsr-player`, `mpv-vsr`, `libmpv.so.2`, the two Wayland helper modules (`libvsr-color-feedback`, `libvsr-idle-wayland`), `deps.manifest` (machine-readable list of what the system must provide), icon font, translations, licenses, desktop assets, `COMPONENTS.md` | the same **+ everything that has actually broken on distro upgrades**: FFmpeg ×7, CUDA runtime, Qt6 (libraries / platform plugins / QML modules), the optical-media stack, libplacebo + its shader stack, libmujs, libsndio |
-| Comes from the system | **everything else**: FFmpeg 9.x (`libav*`, `NEEDED` de-versioned and checked at install time), CUDA driver/runtime, Vulkan loader, Wayland/X11 client libs, the audio stack (PipeWire/Pulse/ALSA/JACK), the media stack (libcdio/libdvd/libbluray), libplacebo, libass, libarchive, …, plus **Qt ≥ 6.12** | only the ABI that cannot be carried: glibc/C++ runtime, NVIDIA driver, Vulkan loader, DRM/GBM, X11/Wayland client libs, the audio server libraries |
+| What it ships | **thin (~7 MB)**: `vsr-player`, `mpv-vsr`, `libmpv.so.2`, the two Wayland helper modules (`libvsr-color-feedback`, `libvsr-idle-wayland`), `deps.manifest` (machine-readable list of what the system must provide), `dep-hints.sh` (distro-aware install guidance), `VSR-FFMPEG-MAJOR` (build-time FFmpeg major), icon font, translations, licenses, desktop assets, `COMPONENTS.md` | the same **+ everything that has actually broken on distro upgrades**: FFmpeg ×7, CUDA runtime, Qt6 (libraries / platform plugins / QML modules), the optical-media stack, libplacebo + its shader stack, libmujs, libsndio |
+| Comes from the system | **everything else**: FFmpeg 9.x (`libav*`, exact sonames such as `libavcodec.so.63`, verified through `deps.manifest`), CUDA driver/runtime, Vulkan loader, Wayland/X11 client libs, the audio stack (PipeWire/Pulse/ALSA/JACK), the media stack (libcdio/libdvd/libbluray), libplacebo, libass, libarchive, …, plus **Qt ≥ 6.12** | only the ABI that cannot be carried: glibc/C++ runtime, NVIDIA driver, Vulkan loader, DRM/GBM, X11/Wayland client libs, the audio server libraries |
 | VFX runtime | **never bundled** (NVIDIA's SLA forbids redistribution) — `install.sh` downloads it from NVIDIA's index, or you place it in `~/.local/lib/vsr-player/` yourself | same |
 | For | rolling-release distros (Arch/CachyOS/Fedora…) with FFmpeg 9.x and Qt ≥ 6.12 | distros with Qt < 6.12, or when you want a self-contained Qt |
 
 `standard` is thin by contract: system libraries stay on the system, and the package ships
 `deps.manifest` — one line per required soname plus what needs it. `install.sh` verifies the
-manifest and **refuses to install when something is missing**, printing the missing soname
-and its owner instead of leaving you with a bare loader error. `full` flips the default and
+manifest and **refuses to install when something is missing**, printing the missing soname,
+its owner, and the command that would install it for your distro (it queries `pacman -F`,
+`dnf repoquery --whatprovides`, `zypper what-provides` or `apt-file`; **nothing is installed
+automatically**). On pacman it prints `-Syu`, never `-S`, because a partial upgrade is unsafe. `full` flips the default and
 carries every library that has actually broken on distro upgrades; only the system ABI
 (glibc, NVIDIA driver, Vulkan loader, DRM/GBM, display/audio client libraries) stays
-outside. FFmpeg is the one dependency whose `NEEDED` entries are **de-versioned**
-(`libavcodec.so` without the soname suffix) so a distro version is not pinned; the installer
-records and checks the major version:
+outside. FFmpeg is not bundled in `standard`: the binaries record the exact soname
+(`libavcodec.so.63`), so the system must provide that ABI. A different major **cannot** be
+bridged: FFmpeg versions every symbol per major (`LIBAVUTIL_61`), so the loader rejects a
+foreign major outright (`version 'LIBAVUTIL_61' not found`) and installing the distro's
+`ffmpeg` does not help. The package also records the build-time major version so the
+installer can explain that mismatch instead of leaving a bare loader error:
 
 - `lib/vsr-player/VSR-FFMPEG-MAJOR` records the FFmpeg major version the package was built
   against; the installer compares it with the target system and warns on mismatch.
@@ -79,16 +84,16 @@ records and checks the major version:
 What that means in practice: a `standard` tarball never breaks because a disc/placebo/sndio
 library changed during `pacman -Syu`, but it still wants a reasonably current distro for
 FFmpeg and Qt. If your FFmpeg/Qt is older — or you want zero exposure to system media
-libraries — build from source (identical trade-off, compiled locally) or build the full
-variant.
+libraries — use the prebuilt `full` tarball, or build from source (identical trade-off,
+compiled locally).
 
 ```bash
 tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ./install.sh                         # installs to ~/.local, no sudo
 ```
 
-Check your Qt with `pkg-config --modversion Qt6Quick`: ≥ 6.12 → standard; otherwise build
-the full variant yourself.
+Check your Qt with `pkg-config --modversion Qt6Quick`: ≥ 6.12 → standard; otherwise use the
+prebuilt `full` tarball (it carries Qt).
 
 **Building without an NVIDIA GPU** — `bash scripts/build-from-source.sh --no-rtx`
 (`-Dno_rtx=true` for the mpv build) leaves the CUDA/VFX part out entirely, so the binary
@@ -96,6 +101,14 @@ starts on a machine without an N card. The AI features are absent by constructio
 meant for testing the player shell and for packaging checks. The floor is 6.12 because the package is built with **Qt
 6.12.0**, and Qt 6 binary compatibility is **one-way** (a package built with 6.x runs on
 6.x and newer 6.y, not on older ones).
+
+**Prebuilt packages on machines without an NVIDIA GPU** — the distributed tarballs link
+nothing from CUDA: `libmpv` resolves the driver and NVRTC at runtime (`cuda-dyn` in the
+log), so they install and start on AMD/Intel hosts too. The AI filters fall back to
+passthrough and the quality menu is disabled; `install.sh` only warns about the missing
+driver instead of aborting. Installing still fetches the VFX runtime, because install time
+is the only download opportunity — a disabled or parked GPU today does not mean none
+tomorrow.
 
 **The optional `-rife` package is discontinued** (as of 0.4.0): the RIFE backend is frozen
 and no longer shipped as a prebuilt tarball. It remains available as a source-build option —
@@ -157,8 +170,9 @@ Notes / gotchas:
   dev tree when a stale `build/client-dist` exists.
 - **Distributable build**: `./scripts/build_release.sh [--variant=standard|full]
   [--fruc-backend=vfg|rife]` — release build + `$ORIGIN`-relative RPATH + dependency
-  collection + closure check + tarball. Only `--variant=standard` is distributed;
-  `--variant=full` (bundles Qt) exists for Qt < 6.12 users to build themselves.
+  collection + closure check + tarball. Both variants are distributed: `--variant=standard`
+  is the thin package, `--variant=full` bundles Qt and the media stack for distros with
+  Qt < 6.12.
   `build_mpv.sh`/client builds accept `MPV_BUILD_DIR`, `BUILDTYPE`, `DIST_RPATH` env
   overrides (used by the release scripts).
 
@@ -168,7 +182,7 @@ Notes / gotchas:
 |-----------|---------|---------------|
 | **VFX SDK ↔ driver** | The latest NVIDIA-index wheel may require a newer driver; an old driver + new VFX → VSR fails to load | Upgrade the driver, or pin an older VFX version (below) |
 | **RIFE engine ↔ TensorRT** (frozen backend, source builds only) | Engine files embed the exact TRT version that built them — deserialization fails on version mismatch (verified in both directions) | Rebuild the engine with your system TRT (`bash tests/fruc/build_rife_full_engine.sh`), or install a matching TRT. The VFX SDK's own TRT 10 libs coexist with RIFE's TRT 11 in one process (RTLD_LOCAL isolation). Not applicable to the default VFG backend |
-| **Qt** | Hard requirement ≥ 6.12 for the source build and the standard tarball | Upgrade the system Qt, or build the full variant yourself (`--variant=full`) |
+| **Qt** | Hard requirement ≥ 6.12 for the source build and the standard tarball | Upgrade the system Qt, or use the prebuilt `full` tarball (bundles Qt) |
 | **GPU** | VSR needs RTX 20+; the default VFG interpolation backend needs **Ada/Blackwell**, the frozen RIFE source-build backend needs Ampere+ | Older GPUs: VSR works, interpolation is unavailable (passthrough) |
 | **Driver** | 570+ for VFX | Upgrade, or pin an older VFX wheel |
 

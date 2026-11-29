@@ -42,6 +42,10 @@ for arg in "$@"; do
     esac
 done
 
+if [ -z "${HOME:-}" ]; then
+    echo "❌ HOME is not set: the installer targets ~/.local (bin/lib/share)" >&2
+    exit 1
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BIN_DIR="$HOME/.local/bin"
 LIB_DIR="$HOME/.local/lib/vsr-player"
@@ -82,9 +86,9 @@ if [ ! -x "$SRC/vsr-player" ] && [ ! -f "$SRC/lib/vsr-player/libmpv.so.2" ]; the
     elif [ -x "$SRC/build/src/client/vsr-player" ]; then
         GUI_BIN="$SRC/build/src/client/vsr-player"
         if ! MPV_BUILD="$(find_mpv_tree)"; then
-            echo "❌ 找不到 mpv 构建树（VSR_MPV_BUILD / build/mpv / build/mpv-dist 都没有 libmpv.so.2 + mpv）" >&2
-            echo "   常规：cp -a src/mpv/. build/mpv-dist/ && ninja -C build/mpv-dist/_build" >&2
-            echo "   no-rtx：NO_RTX=1 MPV_BUILD_DIR=build/mpv-nortx bash scripts/build_mpv.sh" >&2
+            echo "❌ no mpv build tree found (VSR_MPV_BUILD / build/mpv / build/mpv-dist lack libmpv.so.2 + mpv)" >&2
+            echo "   usual: cp -a src/mpv/. build/mpv-dist/ && ninja -C build/mpv-dist/_build" >&2
+            echo "   no-rtx: NO_RTX=1 MPV_BUILD_DIR=build/mpv-nortx bash scripts/build_mpv.sh" >&2
             exit 1
         fi
         CLI_BIN="$MPV_BUILD/mpv"
@@ -95,7 +99,7 @@ if [ ! -x "$SRC/vsr-player" ] && [ ! -f "$SRC/lib/vsr-player/libmpv.so.2" ]; the
         ENG_SRC="$SRC/build/tests/fruc"          # dev：engine 构建目录
         DEV_VFX_COPY=1                            # dev：VFX 一并复制
     else
-        echo "❌ 未找到构建产物：既不是 tarball 目录也没有构建树（先跑 ./scripts/build_release.sh 或 dev 构建）" >&2
+        echo "❌ no build artifacts: neither a tarball directory nor a build tree (run ./scripts/build_release.sh or a dev build first)" >&2
         exit 1
     fi
 else
@@ -114,11 +118,24 @@ if ldconfig -p 2>/dev/null | grep -q "libcuda\.so\.1" || \
    find /usr/lib* -name "libcuda.so.1" 2>/dev/null | grep -q .; then
     echo "  ✅ NVIDIA driver (libcuda.so.1)"
 elif [ "$NO_RTX" -eq 1 ]; then
-    echo "  ⚠ 无 libcuda.so.1 —— --no-rtx：不检查（要求 libmpv 是 no-rtx 构建）"
+    echo "  ⚠ no libcuda.so.1 — --no-rtx: not checked (libmpv must be a no-rtx build)"
 else
-    echo "  ❌ libcuda.so.1 — NVIDIA 驱动缺失（必需，无法安装）"
-    echo "     无 N 卡机器：NO_RTX=1 构建 libmpv，再用 install.sh --dev --no-rtx"
-    OK=0
+    # libcuda/libnvrtc are loaded at runtime (video/filter/cuda_dyn.c), so the
+    # package installs and starts without a driver — only the AI filters are
+    # unavailable. Do NOT skip the VFX download below: install time is the only
+    # chance to fetch it (the dGPU may be parked/disabled right now, and the
+    # user should not have to reinstall later).
+    echo "  ⚠ no NVIDIA driver found (libcuda.so.1) — AI features unavailable, everything else works"
+    echo "     re-run this script once the driver is in place to enable AI (VFX runtime is checked/downloaded below)"
+fi
+# Soft check only: the manifest no longer lists libnvrtc (nothing links it any
+# more), but the VSR yuv->rgba kernel is compiled by NVRTC at runtime, so its
+# absence means "no AI" rather than "cannot install".
+if ldconfig -p 2>/dev/null | grep -q 'libnvrtc\.so' || \
+   find /usr/lib* /opt/cuda/lib64 -maxdepth 2 -name 'libnvrtc.so*' 2>/dev/null | grep -q .; then
+    echo "  ✅ CUDA NVRTC (libnvrtc.so)"
+else
+    echo "  ⚠ no libnvrtc found (CUDA Toolkit) — super-resolution unavailable (its kernel is compiled at runtime)"
 fi
 # 注意：`set -e` + `pipefail` 下，探测类命令失败必须显式兜底（`|| true`），
 # 否则"未检测到"会变成"安装中止"——例如全依赖版的目标系统本就没有 Qt，
@@ -127,12 +144,12 @@ QT_VER="$(pkg-config --modversion Qt6Quick 2>/dev/null || true)"
 QT_MAJOR="${QT_VER%%.*}"
 QT_MINOR="$(printf '%s' "$QT_VER" | cut -d. -f2)"
 if [ -d "$SRC/lib/qt6" ]; then
-    echo "  ✅ 捆绑 Qt 已随包（全依赖版）——无需系统 Qt"
+    echo "  ✅ bundled Qt present (full variant) — system Qt not needed"
 elif [ -n "$QT_VER" ] && [ "${QT_MAJOR:-0}" -ge 6 ] && [ "${QT_MINOR:-0}" -ge 12 ]; then
     echo "  ✅ Qt $QT_VER (≥6.12)"
 else
-    echo "  ⚠ Qt 未检测到或 <6.12（需要 Qt ≥6.12；GUI 可能无法启动）"
-    echo "     → 或源码构建自带 Qt 的包：./scripts/build_release.sh --variant=full（本项目不再分发预编译 full 包）"
+    echo "  ⚠ Qt not found or <6.12 (Qt >= 6.12 required; the GUI may not start)"
+    echo "     → use the full tarball from the releases page, which bundles Qt: vsr-player-<ver>-linux-x86_64-full.tar.xz"
 fi
 GPU_INFO="$(nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader 2>/dev/null | head -1 || true)"
 # nvidia-smi 失败时把错误文本打到 stdout（非 stderr），只接受正常 CSV（含逗号）
@@ -143,15 +160,15 @@ esac
 if [ -n "$GPU_INFO" ]; then
     CC="${GPU_INFO##*, }"
     if [ -n "$CC" ] && [ "${CC%%.*}" -ge 8 ] 2>/dev/null; then
-        echo "  ✅ GPU: $GPU_INFO（Ampere+ → 插帧可用）"
+        echo "  ✅ GPU: $GPU_INFO (Ampere+ → interpolation available)"
     else
-        echo "  ⚠ GPU: $GPU_INFO（Turing 及更早 → 插帧直通，VSR 不受影响）"
+        echo "  ⚠ GPU: $GPU_INFO (Turing or older → interpolation passes through, VSR unaffected)"
     fi
 else
-    echo "  ⚠ nvidia-smi 不可用（无 NVIDIA GPU？插帧/VSR 需要）"
+    echo "  ⚠ nvidia-smi unavailable (no NVIDIA GPU? interpolation/VSR need one)"
 fi
 if [ "$OK" -eq 0 ]; then
-    echo "必需依赖缺失，安装中止（详见上方 ❌）" >&2
+    echo "required dependencies missing, install aborted (see ❌ above)" >&2
     exit 1
 fi
 
@@ -179,10 +196,23 @@ install_bin() {  # install_bin <src> <dst>
     if cp "$src" "$tmp"; then
         chmod +x "$tmp" && mv -f "$tmp" "$dst"
     else
-        echo "  ❌ 无法写入 $dst（源 $src）" >&2
+        echo "  ❌ cannot write $dst (source $src)" >&2
         rm -f "$tmp"
         return 1
     fi
+}
+
+# 旧版本/旧 dev 安装可能留下 libmpv.so.2.6.0、libmpv.so.2.5.0 这类文件：SONAME 是
+# libmpv.so.2，它们不会被加载，但会让"到底装的哪一版"难以判断（用 md5 抽查时踩过）。
+# 只删本包/本次构建树不再提供的名字，正在运行的实例不受影响（rename/unlink 语义）。
+prune_stale_libmpv() {  # prune_stale_libmpv <source dir>
+    local srcdir="$1" f base
+    for f in "$LIB_DIR"/libmpv.so "$LIB_DIR"/libmpv.so.*; do
+        [ -e "$f" ] || continue
+        base="$(basename "$f")"
+        [ -e "$srcdir/$base" ] && continue
+        rm -f "$f" && echo "  - removing stale libmpv: $base (no longer provided)"
+    done
 }
 
 # ── 2. 复制自建部分 ──────────────────────────────────────────────────
@@ -203,7 +233,15 @@ if [ -n "${MPV_LIB_SRC:-}" ] && [ -d "$MPV_LIB_SRC" ]; then
         [ -f "$f" ] && mpv_libs+=("$f")
     done
     [ ${#mpv_libs[@]} -gt 0 ] && copy_into "$LIB_DIR" "${mpv_libs[@]}"
-    echo "  ✅ libmpv（dev 构建树，${#mpv_libs[@]} 个）→ $LIB_DIR/"
+    echo "  ✅ libmpv (dev build tree, ${#mpv_libs[@]} files) → $LIB_DIR/"
+    prune_stale_libmpv "$MPV_LIB_SRC"
+    # deps.manifest 是**发布包**的契约（构建期按 NEEDED 生成）。dev 安装不重建它，
+    # 留着上一次发布包的清单只会在缺少 libcuda/libnvrtc（已改为运行时加载）的机器上
+    # 报假失败。
+    if [ -f "$LIB_DIR/deps.manifest" ]; then
+        rm -f "$LIB_DIR/deps.manifest"
+        echo "  - removed the old deps.manifest (only release packages generate one)"
+    fi
 fi
 # ── Version gate for the Qt fix libraries (QTBUG-151831, QTBUG-150279) ────────────
 # The bundled libQt6Quick.so.6 / libQt6Gui.so.6 are "Qt 6.12.0 + upstream fix"
@@ -250,7 +288,7 @@ fi
 # 的承诺应当同样覆盖"不复制开发树里已有的 VFX"）。libmpv / Wayland 伙伴模块另走
 # MPV_LIB_SRC 与下面的 partner 循环，不受影响。
 if [ -d "$LIB_SRC" ] && [ "$MODE" = dev ] && [ "$NO_VFX" -eq 1 ]; then
-    echo "  - skip VFX 目录（--no-vfx/--no-rtx）：$LIB_SRC"
+    echo "  - skipping the VFX directory (--no-vfx/--no-rtx): $LIB_SRC"
     LIB_SRC=""
 fi
 if [ -d "$LIB_SRC" ]; then
@@ -268,7 +306,10 @@ if [ -d "$LIB_SRC" ]; then
         lib_files+=("$f")
     done
     [ ${#lib_files[@]} -gt 0 ] && copy_into "$LIB_DIR" "${lib_files[@]}"
-    echo "  ✅ 捆绑库（libmpv + 光盘媒体栈）→ $LIB_DIR/"
+    echo "  ✅ bundled libraries (libmpv + optical-media stack) → $LIB_DIR/"
+    # dev 模式的 LIB_SRC 是 VFX 目录（没有 libmpv），绝不能拿它当"本包提供哪些
+    # libmpv"的判据 —— dev 的清理已经在上面按 MPV_LIB_SRC 做过。
+    [ "$MODE" = dev ] || prune_stale_libmpv "$LIB_SRC"
     for pair in "libQt6Quick.so.6:QTBUG-151831 (freeze on fullscreen)" \
                 "libQt6Gui.so.6:QTBUG-150279 (deadlock on window close)"; do
         f="${pair%%:*}"; why="${pair#*:}"
@@ -286,7 +327,9 @@ fi
 # so the loop above cannot see them -- drop copies installed by an older release, or the
 # binary keeps loading a 6.12.0 libQt6Gui against a 6.12.1 libQt6Core and dies with
 # "undefined symbol: _ZN14QObjectPrivateC2E16QtPrivate_6_12_0, version Qt_6_PRIVATE_API".
-if [ -d "$LIB_SRC" ] && [ "$QT_FIX_ALLOW" = "0" ]; then
+# Deliberately not gated on $LIB_SRC: `--dev --no-vfx` empties it above, and the stale
+# libraries still have to go.
+if [ "$QT_FIX_ALLOW" = "0" ]; then
     for f in libQt6Quick.so.6 libQt6Gui.so.6; do
         if [ -e "$LIB_DIR/$f" ]; then
             rm -f "$LIB_DIR/$f"
@@ -298,8 +341,10 @@ fi
 # 安装时必须落到上面 RPATH 期望的位置——否则装出来的库加载失败 → VSR 静默直通。
 if [ "$MODE" = dev ] && [ "$NO_VFX" -eq 0 ] && [ -d "$SRC/third_party/nvidia_vfx.libs" ]; then
     mkdir -p "$VFX_SIBLING"
-    cp -L "$SRC"/third_party/nvidia_vfx.libs/*.so* "$VFX_SIBLING/" 2>/dev/null || true
-    echo "  ✅ VFX cudart sibling（third_party/nvidia_vfx.libs）→ $VFX_SIBLING/"
+    # copy_into (temp + rename): libcudart is mmap'd by VFX in a running player, and a
+    # plain cp truncates it in place (SIGBUS).
+    copy_into "$VFX_SIBLING" "$SRC"/third_party/nvidia_vfx.libs/*.so* || true
+    echo "  ✅ VFX cudart sibling (third_party/nvidia_vfx.libs) → $VFX_SIBLING/"
 fi
 # Wayland 伙伴模块（主程序运行时 dlopen，缺失只降级）：
 #   libvsr-idle-wayland.so    空闲抑制（缺失 → 回退 D-Bus ScreenSaver）
@@ -315,25 +360,45 @@ for mod in libvsr-idle-wayland.so libvsr-color-feedback.so; do
         copy_into "$LIB_DIR" "$src_mod"
         echo "  ✅ $mod → $LIB_DIR/"
     elif [ "$mod" = "libvsr-color-feedback.so" ] && [ "$MODE" = tarball ]; then
-        echo "  ❌ 包内缺 $mod —— HDR 自动上屏会静默失效（检查 build_release.sh 的暂存）" >&2
+        echo "  ❌ $mod missing from the package — HDR output would silently fall back to SDR (check the build_release.sh staging)" >&2
         exit 1
     else
-        echo "  ⚠ $mod 未构建（空闲抑制走 D-Bus / HDR 能力不可读 → SDR）"
+        echo "  ⚠ $mod not built (idle inhibit falls back to D-Bus / HDR capability unreadable → SDR)"
     fi
 done
 # 全依赖版：捆绑的 Qt（库在 lib/，插件/QML 在 lib/qt6/）——镜像发行版布局，
 # 使 Qt 插件自带的相对 RUNPATH（$ORIGIN/../../../）能解析到 <prefix>/lib。
 QT_SRC="$SRC/lib/qt6"
+PREFIX_DIR="$(dirname "$LIB_DIR")"              # ~/.local/lib
 if [ -d "$QT_SRC" ]; then
-    PREFIX_DIR="$(dirname "$LIB_DIR")"          # ~/.local/lib
-    mkdir -p "$PREFIX_DIR/qt6"
-    cp -a "$QT_SRC/." "$PREFIX_DIR/qt6/"
+    mkdir -p "$PREFIX_DIR"
+    # Build the plugin/QML tree aside and swap directories: overwriting plugin .so files
+    # that a running player has mapped is the same SIGBUS hazard as the libraries below.
+    # Plugins are only dlopen'd during startup, so the short window without qt6/ is safe.
+    rm -rf "$PREFIX_DIR/qt6.new"
+    cp -a "$QT_SRC/." "$PREFIX_DIR/qt6.new/"
+    if [ -d "$PREFIX_DIR/qt6" ]; then
+        rm -rf "$PREFIX_DIR/qt6.old"
+        mv "$PREFIX_DIR/qt6" "$PREFIX_DIR/qt6.old"
+    fi
+    mv "$PREFIX_DIR/qt6.new" "$PREFIX_DIR/qt6"
+    rm -rf "$PREFIX_DIR/qt6.old"
     libs=0
     for so in "$SRC"/lib/libQt6*.so.*; do
         [ -e "$so" ] || continue
-        cp -L "$so" "$PREFIX_DIR/" && libs=$((libs+1))
+        copy_into "$PREFIX_DIR" "$so" && libs=$((libs+1))
     done
-    echo "  ✅ 捆绑 Qt（$libs 个库 + 插件/QML）→ $PREFIX_DIR/（无需系统 Qt）"
+    echo "  ✅ bundled Qt ($libs libraries + plugins/QML) → $PREFIX_DIR/ (system Qt not needed)"
+else
+    # 本包/本次构建不自带 Qt（standard、dev）：清掉上一次 full 安装留下的捆绑 Qt。
+    # 否则 $PREFIX_DIR/libQt6* 会经 RUNPATH 顶替系统 Qt；跨 6.12.x 混装（例如捆绑
+    # 6.12.0 + 系统 6.12.1）正是 "undefined symbol: QObjectPrivate…private API"
+    # 那一类启动崩溃的来源。删文件对正在运行的进程是安全的（inode 仍在）。
+    if [ -d "$PREFIX_DIR/qt6" ] || ls "$PREFIX_DIR"/libQt6*.so.* >/dev/null 2>&1; then
+        rm -rf "$PREFIX_DIR/qt6"
+        rm -f "$PREFIX_DIR"/libQt6*.so.*
+        echo "  - removed the bundled Qt of a previous full install (this package uses system Qt)"
+    fi
 fi
 
 # ── 3. engine + 字体 + 翻译 ─────────────────────────────────────────
@@ -351,24 +416,24 @@ HAS_TRT_IN_PKG=0
 [ -f "$SRC/lib/vsr-player/libnvinfer.so.11" ] && HAS_TRT_IN_PKG=1
 if [ -f "$ENG_SRC/rife_full_fp16.engine" ]; then
     cp "$ENG_SRC/rife_full_fp16.engine" "$LIB_DIR/"
-    echo "  ✅ RIFE engine（ampere+ 跨架构）→ $LIB_DIR/"
+    echo "  ✅ RIFE engine (ampere+ cross-arch) → $LIB_DIR/"
 elif [ "$HAS_TRT_IN_PKG" -eq 1 ]; then
-    echo "  ⚠ engine 缺失 — 插帧直通（build_release.sh 会构建）"
+    echo "  ⚠ engine missing — interpolation passes through (build_release.sh builds it)"
 else
-    echo "  ℹ VFG 后端：本包不含 TRT/engine，插帧走 VFX VideoFrameGeneration"
+    echo "  ℹ VFG backend: no TRT/engine in this package; interpolation uses VFX VideoFrameGeneration"
     [ "$HAS_TRT" -eq 1 ] && echo "     （注：$LIB_DIR/ 里有旧版 RIFE 的 TRT 库/引擎残留，不影响 VFG 使用）"
 fi
 # 组件版本表（发版必备）：装到 ~/.local/share/vsr-player/，排障时直接让用户发这个文件
 if [ -f "$SRC/COMPONENTS.md" ]; then
     mkdir -p "$HOME/.local/share/vsr-player"
     cp "$SRC/COMPONENTS.md" "$HOME/.local/share/vsr-player/COMPONENTS.md"
-    echo "  ✅ 组件版本表 → ~/.local/share/vsr-player/COMPONENTS.md"
+    echo "  ✅ component manifest → ~/.local/share/vsr-player/COMPONENTS.md"
 fi
 FONT_SRC="$SRC/fonts/materialdesignicons-webfont.ttf"
 [ -f "$FONT_SRC" ] || FONT_SRC="$SRC/third_party/material-icons/materialdesignicons-webfont.ttf"
 if [ -f "$FONT_SRC" ]; then
     cp "$FONT_SRC" "$FONT_DIR/"
-    echo "  ✅ 图标字体 → $FONT_DIR/"
+    echo "  ✅ icon font → $FONT_DIR/"
 fi
 TR_SRC="$SRC/translations"
 [ -d "$TR_SRC" ] || TR_SRC="$SRC/build/client-dist/src/client"
@@ -377,7 +442,7 @@ TR_SRC="$SRC/translations"
 [ -d "$TR_SRC" ] || TR_SRC="$SRC/build/src/client"
 if ls "$TR_SRC"/*.qm >/dev/null 2>&1; then
     cp "$TR_SRC"/*.qm "$BIN_DIR/translations/"
-    echo "  ✅ 翻译 → $BIN_DIR/translations/"
+    echo "  ✅ translations → $BIN_DIR/translations/"
 fi
 
 # ── 4. 桌面集成（应用菜单/启动器入口 + 图标）─────────────────────────
@@ -393,20 +458,20 @@ if [ -f "$DESKTOP_IN" ]; then
     mkdir -p "$APPS_DIR" "$ICON_BASE/scalable/apps" "$ICON_BASE/512x512/apps"
     sed "s|@EXEC@|$BIN_DIR/vsr-player|g" "$DESKTOP_IN" \
         > "$APPS_DIR/vsr-player.desktop"
-    echo "  ✅ 应用入口 → $APPS_DIR/vsr-player.desktop"
+    echo "  ✅ desktop entry → $APPS_DIR/vsr-player.desktop"
     if [ -f "$SRC/data/vsr-player.svg" ]; then
         cp "$SRC/data/vsr-player.svg" "$ICON_BASE/scalable/apps/vsr-player.svg"
     fi
     if [ -f "$SRC/data/vsr-player.png" ]; then
         cp "$SRC/data/vsr-player.png" "$ICON_BASE/512x512/apps/vsr-player.png"
     fi
-    echo "  ✅ 图标 → $ICON_BASE/{scalable,512x512}/apps/vsr-player.*"
+    echo "  ✅ icons → $ICON_BASE/{scalable,512x512}/apps/vsr-player.*"
     update-desktop-database "$APPS_DIR" 2>/dev/null || true
     gtk-update-icon-cache -q -t -f "$ICON_BASE" 2>/dev/null || true
     kbuildsycoca6 --noincremental 2>/dev/null \
         || kbuildsycoca5 --noincremental 2>/dev/null || true
 else
-    echo "  ⚠ 缺 $DESKTOP_IN（旧包不含 data/）→ 跳过桌面入口"
+    echo "  ⚠ $DESKTOP_IN missing (package predates data/) → skipping the desktop entry"
 fi
 
 # ── 5. VFX SDK（NVIDIA 官方 wheel，纯下载）──────────────────────────
@@ -415,10 +480,10 @@ fi
 # 用户很容易以为装好了，超分其实没生效。要么装成，要么明确失败。
 echo "--- [5/6] VFX SDK check ---"
 vfx_fail() {   # VFX 不可用 → 明确报错并退出（手动方式一并给出）
-    echo "  ❌ VFX SDK 不可用：$*" >&2
-    echo "     手动方式：从 https://pypi.nvidia.com/nvidia-vfx/ 下载 manylinux x86_64 wheel，" >&2
-    echo "     解压 nvvfx/libs/* → $LIB_DIR/、nvidia_vfx.libs/* → $VFX_SIBLING/，再重跑本脚本。" >&2
-    echo "     （漏掉 nvidia_vfx.libs/ 会让 libVideoFXLocal.so 加载失败 → VSR 静默直通）" >&2
+    echo "  ❌ VFX SDK unavailable: $*" >&2
+    echo "     manual: download the manylinux x86_64 wheel from https://pypi.nvidia.com/nvidia-vfx/," >&2
+    echo "     extract nvvfx/libs/* → $LIB_DIR/ and nvidia_vfx.libs/* → $VFX_SIBLING/, then re-run this script." >&2
+    echo "     (without nvidia_vfx.libs/ libVideoFXLocal.so fails to load → VSR silently passes through)" >&2
     exit 1
 }
 VFX_READY=0
@@ -437,31 +502,31 @@ if [ "$NO_VFX" -eq 1 ]; then
     done
     if [ -d "$VFX_SIBLING" ]; then
         rm -rf "$VFX_SIBLING"
-        echo "  - 移除遗留的 VFX 兄弟目录（$VFX_SIBLING）"
+        echo "  - removed the leftover VFX sibling directory ($VFX_SIBLING)"
     fi
     [ "$removed" -gt 0 ] && echo "  - 移除遗留的 VFX 运行时（$removed 个文件，--no-vfx/--no-rtx）"
 fi
 if [ -f "$LIB_DIR/libNVCVImage.so" ]; then
     if ls "$VFX_SIBLING"/libcudart-*.so.* >/dev/null 2>&1; then
         VFX_READY=1
-        echo "  ✅ VFX SDK 已就位（$LIB_DIR/ + $VFX_SIBLING/）"
+        echo "  ✅ VFX SDK in place ($LIB_DIR/ + $VFX_SIBLING/)"
     else
         # 老安装/手动放置：库在但 sibling 缺 → libVideoFXLocal.so 加载失败（VSR 静默直通）
-        echo "  ⚠ VFX SDK 在 $LIB_DIR/ 但缺 $VFX_SIBLING/libcudart-*.so.*"
-        echo "    （0.2.0.0 起的 wheel 把 cudart 放在该兄弟目录，VFX 库 RPATH 指向它）"
-        echo "    → 重新下载 wheel 补齐（约 0.44 GB）"
+        echo "  ⚠ VFX SDK present in $LIB_DIR/ but $VFX_SIBLING/libcudart-*.so.* is missing"
+        echo "    (wheel >= 0.2.0.0 keeps cudart in that sibling directory; the VFX libs' RPATH points at it)"
+        echo "    → re-download the wheel to fill it in (~0.44 GB)"
     fi
 fi
 if [ "$VFX_READY" -eq 0 ]; then
-    echo "  ⚠ VFX SDK 缺失 — 超分将直通（视频照常播放）"
-    echo "    获取：NVIDIA 官方索引 nvidia-vfx wheel（内含 VFX 运行时，"
-    echo "    许可：NVIDIA Software License Agreement 2025.05.05 ——"
-    echo "    下载即与 NVIDIA 直接建立许可关系；本脚本仅代为下载文件，"
-    echo "    不安装到 Python 环境，不向第三方分发）"
+    echo "  ⚠ VFX SDK missing — super-resolution will pass through (video still plays)"
+    echo "    source: the nvidia-vfx wheel on NVIDIA's index (contains the VFX runtime,"
+    echo "    license: NVIDIA Software License Agreement 2025.05.05 —"
+    echo "    downloading establishes a license relationship with NVIDIA directly; this script only fetches files,"
+    echo "    it never installs into a Python environment and does not redistribute)"
     if [ "$NO_VFX" -eq 1 ]; then
-        echo "    （--no-vfx：跳过自动下载。手动方式见下方说明，下载后重跑本脚本即可）"
+        echo "    (--no-vfx: automatic download skipped; the manual steps are printed on failure)"
     elif command -v curl >/dev/null && command -v unzip >/dev/null; then
-        echo "    正在从 NVIDIA 官方索引下载（约 0.6 GB，请耐心等待；Ctrl-C 可中断）..."
+        echo "    downloading from NVIDIA's index (~0.6 GB, this takes a while; Ctrl-C cancels)..."
         TMPVFX="$(mktemp -d)"
         # wheel 来源：NVIDIA 官方索引 pypi.nvidia.com（PEP 503 简单索引，相对链接
         # 带 #sha256 片段）。⚠ pypi.org 上 nvidia-vfx 只有数 KB 的 sdist 占位、
@@ -488,10 +553,11 @@ if [ "$VFX_READY" -eq 0 ]; then
                 VFX_WHEEL_VER="${VFX_WHEEL_VER%%-*}"
                 ;;
         esac
-        echo "    来源: ${WHEEL_URL:-（未找到可用 wheel）}${VFX_WHEEL_VER:+（VFX SDK $VFX_WHEEL_VER）}"
+        echo "    source: ${WHEEL_URL:-(no usable wheel found)}${VFX_WHEEL_VER:+ (VFX SDK $VFX_WHEEL_VER)}"
         if [ -n "$WHEEL_URL" ] && curl -fL "$WHEEL_URL" -o "$TMPVFX/nvidia_vfx.whl"; then
             unzip -o -q "$TMPVFX/nvidia_vfx.whl" "nvvfx/libs/*" -d "$TMPVFX"
-            cp "$TMPVFX"/nvvfx/libs/*.so* "$LIB_DIR/" 2>/dev/null || true
+            # copy_into (temp + rename): these are mapped by a running player.
+            copy_into "$LIB_DIR" "$TMPVFX"/nvvfx/libs/*.so* || true
             # libcudart-<hash>.so.* lives in nvidia_vfx.libs/, a sibling of nvvfx/ in the
             # wheel, not under nvvfx/libs/. The VFX libs carry RPATH
             # $ORIGIN/../../nvidia_vfx.libs, so from $LIB_DIR the only path that resolves is
@@ -506,7 +572,7 @@ if [ "$VFX_READY" -eq 0 ]; then
                 *nvidia_vfx.libs/*)
                     unzip -o -q "$TMPVFX/nvidia_vfx.whl" "nvidia_vfx.libs/*" -d "$TMPVFX"
                     mkdir -p "$VFX_SIBLING"
-                    cp "$TMPVFX"/nvidia_vfx.libs/*.so* "$VFX_SIBLING/" 2>/dev/null || true
+                    copy_into "$VFX_SIBLING" "$TMPVFX"/nvidia_vfx.libs/*.so* || true
                     ;;
                 *nvvfx/libs/*) ;;   # 旧版 wheel（<0.2.0.0）：本来就没有 nvidia_vfx.libs/，跳过
                 *) echo "  ⚠ wheel 目录清单读取异常，nvidia_vfx.libs 提取已跳过（若库不齐 VSR 将静默直通）" >&2 ;;
@@ -526,16 +592,16 @@ if [ "$VFX_READY" -eq 0 ]; then
             COUNT="$(ls "$LIB_DIR"/*.so 2>/dev/null | wc -l)"
             rm -rf "$TMPVFX"
             if [ "$COUNT" -ge 10 ]; then
-                echo "  ✅ VFX SDK 下载并提取完成（$COUNT 个库）→ $LIB_DIR/"
+                echo "  ✅ VFX SDK downloaded and extracted ($COUNT libraries) → $LIB_DIR/"
             else
-                vfx_fail "wheel 提取不完整（仅 $COUNT 个库）"
+                vfx_fail "incomplete wheel extraction (only $COUNT libraries)"
             fi
         else
             rm -rf "$TMPVFX"
-            vfx_fail "下载失败（网络/代理）——wheel 未取到或下载被中断"
+            vfx_fail "download failed (network/proxy): wheel not fetched or interrupted"
         fi
     else
-        vfx_fail "缺少 curl 或 unzip，无法自动获取 wheel"
+        vfx_fail "curl or unzip missing, cannot fetch the wheel automatically"
     fi
 fi
 
@@ -544,6 +610,18 @@ echo "--- [6/6] verify ---"
 # 依赖可解析性：standard 包不捆 FFmpeg/CUDA/Qt，靠系统提供 —— 若系统 soname 与
 # 构建机不一致，这里必须**明确失败**（否则表现为"双击没反应"，用户无从判断）。
 # 与 VFX 的策略一致：要么装成，要么明确报错。
+declare -A MISSING_WHO=()
+add_missing() {  # add_missing <soname> <who...>（去重，供 dep-hints.sh 汇总）
+    local son="$1" who; shift
+    for who in "$@"; do
+        [ -n "$who" ] || continue
+        case " ${MISSING_WHO[$son]:-} " in
+            *" $who "*) ;;
+            *) MISSING_WHO[$son]="${MISSING_WHO[$son]:-}${MISSING_WHO[$son]:+ }$who" ;;
+        esac
+    done
+}
+
 ldd_check() {  # ldd_check <二进制> <显示名>
     local bin="$1" name="$2" missing soname who
     [ -x "$bin" ] || return 0
@@ -551,7 +629,7 @@ ldd_check() {  # ldd_check <二进制> <显示名>
     missing="$(LC_ALL=C ldd "$bin" 2>/dev/null \
                | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found.*/\1/p' || true)"
     [ -n "$missing" ] || return 0
-    echo "  ❌ $name 依赖缺失（装完也起不来）:" >&2
+    echo "  ❌ $name has missing dependencies (it would not start):" >&2
     while read -r soname; do
         [ -n "$soname" ] || continue
         who=""
@@ -560,16 +638,17 @@ ldd_check() {  # ldd_check <二进制> <显示名>
         [ -f "$LIB_DIR/deps.manifest" ] && \
             who="$(awk -v s="$soname" '$1==s{printf "%s ", $2}' "$LIB_DIR/deps.manifest" \
                    | sed 's/[[:space:]]*$//')"
+        add_missing "$soname" "$name" ${who//,/ }
         if [ -n "$who" ]; then
-            echo "     $soname（由 $who 需要）" >&2
+            echo "     $soname (needed by $who)" >&2
         else
             echo "     $soname" >&2
         fi
     done <<< "$missing"
-    echo "     standard 包不捆绑系统级依赖：目标机必须提供同一个 SONAME" >&2
-    echo "     （完整清单：$LIB_DIR/deps.manifest）。处理：① 安装对应版本的系统库；" >&2
-    echo "     ② 换 full 变体包（./scripts/build_release.sh --variant=full，捆绑了会变的那些）；" >&2
-    echo "     ③ 源码构建（./scripts/build-from-source.sh，与系统库天然匹配）。" >&2
+    echo "     the standard package does not bundle system libraries: the target must provide the same SONAME" >&2
+    echo "     (full manifest: $LIB_DIR/deps.manifest). Fix: 1) install the matching system library;" >&2
+    echo "     2) use the full variant (./scripts/build_release.sh --variant=full bundles the fragile ones);" >&2
+    echo "     3) build from source (./scripts/build-from-source.sh, always matches the system)." >&2
     return 1
 }
 manifest_check() {  # 依赖清单逐项校验（standard 契约："不符合就不能用"）
@@ -591,17 +670,18 @@ manifest_check() {  # 依赖清单逐项校验（standard 契约："不符合就
            || [ -e "/opt/cuda/lib64/$soname" ]; then
             continue
         fi
-        missing+="     $soname（由 $needed_by 需要；构建机: $buildpath）"$'\n'
+        missing+="     $soname (needed by $needed_by; build host: $buildpath)"$'\n'
+        add_missing "$soname" ${needed_by//,/ }
         n=$((n+1))
     done < "$mf"
     if [ "$n" -gt 0 ]; then
-        echo "  ❌ 依赖清单校验失败：$n 项在目标机解析不到" >&2
+        echo "  ❌ dependency manifest check failed: $n entries do not resolve on this machine" >&2
         printf '%s' "$missing" >&2
-        echo "     standard 包的系统级依赖不在包内，必须由系统提供同一个 SONAME。" >&2
-        echo "     处理：① 安装对应版本的系统库；② 换 full 变体；③ 源码构建。" >&2
+        echo "     the standard package leaves system dependencies to the system; the same SONAME must be present." >&2
+        echo "     Fix: 1) install the matching system library; 2) use the full variant; 3) build from source." >&2
         return 1
     fi
-    echo "  ✅ 依赖清单校验通过（$(grep -vc '^#' "$mf") 项全部满足）"
+    echo "  ✅ dependency manifest satisfied ($(grep -vc '^#' "$mf") entries)"
     return 0
 }
 LDD_OK=1
@@ -622,14 +702,14 @@ ldd_check "$BIN_DIR/mpv-vsr" "mpv-vsr" || LDD_OK=0
 MPV_SO="$(ldd "$BIN_DIR/vsr-player" 2>/dev/null | awk '$1=="libmpv.so.2"{print $3; exit}' || true)"
 case "$MPV_SO" in
     */lib/vsr-player/*)
-        echo "  ✅ libmpv 来自本包（$MPV_SO）" ;;
+        echo "  ✅ libmpv comes from this package ($MPV_SO)" ;;
     "")
-        echo "  ❌ libmpv.so.2 未解析到（本包 lib/vsr-player/ 里缺它）" >&2
+        echo "  ❌ libmpv.so.2 does not resolve (missing from this package's lib/vsr-player/)" >&2
         LDD_OK=0 ;;
     *)
-        echo "  ❌ libmpv.so.2 解析到 $MPV_SO —— 不是本包！" >&2
-        echo "     系统 mpv 的 libmpv 顶替了捆绑库：程序能启动，但超分/插帧/自研 vo 全部失效。" >&2
-        echo "     检查 $LIB_DIR/libmpv.so.2 是否存在、RPATH 是否被改（\$ORIGIN 相对路径）。" >&2
+        echo "  ❌ libmpv.so.2 resolves to $MPV_SO — not this package!" >&2
+        echo "     the system mpv's libmpv shadows the bundled one: the app starts but VSR/FRUC/the custom vo are gone." >&2
+        echo "     check that $LIB_DIR/libmpv.so.2 exists and its RPATH is intact (\$ORIGIN-relative)." >&2
         LDD_OK=0 ;;
 esac
 }
@@ -642,31 +722,44 @@ run_checks
 COMPAT_SH="$SRC/soname-compat.sh"
 [ -f "$COMPAT_SH" ] || COMPAT_SH="$SRC/scripts/soname-compat.sh"
 if [ "$LDD_OK" -eq 0 ] && [ -f "$COMPAT_SH" ]; then
-    echo "  → 缺 soname，尝试兼容软链（$(basename "$COMPAT_SH")）…"
+    echo "  → missing soname, trying compatibility symlinks ($(basename "$COMPAT_SH"))…"
     if VSR_LIB_DIR="$LIB_DIR" bash "$COMPAT_SH" \
             "$BIN_DIR/vsr-player" "$BIN_DIR/mpv-vsr"; then
-        echo "  → 重新自检"; run_checks
+        echo "  → re-checking"; run_checks
     fi
 fi
-# 跨 major 的可见性：standard 不捆 FFmpeg，NEEDED 也没有版本号了 —— 拿构建期
-# 记录的主版本对照目标机实际装的 libavcodec，不一致必须说出来（能加载 ≠ 行为对：
-# ABI 结构体变化不会体现为 undefined symbol）。
+# 还缺依赖：给出按发行版解析过的安装指引（只打印，绝不自动安装）。
+# 放在 soname-compat 尝试之后——兼容软链修好了就不该再提装包。
+if [ "$LDD_OK" -eq 0 ] && [ "${#MISSING_WHO[@]}" -gt 0 ]; then
+    HINTS="$SRC/dep-hints.sh"
+    [ -f "$HINTS" ] || HINTS="$SRC/scripts/dep-hints.sh"
+    if [ -f "$HINTS" ]; then
+        echo "  → dependency guidance:"
+        for s in "${!MISSING_WHO[@]}"; do
+            printf '%s %s\n' "$s" "${MISSING_WHO[$s]}"
+        done | sort | bash "$HINTS" || true
+    fi
+fi
+
+# 跨 major 的可见性：standard 不捆 FFmpeg —— 拿构建期记录的主版本对照目标机
+# 实际装的 libavcodec，不一致必须说出来（能加载 ≠ 行为对：ABI 结构体变化不会
+# 体现为 undefined symbol）。
 FF_EXP_FILE="$LIB_DIR/VSR-FFMPEG-MAJOR"
 if [ -f "$FF_EXP_FILE" ]; then
     FF_WANT="$(tr -d '[:space:]' < "$FF_EXP_FILE")"
-    FF_SO="$(ldd "$BIN_DIR/vsr-player" 2>/dev/null | awk '$1=="libavcodec.so"{print $3; exit}' || true)"
+    FF_SO="$(ldd "$BIN_DIR/vsr-player" 2>/dev/null | awk '$1 ~ /^libavcodec\.so\./ {print $3; exit}' || true)"
     FF_HAVE=""
     [ -n "$FF_SO" ] && FF_HAVE="$(readelf -d "$FF_SO" 2>/dev/null \
         | sed -n 's/.*(SONAME).*\[libavcodec\.so\.\([0-9]*\)\].*/\1/p')"
     if [ -n "$FF_HAVE" ] && [ -n "$FF_WANT" ] && [ "$FF_HAVE" != "$FF_WANT" ]; then
-        echo "  ⚠ FFmpeg 主版本不一致：运行时 libavcodec.so.$FF_HAVE，本包构建于 $FF_WANT" >&2
-        echo "     standard 不捆 FFmpeg，跨 major 没有 ABI 承诺：符号能对上不代表行为对。" >&2
-        echo "     要绝对确定性请用 full 变体（自带匹配的 FFmpeg）。" >&2
+        echo "  ⚠ FFmpeg major mismatch: runtime libavcodec.so.$FF_HAVE, package built against $FF_WANT" >&2
+        echo "     standard does not bundle FFmpeg; there is no ABI promise across majors — matching symbols are not enough." >&2
+        echo "     for certainty use the full variant (ships a matching FFmpeg)." >&2
     elif [ -n "$FF_HAVE" ]; then
-        echo "  ✅ FFmpeg 主版本匹配（libavcodec.so.$FF_HAVE）"
+        echo "  ✅ FFmpeg major matches (libavcodec.so.$FF_HAVE)"
     fi
 fi
-[ "$LDD_OK" -eq 1 ] && echo "  ✅ 依赖自检通过"
+[ "$LDD_OK" -eq 1 ] && echo "  ✅ dependency self-check passed"
 [ "$LDD_OK" -eq 1 ] || exit 1
 [ -f "$LIB_DIR/libnvinfer.so.11" ] && RIFE_TRT="✅" || RIFE_TRT="❌"
 # 摘要里的 TRT 字段：无 TRT 库 = VFG-only 包（HAS_TRT 在上方 [3/6] 由同一信号推断），
@@ -685,13 +778,13 @@ echo "=== Done ==="
 echo "  GUI:  $BIN_DIR/vsr-player        [VFX:$VFX_ST $TRT_TAG]"
 echo "  VFX:  $VFX_VER"
 [ -x "$BIN_DIR/mpv-vsr" ] && echo "  CLI:  $BIN_DIR/mpv-vsr"
-LIBS_DESC="捆绑依赖 + VFX"
+LIBS_DESC="bundled deps + VFX"
 # 描述按目录事实写：engine 文件在就打出来（与上面的后端标签解耦）。
 if [ -f "$LIB_DIR/rife_full_fp16.engine" ]; then
-    LIBS_DESC="捆绑依赖 + VFX + RIFE engine"
+    LIBS_DESC="bundled deps + VFX + RIFE engine"
 fi
-echo "  库:   $LIB_DIR/（$LIBS_DESC）"
-[ "$NO_RTX" -eq 1 ] && echo "  测试安装（--no-rtx）：AI（超分/插帧/上变换）不可用，全部直通"
-echo "  入口: 应用菜单/启动器 → VSR Player"
-echo "运行: vsr-player <视频或目录>"
-echo "（若 PATH 无 $BIN_DIR：export PATH=\"\$PATH:$BIN_DIR\"）"
+echo "  libs: $LIB_DIR/ ($LIBS_DESC)"
+[ "$NO_RTX" -eq 1 ] && echo "  test install (--no-rtx): AI (VSR/FRUC/TrueHDR) unavailable, everything passes through"
+echo "  entry: app menu / launcher → VSR Player"
+echo "run: vsr-player <video or directory>"
+echo "(if PATH lacks $BIN_DIR: export PATH=\"\$PATH:$BIN_DIR\")"

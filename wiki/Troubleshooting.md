@@ -62,7 +62,7 @@ source-build path is to make it disappear.
 | Install method | Action |
 |---|---|
 | **Source build** | Re-run `./scripts/build-from-source.sh` — one command rebuilds binaries that match your current system libraries. **This is the main reason the source path is recommended** |
-| **standard tarball** (thin package: system libraries + a checked dependency manifest; a self-built full variant instead carries FFmpeg, CUDA, Qt, the media stack, libplacebo and libsndio) | Its libraries come from your system, so a soname bump can still break it — but not silently: `install.sh` verifies `deps.manifest` and names the missing library and what needs it. For a player that is already installed, `ldd ~/.local/bin/vsr-player \| grep 'not found'` shows the culprit. In order: ① download a **newer tarball** ② switch to a source build ③ temporary workaround below |
+| **standard tarball** (thin package: system libraries + a checked dependency manifest; a self-built full variant instead carries FFmpeg, CUDA, Qt, the media stack, libplacebo and libsndio) | Its libraries come from your system, so a soname bump can still break it — but not silently: `install.sh` verifies `deps.manifest`, names the missing library and what needs it, and prints the distro-specific command that would install it (nothing is installed automatically). FFmpeg is the exception: majors are not interchangeable (per-major symbol versions), so a different FFmpeg major means the full tarball or a source build. For a player that is already installed, `ldd ~/.local/bin/vsr-player \| grep 'not found'` shows the culprit. In order: ① download a **newer tarball** ② switch to a source build ③ temporary workaround below |
 
 **Temporary workaround (not for the long term)**: create compatibility symlinks for the
 missing soname — **only safe when the old and new libraries are ABI-compatible**:
@@ -109,23 +109,40 @@ current system TRT:
 bash tests/fruc/build_rife_full_engine.sh
 ```
 
-## First run appears frozen for 10–15 s (engine kernel cache)
+## First run has to compile the AI kernels (10–15 s)
 
 The **first** run in a HOME that has never run CUDA compute has to compile the
-super-resolution engine kernels, so the picture takes 10–15 s to appear. The startup log says
-so:
+super-resolution/interpolation engine kernels; the cache lands in `$HOME/.nv/ComputeCache`.
+It is a one-time cost per HOME (10–15 s), after which every size/multiplier loads in about
+0.15 s. A **reboot does not** invalidate it; whether a **major driver upgrade** does is **not
+verified**.
+
+On a machine with an AI device (a CUDA device with the same UUID as the render device) the
+client compiles that cache at startup with the bundled `mpv-vsr` helper and **defers loading
+the media** until it exits — the wait happens before playback, and the window shows:
 
 ```
-first run on this HOME: engine kernel cache is empty (<path>) — the first super-resolution
-engine load compiles kernels and can take 10-15 s (one-time; later loads ~0.15 s)
+Opening…
+First run: compiling AI kernels…
 ```
 
-- One-time cost per HOME (`$HOME/.nv/ComputeCache`); later engine loads take about 0.15 s.
-- The cache is **independent of size/multiplier**: after one warm run, every other
-  scale/multiplier is fast too.
-- A **reboot does not** invalidate it. Whether a **major driver upgrade** does is **not
-  verified**.
-- This is a notice only — there is no pre-warm: the first frame still waits 10–15 s.
+The log says:
+
+```
+first run on this HOME: engine kernel cache is empty — the first super-resolution engine
+load compiles kernels and can take 10-15 s (one-time; later loads ~0.15 s)
+```
+
+**Without** an AI device there is nothing to compile: the pre-warm is skipped and playback
+starts immediately:
+
+```
+engine kernel cache is empty (~/.nv/ComputeCache) but no AI device is available
+— skipping prewarm, loading media immediately
+```
+
+If the bundled `mpv-vsr` is missing or not executable the load is not held either
+(`prewarm failed to start → loading media now`).
 
 ## Blu-ray: no menu, or the Title panel stays on "Disc menu"
 
