@@ -111,10 +111,32 @@ query_pkg() {  # query_pkg <soname> -> package name or nothing
     esac
 }
 
+# FFmpeg is special: every major has its own symbol-version namespace, so a
+# different major is rejected by the loader ("version `LIBAVUTIL_61' not found")
+# and no package install can bridge it.
+ffmpeg_family() {
+    case "$1" in
+        libavcodec.so.*|libavformat.so.*|libavutil.so.*|libavfilter.so.*|libavdevice.so.*|libswscale.so.*|libswresample.so.*) return 0 ;;
+    esac
+    return 1
+}
+ffmpeg_alt() {  # an installed soname of the same library with a DIFFERENT major
+    local base="${1%%.so.*}"
+    ldconfig -p 2>/dev/null \
+        | awk -v b="$base" -v self="$1" '$1 ~ ("^" b "\\.so\\.[0-9]+$") && $1 != self { print $1; exit }'
+}
+
 declare -A PKG=()
 PKGS=()
 UNRESOLVED=()
 for son in "${ORDER[@]}"; do
+    if ffmpeg_family "$son" && [ -n "$(ffmpeg_alt "$son")" ]; then
+        # The exact major is missing but another one is installed: `pacman -S
+        # ffmpeg` would install the wrong ABI again, so this is unresolved by
+        # construction (the dedicated message below explains why).
+        UNRESOLVED+=("$son")
+        continue
+    fi
     pkg="$(query_pkg "$son")"
     if [ -z "$pkg" ] && [ "$PM" = "pacman" ]; then
         pkg="$(arch_pkg_for "$son")"
@@ -146,15 +168,41 @@ if [ "${#PKGS[@]}" -gt 0 ]; then
     fi
 fi
 
-if [ "${#UNRESOLVED[@]}" -gt 0 ]; then
-    case "$PM" in
-        dnf) echo "  query:    dnf provides '*/${UNRESOLVED[0]}'" ;;
-        zypper) echo "  query:    zypper what-provides ${UNRESOLVED[0]}" ;;
-        apt) echo "  query:    sudo apt install apt-file && sudo apt-file update && apt-file search ${UNRESOLVED[0]}" ;;
-        pacman) echo "  query:    pacman -Fy && pacman -F ${UNRESOLVED[0]}" ;;
-        *) echo "  query:    ask your package manager which package provides ${UNRESOLVED[0]}" ;;
+FFMPEG_UNRESOLVED=()
+OTHER_UNRESOLVED=()
+for son in "${UNRESOLVED[@]}"; do
+    case "$son" in
+        libavcodec.so.*|libavformat.so.*|libavutil.so.*|libavfilter.so.*|libavdevice.so.*|libswscale.so.*|libswresample.so.*)
+            FFMPEG_UNRESOLVED+=("$son") ;;
+        *) OTHER_UNRESOLVED+=("$son") ;;
     esac
-    echo "  ❗ unresolved: ${UNRESOLVED[*]}"
+done
+
+if [ "${#FFMPEG_UNRESOLVED[@]}" -gt 0 ]; then
+    echo "  ❗ FFmpeg majors are not interchangeable:"
+    for son in "${FFMPEG_UNRESOLVED[@]}"; do
+        alt="$(ffmpeg_alt "$son")"
+        if [ -n "$alt" ]; then
+            printf '     %-26s this system provides %s (a different major)\n' "$son" "$alt"
+        else
+            printf '     %-26s no FFmpeg runtime of this generation on the system\n' "$son"
+        fi
+    done
+    echo "     FFmpeg gives each major its own symbol-version namespace, so the loader"
+    echo "     rejects a different one (\"version 'LIBAVUTIL_61' not found\") — installing"
+    echo "     the distro's ffmpeg cannot bridge that. Use the full tarball (bundles"
+    echo "     FFmpeg) or build from source."
+fi
+
+if [ "${#OTHER_UNRESOLVED[@]}" -gt 0 ]; then
+    case "$PM" in
+        dnf) echo "  query:    dnf provides '*/${OTHER_UNRESOLVED[0]}'" ;;
+        zypper) echo "  query:    zypper what-provides ${OTHER_UNRESOLVED[0]}" ;;
+        apt) echo "  query:    sudo apt install apt-file && sudo apt-file update && apt-file search ${OTHER_UNRESOLVED[0]}" ;;
+        pacman) echo "  query:    pacman -Fy && pacman -F ${OTHER_UNRESOLVED[0]}" ;;
+        *) echo "  query:    ask your package manager which package provides ${OTHER_UNRESOLVED[0]}" ;;
+    esac
+    echo "  ❗ unresolved: ${OTHER_UNRESOLVED[*]}"
     if [ "$PM" = "apt" ] && ! command -v apt-file >/dev/null 2>&1; then
         echo "     (apt-file is not installed, so nothing was queried — install it and"
         echo "      search the soname above; Debian package names carry the ABI version)"

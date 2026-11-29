@@ -58,8 +58,9 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 pacman 上给的是 `-Syu` 而不是 `-S`——部分升级会坏系统。
 `full` 则反过来，携带所有在发行版升级中真实出过问题的库；只有系统 ABI（glibc、NVIDIA 驱动、Vulkan loader、
 DRM/GBM、显示/音频客户端库）留在外面。`standard` 不捆 FFmpeg：二进制记录的是精确 soname（`libavcodec.so.63`），
-系统必须提供这一代 ABI；包里同时记录构建期主版本，这样兼容软链把别的 major 拉进来时安装器能告警
-（符号对得上 ≠ 行为对）：
+系统必须提供这一代 ABI。**不同 major 无法桥接**：FFmpeg 给每个 major 单独的符号版本命名空间
+（`LIBAVUTIL_61`），加载器会直接拒绝（`version 'LIBAVUTIL_61' not found`），装发行版自带的 `ffmpeg`
+也解决不了。包里同时记录构建期主版本，安装器据此把"版本对不上"讲清楚，而不是只丢一行加载器错误：
 
 - `lib/vsr-player/VSR-FFMPEG-MAJOR` 记录构建该包所用的 FFmpeg 主版本；安装器会与目标系统比对，不一致时告警。
 - 缺失的 soname 会被明确报出（并带兼容软链兜底：用 `ldd -r` 校验，缺符号则回滚）。

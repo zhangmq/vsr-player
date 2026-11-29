@@ -364,6 +364,20 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   `lib/vsr-player/VSR-FFMPEG-MAJOR` 由 `build_release.sh` 从 libmpv NEEDED 生成 ——
   install.sh 的"运行时 FFmpeg major ≠ 构建 major"警告依赖它，此前是**双料死代码**
   （文件没人生成 + ldd 查的是去版本化名 `libavcodec.so`，而包里实际是 `libavcodec.so.63`）。
+  ⚠ **FFmpeg 跨 major 根本不可桥接（2026-11-29 实测，推翻 2026-10-26 的 de-versioning 前提）**：
+  FFmpeg 每个 major 有独立的**符号版本命名空间**（`libavutil.so.61` 只定义 `LIBAVUTIL_61`），
+  而 libmpv 引用了 121 个 `LIBAVUTIL_61` + 59 个 `LIBAVCODEC_63` + …。把 NEEDED 去版本化、
+  再建 `.so.63 → .so.61` 兼容软链后，加载器直接报
+  `version 'LIBAVUTIL_61' not found`（用 Debian 13 的 FFmpeg 7.1.5 库实测，`ldd -r` 七个库
+  全部同款）→ `soname-compat.sh` 的校验会回滚，用户看到的仍是缺库。所以扩大 standard
+  覆盖面只有三条真路：**同 major / full 包（自带 FFmpeg）/ 源码构建**。
+  现状：`soname-compat.sh` 把 FFmpeg 家族加入"拒绝跨 major"（只允许同 soname 换路径）；
+  `dep-hints.sh` 遇到"本机有同族但不同 major"时直说装包无用、指向 full/源码，且**不再**
+  建议 `pacman -S ffmpeg`（那会再装错一代）；`rewrite-needed.py --ffmpeg` 保持不调用。
+  各发行版实测（2026-11-29 联网）：Arch/CachyOS、Debian sid、Ubuntu 26.04、Fedora 45、
+  NixOS unstable、Tumbleweed(packman) = FFmpeg 9（`.63`）；Debian 13 = 7.1.5（`.61`）、
+  Debian 12 = 5.1.9（`.59`）、Ubuntu 24.04 LTS = 6.1.1（`.60`）、Fedora 44 = 8（`.62`）、
+  RHEL/EPEL 10 = 7.1.5（`.61`）、Alpine edge = 6/7（`.60/.61`）。
 - 无 N 卡机器的测试构建：`NO_RTX=1 MPV_BUILD_DIR=build/mpv-nortx bash scripts/build_mpv.sh` +
   `VSR_MPV_BUILD=build/mpv-nortx bash scripts/install.sh --dev --no-rtx`（详见脚本头注释）。
 - 验证（2026-11-28，dev 构建）：① 真实显存饥饿（`build/scratch/gpu_hog` 压到 free≈640 MiB，
@@ -1439,7 +1453,8 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     "符号能对上不代表行为对，要确定性用 full 变体"（实测两支都验过）。
   - **FFmpeg NEEDED 去版本化（2026-10-26，用户要求；standard 变体）——⚠ 当前构建里已不存在
     （2026-11-29 审计）**：`d46ea88`（0.8.0 基座 rebase）把
-    `python3 scripts/rewrite-needed.py --ffmpeg …` 的调用删掉了 → 0.8.0 起 standard 的
+    `python3 scripts/rewrite-needed.py --ffmpeg …` 的调用删掉了（且 2026-11-29 实测证明它
+    对跨 major 本来就无效，见「失败兜底」节的符号版本命名空间一段）→ 0.8.0 起 standard 的
     `libmpv.so.2` / `mpv-vsr` NEEDED 仍是精确 soname（`libavcodec.so.63`，实测 0.8.0 包与
     staging 都是），`VSR-FFMPEG-MAJOR` 也一直没生成（2026-11-29 才补上生成逻辑）。下面的
     机制描述是**历史设计**；要么恢复改写、要么把文档口径钉死成"精确 soname"。设计原意如下：

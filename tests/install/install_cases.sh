@@ -161,10 +161,16 @@ dep-hints)
     out="$(printf 'libavcodec.so.63 libmpv.so.2\nlibplacebo.so.387 mpv-vsr\n' | VSR_PM=pacman VSR_QUERY=0 "$H")"
     grep -q 'sudo pacman -Syu ffmpeg libplacebo' <<<"$out" && ok "pacman command" || bad "pacman command: $out"
     grep -q 'partial upgrade' <<<"$out" && ok "pacman -Syu note" || bad "missing -Syu note"
-    out="$(printf 'libavcodec.so.63 libmpv.so.2\n' | VSR_PM=apt VSR_QUERY=0 "$H")"
+    out="$(printf 'libwebp.so.9 vsr-player\n' | VSR_PM=apt VSR_QUERY=0 "$H")"
     grep -q 'apt-file' <<<"$out" && ok "apt suggests apt-file" || bad "apt hint missing"
     out="$(printf 'libno-such.so.9 vsr-player\n' | VSR_PM=dnf VSR_QUERY=0 "$H")"
     grep -q 'unresolved: libno-such.so.9' <<<"$out" && ok "dnf unresolved" || bad "dnf unresolved text"
+    # asked for a major nobody ships but the box has another one: must NOT tell the
+    # user to install the distro package (it would install the wrong ABI again).
+    out="$(printf 'libavcodec.so.99 libmpv.so.2\n' | VSR_PM=pacman VSR_QUERY=0 "$H")"
+    grep -q 'FFmpeg majors are not interchangeable' <<<"$out" && ok "ffmpeg cross-major message" || bad "no ffmpeg cross-major message"
+    grep -q 'this system provides libavcodec\.so\.' <<<"$out" && ok "names the installed major" || bad "installed major not named"
+    grep -q 'sudo pacman -Syu ffmpeg' <<<"$out" && bad "suggested installing ffmpeg anyway" || ok "no useless package hint"
     grep -q 'full tarball' <<<"$out" && ok "points at full/source" || bad "no full/source advice"
     ;;
 
@@ -196,10 +202,28 @@ ffmpeg-major)
     [ "$rc" = 0 ] && ok "install still succeeds" || bad "exit $rc"
     grep -q 'FFmpeg major mismatch' "$BASE/p9.log" && ok "mismatch warning" || bad "no mismatch warning"
     ;;
+compat-ffmpeg-guard)
+    command -v cc >/dev/null 2>&1 || { echo "  SKIP: no C compiler"; exit 0; }
+    d="$BASE/compat"; rm -rf "$d"; mkdir -p "$d/lib"
+    printf 'int vsr_stub(void){return 0;}\n' > "$d/stub.c"
+    cc -shared -fPIC -Wl,-soname,libavcodec.so.61 -o "$d/libavcodec.so.61" "$d/stub.c" 2>/dev/null \
+        || { bad "cannot build the stub library"; exit 1; }
+    printf 'int vsr_stub(void); int main(void){return vsr_stub();}\n' > "$d/prog.c"
+    cc -o "$d/prog" "$d/prog.c" -L"$d" -l:libavcodec.so.61 -Wl,-rpath,"$d" 2>/dev/null \
+        || { bad "cannot link the probe binary"; exit 1; }
+    rm -f "$d/libavcodec.so.61"          # now it is missing, while the system has .63
+    out="$(VSR_LIB_DIR="$d/lib" bash "$ROOT/scripts/soname-compat.sh" "$d/prog" 2>&1)"
+    rc=$?
+    [ "$rc" != 0 ] && ok "refuses (rc=$rc)" || bad "created a cross-major FFmpeg symlink"
+    grep -q 'FFmpeg majors have separate symbol-version namespaces' <<<"$out" && ok "explains why" || bad "no explanation"
+    grep -q 'full tarball' <<<"$out" && ok "points at full/source" || bad "no full/source advice"
+    [ -z "$(ls -A "$d/lib")" ] && ok "no symlink left behind" || bad "left $d/lib non-empty"
+    ;;
+
 all)
     # 每个用例是独立进程（计数器各自归零），这里只做汇总退出码。
     rc_all=0
-    for c in pkg-fresh pkg-rerun pkg-upgrade-junk home-empty pkg-broken dev-novfx full-then-standard dep-hints deps-guidance ffmpeg-major; do
+    for c in pkg-fresh pkg-rerun pkg-upgrade-junk home-empty pkg-broken dev-novfx full-then-standard dep-hints deps-guidance ffmpeg-major compat-ffmpeg-guard; do
         echo "== $c"
         "$0" "$c" || rc_all=1
     done

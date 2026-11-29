@@ -576,7 +576,8 @@ if [ "$VARIANT" = full ]; then
 else
     DEPS_TEXT='- NVIDIA 显卡 + 驱动（`libcuda.so.1`）
 - 系统 Qt ≥ 6.12（GUI 版；`mpv-vsr` 命令行版不需要）
-- 系统 FFmpeg（soname 需与本包一致：libavcodec.so.63 等）——本包不捆绑
+- 系统 FFmpeg（soname 需与本包一致：libavcodec.so.63 等）——本包不捆绑；FFmpeg 不同 major
+  之间不可互换（每个 major 有独立符号版本），对不上请改用 full 变体或源码构建
 - 系统 CUDA runtime（libnvrtc.so.13 + libnvrtc-builtins + libcudart.so.13）
   ——本包不捆绑（需 CUDA Toolkit 或同 soname 运行时）'
 fi

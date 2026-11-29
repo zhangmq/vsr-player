@@ -62,6 +62,22 @@ candidate_for() {  # candidate_for <soname> -> 打印候选绝对路径
       | sort -n | tail -1 | cut -f2-
 }
 
+# FFmpeg's libraries carry per-major symbol-version namespaces (libavutil.so.61
+# defines LIBAVUTIL_61). A different major fails at version resolution
+# ("version `LIBAVUTIL_61' not found"), which no package install can bridge --
+# measured 2026-11-29 against Debian 13 (FFmpeg 7.1.5, .so.59/.61). Only a
+# same-soname relocation (e.g. FFmpeg installed under /opt) may be substituted.
+ffmpeg_family() {
+    case "$1" in
+        libavcodec.so.*|libavformat.so.*|libavutil.so.*|libavfilter.so.*|libavdevice.so.*|libswscale.so.*|libswresample.so.*) return 0 ;;
+    esac
+    return 1
+}
+ffmpeg_sibling() {  # first installed soname of the same library, whatever major
+    local base="${1%%.so.*}"
+    ldconfig -p 2>/dev/null | awk -v b="$base" '$1 ~ ("^" b "\\.so\\.[0-9]+$") { print $1; exit }'
+}
+
 RC=0
 CREATED=()
 for bin in "$@"; do
@@ -69,26 +85,39 @@ for bin in "$@"; do
     MISSING="$(missing_of "$bin")"
     [ -z "$MISSING" ] && continue
 
-    echo "  缺 soname: $(printf '%s ' $MISSING)"
+    echo "  missing sonames: $(printf '%s ' $MISSING)"
     for so in $MISSING; do
         # 黑名单：这些库跨 major 是**静默**不兼容（没有符号版本可验证，ldd -r 也查不出来），
         # 自动软链过去等于制造"能启动但行为错"的故障 → 直接拒绝，让用户装对应版本或用 full。
         case "$so" in
             libplacebo.so.*)
-                echo "    ❌ $so：libplacebo 的 soname 就是 API 版本，跨版本无 ABI 承诺且不会报错" >&2
-                echo "       不做兼容链接；请装对应 libplacebo，或改用 full 变体（自带该库）。" >&2
+                echo "    ❌ $so: libplacebo's soname IS the API version; there is no ABI promise across it, and it fails silently" >&2
+                echo "       no compatibility symlink; install the matching libplacebo, or use the full tarball." >&2
                 RC=1; continue ;;
             libnvrtc.so.*|libcudart.so.*)
-                echo "    ❌ $so：CUDA runtime 跨 major 差异大且符号版本绑定 soname" >&2
-                echo "       不做兼容链接；请装对应 CUDA runtime，或改用 full 变体。" >&2
+                echo "    ❌ $so: the CUDA runtime differs a lot across majors and its symbol versions are tied to the soname" >&2
+                echo "       no compatibility symlink; install the matching CUDA runtime, or use the full tarball." >&2
                 RC=1; continue ;;
         esac
-        CAND="$(candidate_for "$so")"
-        if [ -z "$CAND" ] || [ ! -e "$CAND" ]; then
-            echo "    ❌ $so：系统里没有同库的任何版本 → 无法兼容" >&2
+        if ffmpeg_family "$so" \
+           && ! ldconfig -p 2>/dev/null | awk -v n="$so" '$1 == n { found = 1; exit } END { exit !found }'; then
+            ALT="$(ffmpeg_sibling "$so")"
+            echo "    ❌ $so: FFmpeg majors have separate symbol-version namespaces" >&2
+            if [ -n "$ALT" ]; then
+                echo "       this system provides $ALT (a different major); the loader would fail with" >&2
+                echo "       \"version 'LIB..._NN' not found\", and a package install cannot bridge that." >&2
+            else
+                echo "       this system has no FFmpeg runtime of that generation." >&2
+            fi
+            echo "       use the full tarball (ships a matching FFmpeg) or build from source." >&2
             RC=1; continue
         fi
-        echo "    → $so 用系统 $CAND 作为兼容替代"
+        CAND="$(candidate_for "$so")"
+        if [ -z "$CAND" ] || [ ! -e "$CAND" ]; then
+            echo "    ❌ $so: no version of this library on the system — cannot substitute" >&2
+            RC=1; continue
+        fi
+        echo "    → $so: using the system's $CAND as a compatibility substitute"
         if [ "$DRY" -eq 1 ]; then
             CREATED+=("$LIB_DIR/$so|$CAND")
             continue
@@ -108,13 +137,13 @@ for bin in "$@"; do
     [ -x "$bin" ] || continue
     UNDEF="$(ldd_env -r "$bin" 2>&1 | grep -i 'undefined symbol' | head -5 || true)"
     if [ -n "$UNDEF" ]; then
-        echo "  ❌ $bin 用兼容软链后仍缺符号（ABI 不兼容）:" >&2
+        echo "  ❌ $bin still has undefined symbols after the compatibility symlinks (ABI mismatch):" >&2
         printf '%s\n' "$UNDEF" | sed 's/^/       /' >&2
         BAD=1
     fi
     STILL="$(missing_of "$bin")"
     if [ -n "$STILL" ]; then
-        echo "  ❌ $bin 仍有未解析的 NEEDED: $STILL" >&2
+        echo "  ❌ $bin still has unresolved NEEDED entries: $STILL" >&2
         BAD=1
     fi
 done
@@ -122,13 +151,14 @@ done
 if [ "$BAD" -eq 1 ]; then
     # 回滚：不留半生效的兼容软链（否则下次报错更难查）
     for e in "${CREATED[@]}"; do rm -f "${e%%|*}"; done
-    echo "  → 已移除本次创建的兼容软链" >&2
+    echo "  → removed the compatibility symlinks created just now" >&2
     exit 1
 fi
 
 for e in "${CREATED[@]}"; do
-    echo "  ✅ 兼容软链: ${e%%|*} -> ${e##*|}"
+    echo "  ✅ compatibility symlink: ${e%%|*} -> ${e##*|}"
 done
-echo "  ⚠ 以上是**跨 ABI 兼容**（不是官方匹配）：能加载、符号齐全，但若上游改了"
-echo "    调用约定仍可能运行期出错。要彻底免疫请用 full 变体（自带匹配的库）。"
+echo "  ⚠ this is a CROSS-ABI substitution, not an official match: it loads and the"
+echo "    symbols resolve, but a calling-convention change would still break it at"
+echo "    runtime. For certainty use the full tarball (ships matching libraries)."
 exit 0

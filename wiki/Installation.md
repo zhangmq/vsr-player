@@ -66,9 +66,11 @@ automatically**). On pacman it prints `-Syu`, never `-S`, because a partial upgr
 carries every library that has actually broken on distro upgrades; only the system ABI
 (glibc, NVIDIA driver, Vulkan loader, DRM/GBM, display/audio client libraries) stays
 outside. FFmpeg is not bundled in `standard`: the binaries record the exact soname
-(`libavcodec.so.63`), so the system must provide that ABI, and the package also records the
-build-time major version so the installer can warn when a compatibility symlink makes a
-different major load (matching symbols do not mean matching behaviour):
+(`libavcodec.so.63`), so the system must provide that ABI. A different major **cannot** be
+bridged: FFmpeg versions every symbol per major (`LIBAVUTIL_61`), so the loader rejects a
+foreign major outright (`version 'LIBAVUTIL_61' not found`) and installing the distro's
+`ffmpeg` does not help. The package also records the build-time major version so the
+installer can explain that mismatch instead of leaving a bare loader error:
 
 - `lib/vsr-player/VSR-FFMPEG-MAJOR` records the FFmpeg major version the package was built
   against; the installer compares it with the target system and warns on mismatch.
