@@ -42,6 +42,10 @@ for arg in "$@"; do
     esac
 done
 
+if [ -z "${HOME:-}" ]; then
+    echo "❌ HOME 未设置：安装目标是 ~/.local（bin/lib/share）" >&2
+    exit 1
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BIN_DIR="$HOME/.local/bin"
 LIB_DIR="$HOME/.local/lib/vsr-player"
@@ -323,7 +327,9 @@ fi
 # so the loop above cannot see them -- drop copies installed by an older release, or the
 # binary keeps loading a 6.12.0 libQt6Gui against a 6.12.1 libQt6Core and dies with
 # "undefined symbol: _ZN14QObjectPrivateC2E16QtPrivate_6_12_0, version Qt_6_PRIVATE_API".
-if [ -d "$LIB_SRC" ] && [ "$QT_FIX_ALLOW" = "0" ]; then
+# Deliberately not gated on $LIB_SRC: `--dev --no-vfx` empties it above, and the stale
+# libraries still have to go.
+if [ "$QT_FIX_ALLOW" = "0" ]; then
     for f in libQt6Quick.so.6 libQt6Gui.so.6; do
         if [ -e "$LIB_DIR/$f" ]; then
             rm -f "$LIB_DIR/$f"
@@ -335,7 +341,9 @@ fi
 # 安装时必须落到上面 RPATH 期望的位置——否则装出来的库加载失败 → VSR 静默直通。
 if [ "$MODE" = dev ] && [ "$NO_VFX" -eq 0 ] && [ -d "$SRC/third_party/nvidia_vfx.libs" ]; then
     mkdir -p "$VFX_SIBLING"
-    cp -L "$SRC"/third_party/nvidia_vfx.libs/*.so* "$VFX_SIBLING/" 2>/dev/null || true
+    # copy_into (temp + rename): libcudart is mmap'd by VFX in a running player, and a
+    # plain cp truncates it in place (SIGBUS).
+    copy_into "$VFX_SIBLING" "$SRC"/third_party/nvidia_vfx.libs/*.so* || true
     echo "  ✅ VFX cudart sibling（third_party/nvidia_vfx.libs）→ $VFX_SIBLING/"
 fi
 # Wayland 伙伴模块（主程序运行时 dlopen，缺失只降级）：
@@ -361,16 +369,36 @@ done
 # 全依赖版：捆绑的 Qt（库在 lib/，插件/QML 在 lib/qt6/）——镜像发行版布局，
 # 使 Qt 插件自带的相对 RUNPATH（$ORIGIN/../../../）能解析到 <prefix>/lib。
 QT_SRC="$SRC/lib/qt6"
+PREFIX_DIR="$(dirname "$LIB_DIR")"              # ~/.local/lib
 if [ -d "$QT_SRC" ]; then
-    PREFIX_DIR="$(dirname "$LIB_DIR")"          # ~/.local/lib
-    mkdir -p "$PREFIX_DIR/qt6"
-    cp -a "$QT_SRC/." "$PREFIX_DIR/qt6/"
+    mkdir -p "$PREFIX_DIR"
+    # Build the plugin/QML tree aside and swap directories: overwriting plugin .so files
+    # that a running player has mapped is the same SIGBUS hazard as the libraries below.
+    # Plugins are only dlopen'd during startup, so the short window without qt6/ is safe.
+    rm -rf "$PREFIX_DIR/qt6.new"
+    cp -a "$QT_SRC/." "$PREFIX_DIR/qt6.new/"
+    if [ -d "$PREFIX_DIR/qt6" ]; then
+        rm -rf "$PREFIX_DIR/qt6.old"
+        mv "$PREFIX_DIR/qt6" "$PREFIX_DIR/qt6.old"
+    fi
+    mv "$PREFIX_DIR/qt6.new" "$PREFIX_DIR/qt6"
+    rm -rf "$PREFIX_DIR/qt6.old"
     libs=0
     for so in "$SRC"/lib/libQt6*.so.*; do
         [ -e "$so" ] || continue
-        cp -L "$so" "$PREFIX_DIR/" && libs=$((libs+1))
+        copy_into "$PREFIX_DIR" "$so" && libs=$((libs+1))
     done
     echo "  ✅ 捆绑 Qt（$libs 个库 + 插件/QML）→ $PREFIX_DIR/（无需系统 Qt）"
+else
+    # 本包/本次构建不自带 Qt（standard、dev）：清掉上一次 full 安装留下的捆绑 Qt。
+    # 否则 $PREFIX_DIR/libQt6* 会经 RUNPATH 顶替系统 Qt；跨 6.12.x 混装（例如捆绑
+    # 6.12.0 + 系统 6.12.1）正是 "undefined symbol: QObjectPrivate…private API"
+    # 那一类启动崩溃的来源。删文件对正在运行的进程是安全的（inode 仍在）。
+    if [ -d "$PREFIX_DIR/qt6" ] || ls "$PREFIX_DIR"/libQt6*.so.* >/dev/null 2>&1; then
+        rm -rf "$PREFIX_DIR/qt6"
+        rm -f "$PREFIX_DIR"/libQt6*.so.*
+        echo "  - 移除旧 full 安装的捆绑 Qt（本包使用系统 Qt）"
+    fi
 fi
 
 # ── 3. engine + 字体 + 翻译 ─────────────────────────────────────────
@@ -528,7 +556,8 @@ if [ "$VFX_READY" -eq 0 ]; then
         echo "    来源: ${WHEEL_URL:-（未找到可用 wheel）}${VFX_WHEEL_VER:+（VFX SDK $VFX_WHEEL_VER）}"
         if [ -n "$WHEEL_URL" ] && curl -fL "$WHEEL_URL" -o "$TMPVFX/nvidia_vfx.whl"; then
             unzip -o -q "$TMPVFX/nvidia_vfx.whl" "nvvfx/libs/*" -d "$TMPVFX"
-            cp "$TMPVFX"/nvvfx/libs/*.so* "$LIB_DIR/" 2>/dev/null || true
+            # copy_into (temp + rename): these are mapped by a running player.
+            copy_into "$LIB_DIR" "$TMPVFX"/nvvfx/libs/*.so* || true
             # libcudart-<hash>.so.* lives in nvidia_vfx.libs/, a sibling of nvvfx/ in the
             # wheel, not under nvvfx/libs/. The VFX libs carry RPATH
             # $ORIGIN/../../nvidia_vfx.libs, so from $LIB_DIR the only path that resolves is
@@ -543,7 +572,7 @@ if [ "$VFX_READY" -eq 0 ]; then
                 *nvidia_vfx.libs/*)
                     unzip -o -q "$TMPVFX/nvidia_vfx.whl" "nvidia_vfx.libs/*" -d "$TMPVFX"
                     mkdir -p "$VFX_SIBLING"
-                    cp "$TMPVFX"/nvidia_vfx.libs/*.so* "$VFX_SIBLING/" 2>/dev/null || true
+                    copy_into "$VFX_SIBLING" "$TMPVFX"/nvidia_vfx.libs/*.so* || true
                     ;;
                 *nvvfx/libs/*) ;;   # 旧版 wheel（<0.2.0.0）：本来就没有 nvidia_vfx.libs/，跳过
                 *) echo "  ⚠ wheel 目录清单读取异常，nvidia_vfx.libs 提取已跳过（若库不齐 VSR 将静默直通）" >&2 ;;

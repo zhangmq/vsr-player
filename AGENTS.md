@@ -349,6 +349,13 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   ⚠ 安装卫生：`deps.manifest` 只由**发布包**生成 —— dev 安装会删掉旧发布包留下的那份（否则缺
   libcuda/libnvrtc 的机器上会报假失败）；包/dev 安装都会清理"当前来源不再提供"的 `libmpv.so*`
   旧名字（`.so.2.5.0` 之类，SONAME 是 `libmpv.so.2`，它们不加载但会让人判断错版本）。
+  ⚠ **任何 `.so` 复制必须走 `copy_into`（temp + rename）**：正在运行的播放器 mmap 着这些文件，
+  `cp` 的截断式覆盖会让它 SIGBUS（VFX 库、cudart sibling、捆绑 Qt 都踩过这个口子，2026-11-29 修）；
+  Qt 插件/QML 目录改为"旁路建好再整目录 rename"。空 `HOME` 直接拒绝（否则路径退化成 `/.local`、
+  `rm -rf $VFX_SIBLING` 指向 `/nvidia_vfx.libs`）。full→standard 升级会移除旧的捆绑 Qt
+  （否则 RUNPATH 顶替系统 Qt，跨 6.12.x 混装 = `QObjectPrivate … private API` 崩溃）。
+  回归用例：`tests/install/install_cases.sh`（隔离 HOME，7 个用例；本机 35 条断言、无 N 卡机器
+  30 条，均通过）。
 - 无 N 卡机器的测试构建：`NO_RTX=1 MPV_BUILD_DIR=build/mpv-nortx bash scripts/build_mpv.sh` +
   `VSR_MPV_BUILD=build/mpv-nortx bash scripts/install.sh --dev --no-rtx`（详见脚本头注释）。
 - 验证（2026-11-28，dev 构建）：① 真实显存饥饿（`build/scratch/gpu_hog` 压到 free≈640 MiB，
