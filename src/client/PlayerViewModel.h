@@ -571,7 +571,9 @@ public:
     QVariantList chapters() const { return chapters_; }
     int previewDebugHoverMs() const { return previewDebugHoverMs_; }
     void setPreviewDebugHoverMs(int ms);
-    /// 毫秒 → m:ss（BottomBar 与预览面板共用，单一事实源）。
+    /// 毫秒 → 时钟文本（`h:mm:ss`，不足一小时时 `m:ss`）。**全 UI 的单一事实源**
+    /// （BottomBar、进度条预览气泡、OSD Time 行、章节行、3D 音量条都走它）；
+    /// 实现见 `TimeFormat.h`，别在别处再写一遍同样的换算。
     Q_INVOKABLE QString formatTime(qint64 ms) const;
     /// 悬停时间所在章节标题（无章节 → 空串）。
     Q_INVOKABLE QString chapterTitleAt(qint64 ms) const;
