@@ -88,6 +88,15 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
    - **PR 描述里必须写 `Closes #NN`**（2026-11-16 教训）：PR #60 只在正文提到 #57、
      没写关闭关键字 → 合并后 issue 既没自动关闭、也没建立 PR 关联；事后把
      `Closes #57` 补进**已合并** PR 的正文，关联能补上（实测有效）。
+   - **一个 PR 要把主题内的连带问题一起解决完**（2026-11-29 用户明确要求）：
+     同一个主题下发现的相邻缺陷、文档、文案、测试、安装/打包影响，都在**这个 PR**
+     里收口——不许留"下个 PR 再说"的尾巴，也不许只改一半就让别人 review。
+     自检标准：**用户照着 PR 描述验收时，不会因为缺一块而必须再开一轮**；
+     描述里写了的行为，代码/文案/测试/文档四处都得对得上。
+   - **确实必须拆分的例外（2026-11-29 用户补充）**：只有在改动面/风险确实要分开时才拆
+     （例如行为修复与需要单独长测的架构改动）。这时后继 PR **必须在描述里写明前置条件**：
+     依赖哪个 PR/分支、合并顺序、以及"在本 PR 合并前不能单独合并/发布"，正文放一行可检索的
+     `Depends on #NN`。不写前置条件的拆分 = 让人以为它能独立合并，等于把连带问题丢掉。
    - 一个 PR 一个主题，描述里贴验证输出（测试命令 + 关键断言结果）；
    - 当天就犯过：L1/L2 键位重构的 PR #55 建好 2 分钟内用 `--admin` squash 合并，
      分支保护本来就是"必须 review"，绕过它等于把 review 这一步删掉。
@@ -495,6 +504,19 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 - **无参数启动 = idle**：只恢复上次播放列表（`restorePlaylistIdle()` 全 `loadfile … append`，mpv 无 current 条目 → 不解码、不建滤镜链、不 Load 引擎、不做续播 seek），按播放才 `resumeLastPath()` → `playlist-play-index` 载入，mpv 用 watch_later 自动恢复上次进度。命令行给了文件、或显式 `-- --pause=yes` → 立即载入（mpv 语义）。
 - 起因：曾有"启动暂停"实现（`pause=yes` 选项 + 启动即载入），但 mpv 精确 seek 会把"关键帧→目标位置"的帧**过完滤镜链再丢掉**（实测 `start=12.302`/关键帧 6.25s → 142 源帧、VFG 570 输出帧白跑、海报晚 1.6s）；日志里那批 `vfg-status` 是丢弃帧不是播放。完整测量与被否方案：`docs/memory/startup-idle-policy.md`。
 - idle 时 mpv 的 `pause` 初值为 false → `pause` 观察器按 `updatePlaying(!p && fileLoaded_)` 判定，否则 UI 未载入就显示"播放中"。
+- **引擎预热只对"有 AI 设备"的机器生效，且预热期间要显示正确的空状态卡（2026-11-29）**：
+  冷启动预热（`main.cpp` 的 `warmupProc`）在 `~/.nv/ComputeCache` 为空时用随包 `mpv-vsr`
+  跑 4 帧把内核编译掉，并把 `loadFile` 推迟到子进程退出（异步：`QProcess` + `finished`，
+  **不阻塞**；`FailedToStart` 时 Qt 不发 `finished`，必须另接 `errorOccurred`，否则只能等
+  90 s 兜底）。判据必须是 `aiAvailable && cache 为空`——无 CUDA 的机器上 `~/.nv` **永远
+  不会出现**，只看缓存会让每次启动都白等（zmq-ally / AMD 核显实测 2.1 s），且这期间
+  `mediaPhase` 为 0 → 窗口显示"拖文件进来"的 idle 卡；用户 2026-11-29 报的"打开网络视频时
+  仍显示 idle 弹窗"就是它，**与网络路径无关**（本地文件同样复现）。
+  现在 `mediaPhase` 三态齐用：`0 idle / 1 opening / 3 failed`；预热推迟期间调
+  `PlayerViewModel::notePrewarm()` 进 1，空状态卡显示 "Opening… / 首次运行：正在编译 AI
+  内核…"；从 idle 打开任何源（`openFiles` / `resumeLastPath`）也进 1 并显示源名，出口 =
+  `FILE_LOADED`→2、`END_FILE`/失败→3、`stop`→0（不会停在 1）。文案走 i18n（`Opening…`、
+  `First run: compiling AI kernels…`）。
 - **`--audio-wait-open` 自 mpv 0.33 起就是空操作（0.42 / master 仍如此，2026-11-27 复核）**：
   选项 → `opts->audio_wait_open`，唯一消费者在 `player/audio.c:496` 把它写进
   `ao_chain.ao_resume_time`（声明 `player/core.h:201`），**全树没有任何读取者**。

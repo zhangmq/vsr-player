@@ -28,6 +28,9 @@ Item {
 
     readonly property bool failed: phase === 3
     readonly property bool idleState: phase === 0
+    /// opening = 已请求打开、还没出画面：只有"正在打开 + 目标/原因"两行，
+    /// 不给任何操作行（用户 2026-11-29：预热期间要显示正确的信息）。
+    readonly property bool opening: phase === 1
 
     signal openFilesRequested()
     signal openFolderRequested()
@@ -102,7 +105,8 @@ Item {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: root.failed
+                text: root.opening ? qsTr("Opening…")
+                      : root.failed
                       ? (root.title.length > 0 ? root.title
                          : (root.failedIsFolder ? qsTr("Empty folder")
                                                 : qsTr("Cannot play")))

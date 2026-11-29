@@ -260,20 +260,18 @@ int main(int argc, char *argv[]) {
     // 重复（走的就是同一套 user_filters / vsr_proc / vfg_proc）。
     // 预热期间**不载入媒体**：暂停态的海报帧同样会触发引擎 Load（实测 12s），
     // 所以"只推迟播放"是不够的，必须把 loadFile 一起推迟（见下方 loadFile 处）。
-    bool engineCacheCold = false;
+    bool engineCacheEmpty = false;
     QProcess warmupProc;
     bool warmupPending = false;
     {
         const QString home = qEnvironmentVariable("HOME");
         const QString cache = home + QStringLiteral("/.nv/ComputeCache");
         const QDir d(cache);
-        engineCacheCold = !d.exists()
+        engineCacheEmpty = !d.exists()
             || d.entryList(QDir::NoDotAndDotDot | QDir::AllEntries).isEmpty();
-        if (engineCacheCold)
-            MLOG_INFO("first run on this HOME: engine kernel cache is empty (%s) — "
-                      "the first super-resolution engine load compiles kernels and "
-                      "can take 10-15 s (one-time; later loads ~0.15 s)",
-                      qUtf8Printable(cache));
+        // Empty cache is only an **environment fact**. Whether it is worth
+        // prewarming also depends on having an AI device at all — see
+        // `engineCacheCold` below (`aiAvailable` is only known later).
     }
 
     // 预热的实际启动在 QGuiApplication 就绪之后（applicationDirPath 需要 app）。
@@ -386,7 +384,21 @@ int main(int argc, char *argv[]) {
     MLOG_INFO("QGuiApplication ready");
 
     // ── 冷启动预热：启动命令行播放器在后台把引擎内核编译掉 ───────────────
-    //（检测在上方；此处才启动是因为 applicationDirPath 需要 app 就绪）
+    //（缓存检测在上方；此处才启动是因为 applicationDirPath 需要 app 就绪）
+    //
+    // ⚠ 只有**有 AI 设备**时才值得预热：内核编译进 `$HOME/.nv/ComputeCache`，
+    // 无 CUDA 的机器上这个目录永远不会出现，只看"缓存为空"就会让**每次启动**
+    // 都跑一遍预热子进程并把 `loadFile` 推迟到它退出——zmq-ally（AMD 核显）
+    // 实测白等 2.1 s，期间窗口显示空状态卡（mediaPhase 仍为 0），现象就是
+    // "打开视频时一直挂着 idle 弹窗"；而预热在那种机器上零收益（整条链直通）。
+    const bool engineCacheCold = aiAvailable && engineCacheEmpty;
+    if (engineCacheEmpty && !aiAvailable)
+        MLOG_INFO("engine kernel cache is empty (~/.nv/ComputeCache) but no AI device "
+                  "is available — skipping prewarm, loading media immediately");
+    if (engineCacheCold)
+        MLOG_INFO("first run on this HOME: engine kernel cache is empty — "
+                  "the first super-resolution engine load compiles kernels and "
+                  "can take 10-15 s (one-time; later loads ~0.15 s)");
     if (!opts.benchmark && engineCacheCold) {
         const QString appDir = QCoreApplication::applicationDirPath();
         QString cli;
@@ -407,11 +419,12 @@ int main(int argc, char *argv[]) {
                 QStringLiteral("--vf=hwup,vsr:scale=2,vfg:fps=2:mode=medium"),
                 QStringLiteral("--frames=4"),
                 QStringLiteral("av://lavfi:testsrc=size=1280x720:rate=2") });
-            warmupPending = warmupProc.waitForStarted(2000);
-            if (warmupPending)
-                MLOG_INFO("prewarm started in background (%s)", qUtf8Printable(cli));
-            else
-                MLOG_WARN("prewarm failed to start: %s", qUtf8Printable(warmupProc.errorString()));
+            // 不阻塞等 `waitForStarted()`：启动失败由下方 `errorOccurred`
+            // 兜底（FailedToStart 时 Qt **不发** finished，只接 finished 会卡到
+            // 90s 超时）。要不要推迟载入的决定发生在 `app.exec()` 之前，此时
+            // 启动结果还没进事件循环，只能先按"它会跑"处理、由信号收尾。
+            warmupPending = true;
+            MLOG_INFO("prewarm started in background (%s)", qUtf8Printable(cli));
         }
     }
 
@@ -1105,10 +1118,22 @@ int main(int argc, char *argv[]) {
             loadMedia();
         } else if (warmupPending && warmupProc.state() != QProcess::NotRunning) {
             MLOG_INFO("prewarm in flight → media load deferred until the engines are warm");
+            // 推迟期间不是 idle：空状态卡要显示"正在打开 / 首次运行在编译内核"，
+            // 而不是"拖文件进来"（用户 2026-11-29：预热期间显示正确的弹框信息）。
+            viewModel.notePrewarm();
             QObject::connect(&warmupProc, &QProcess::finished, &app,
                              [&loadMedia](int code, QProcess::ExitStatus st) {
                 MLOG_INFO("prewarm finished (exit=%d status=%d)", code, (int)st);
                 loadMedia();
+            });
+            // 启动失败（CLI 不存在/不可执行）：Qt 只发 errorOccurred( FailedToStart )，
+            // **不发 finished** —— 不接这条就会一路等到下面的 90s 兜底。
+            QObject::connect(&warmupProc, &QProcess::errorOccurred, &app,
+                             [&loadMedia](QProcess::ProcessError e) {
+                if (e == QProcess::FailedToStart) {
+                    MLOG_WARN("prewarm failed to start → loading media now");
+                    loadMedia();
+                }
             });
             // 兜底：预热失败/卡死也不能永远不播（正常 ~13s 完成）
             QTimer::singleShot(90000, &app, [&]() {

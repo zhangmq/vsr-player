@@ -55,6 +55,14 @@ QString fmtTime(int64_t ms) {
         .arg(s % 60,         2, 10, QChar('0'));
 }
 
+/// 空状态卡里显示的源名：本地取文件名、URL/协议路径原样（QML 侧 elideMiddle）。
+QString sourceLabel(const QString &path) {
+    if (path.contains(QStringLiteral("://")))
+        return path;
+    const QString name = QFileInfo(path).fileName();
+    return name.isEmpty() ? path : name;
+}
+
 bool isSubtitleFile(const QString &p) {
     const QString ext = p.section('.', -1).toLower();
     static const char *subs[] = {"srt", "ass", "ssa", "vtt", "sub", "sbv"};
@@ -1353,7 +1361,7 @@ void PlayerViewModel::resumeLastPath() {
                         "append-play", nullptr});
     pendingOpenPath_ = lastPath_;
     pendingOpenIsNetwork_ = lastPath_.contains(QStringLiteral("://"));
-    setMediaPhase(fileLoaded_ ? 2 : 0);
+    setMediaPhase(fileLoaded_ ? 2 : 1, fileLoaded_ ? QString() : sourceLabel(lastPath_));
 }
 
 void PlayerViewModel::pause() {
@@ -2119,16 +2127,16 @@ void PlayerViewModel::openFiles(const QStringList &pathsIn, int mode) {
             continue;   // 字幕不算"首条"，不消耗播放位
         }
         if (first && mode != 1) {
-            // 记住目标（网络源失败后可"重试"）。**不做**"正在打开…"阶段：
-            // 载入耗时不可准确观测（目录展开/网络解析都可能不触发 FILE_LOADED），
-            // 显示出来会卡住（用户 2026-11-15 实测后要求取消）。
+            // 记住目标（网络源失败后可"重试"）。
             pendingOpenPath_ = it.path;
             pendingOpenIsNetwork_ = it.path.contains(QStringLiteral("://"));
-            // 已有画面在播 → 保持 playing（别闪卡片）；处于失败态 → 回到 idle 引导
+            // 已有画面在播 → 保持 playing（别闪卡片）；否则进入"正在打开"：
+            // 卡片显示目标源名，而不是 idle 的"拖文件进来"。opening 一定会有
+            // 出口——FILE_LOADED→2、END_FILE/失败→3、stop→0（不会停在 1）。
             if (fileLoaded_)
                 setMediaPhase(2);
-            else if (mediaPhase_ == 3)
-                setMediaPhase(0);
+            else
+                setMediaPhase(1, sourceLabel(it.path));
             mpv_->commandAsync({"loadfile", p.constData(), nullptr});
             // 打开即播（用户 2026-11-15）：菜单/拖放/URL 打开任何源都立刻播放，
             // 不沿用上一个文件的暂停态。`--pause=yes` 启动除外（显式意图）。
@@ -3630,6 +3638,12 @@ QImage PlayerViewModel::previewImage() const {
 // ── 播放阶段（用户 2026-11-15）────────────────────────────────────
 // 只服务 UI 的空状态区：opening = "正在打开…"、failed = "无法播放"。
 // 事件（FILE_LOADED / END_FILE）都在观察器/事件线程里，写入一律排队到 GUI 线程。
+/// 预热（首次运行编译 AI 内核）期间的状态卡：标题由 QML 给 "Opening…"，
+/// 这里只说明"为什么还没开始播"——它是唯一能解释首播慢的地方。
+void PlayerViewModel::notePrewarm() {
+    setMediaPhase(1, tr("First run: compiling AI kernels…"));
+}
+
 void PlayerViewModel::setMediaPhase(int phase, const QString &detail,
                                     bool isFolder, const QString &title) {
     if (mediaPhase_ == phase && mediaPhaseDetail_ == detail &&

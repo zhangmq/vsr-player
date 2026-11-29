@@ -582,6 +582,9 @@ public:
     /// （用户 2026-11-15：菜单/播放列表/拖放打开任何源都应**立即播放**，
     ///  不管当前是不是暂停；只有显式 `--pause=yes` 例外。）
     void setStartPaused(bool on) { startPaused_ = on; }
+    /// 冷缓存预热期间调用：空状态卡进入 opening（1），文案说明在编译 AI 内核。
+    /// 载入被推迟到预热结束，这期间既不是 idle 也不是 playing（见 main.cpp）。
+    void notePrewarm();
     /// benchmark / 关闭开关：整个取帧功能停用（实例销毁）。
     void setPreviewEnabled(bool on);
     PreviewThumbnailer *thumbnailer() const { return preview_; }

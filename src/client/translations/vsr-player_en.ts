@@ -489,52 +489,57 @@
 <context>
     <name>IdleScreen</name>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="108"/>
+        <location filename="../ui/IdleScreen.qml" line="112"/>
         <source>Cannot play</source>
         <translation>Cannot play</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="107"/>
+        <location filename="../ui/IdleScreen.qml" line="111"/>
         <source>Empty folder</source>
         <translation>Empty folder</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="109"/>
+        <location filename="../ui/IdleScreen.qml" line="108"/>
+        <source>Opening…</source>
+        <translation>Opening…</translation>
+    </message>
+    <message>
+        <location filename="../ui/IdleScreen.qml" line="113"/>
         <source>Drop files here</source>
         <translation>Drop files here</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="117"/>
+        <location filename="../ui/IdleScreen.qml" line="121"/>
         <source>or open with</source>
         <translation>or open with</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="129"/>
+        <location filename="../ui/IdleScreen.qml" line="133"/>
         <source>Open file…</source>
         <translation>Open file…</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="135"/>
+        <location filename="../ui/IdleScreen.qml" line="139"/>
         <source>Open folder…</source>
         <translation>Open folder…</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="141"/>
+        <location filename="../ui/IdleScreen.qml" line="145"/>
         <source>Open URL…</source>
         <translation>Open URL…</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="148"/>
+        <location filename="../ui/IdleScreen.qml" line="152"/>
         <source>Retry</source>
         <translation>Retry</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="155"/>
+        <location filename="../ui/IdleScreen.qml" line="159"/>
         <source>Continue last session</source>
         <translation>Continue last session</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="155"/>
+        <location filename="../ui/IdleScreen.qml" line="159"/>
         <source>Space</source>
         <translation>Space</translation>
     </message>
@@ -608,135 +613,140 @@
         <translation>120 fps</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3373"/>
         <location filename="../PlayerViewModel.cpp" line="3381"/>
+        <location filename="../PlayerViewModel.cpp" line="3389"/>
         <source>Source</source>
         <translation>Source</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3422"/>
+        <location filename="../PlayerViewModel.cpp" line="3430"/>
         <source>Output</source>
         <translation>Output</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3454"/>
+        <location filename="../PlayerViewModel.cpp" line="3462"/>
         <source>VSR</source>
         <translation>VSR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3476"/>
+        <location filename="../PlayerViewModel.cpp" line="3484"/>
         <source>TrueHDR</source>
         <translation>TrueHDR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3518"/>
+        <location filename="../PlayerViewModel.cpp" line="3526"/>
         <source>FRUC</source>
         <translation>FRUC</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3540"/>
-        <location filename="../PlayerViewModel.cpp" line="3545"/>
+        <location filename="../PlayerViewModel.cpp" line="3548"/>
+        <location filename="../PlayerViewModel.cpp" line="3553"/>
         <source>Decoder</source>
         <translation>Decoder</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3550"/>
+        <location filename="../PlayerViewModel.cpp" line="3558"/>
         <source>Speed</source>
         <translation>Speed</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3552"/>
+        <location filename="../PlayerViewModel.cpp" line="3560"/>
         <source>Time</source>
         <translation>Time</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3556"/>
+        <location filename="../PlayerViewModel.cpp" line="3564"/>
         <source>Frames</source>
         <translation>Frames</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3560"/>
+        <location filename="../PlayerViewModel.cpp" line="3568"/>
         <source>GPU</source>
         <translation>GPU</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3563"/>
+        <location filename="../PlayerViewModel.cpp" line="3571"/>
         <source>Audio</source>
         <translation>Audio</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3714"/>
+        <location filename="../PlayerViewModel.cpp" line="3644"/>
+        <source>First run: compiling AI kernels…</source>
+        <translation>First run: compiling AI kernels…</translation>
+    </message>
+    <message>
+        <location filename="../PlayerViewModel.cpp" line="3728"/>
         <source>Out of video memory, playback stopped</source>
         <translation>Out of video memory, playback stopped</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3715"/>
+        <location filename="../PlayerViewModel.cpp" line="3729"/>
         <source>Playback stopped: graphics driver error</source>
         <translation>Playback stopped: graphics driver error</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3721"/>
+        <location filename="../PlayerViewModel.cpp" line="3735"/>
         <source>Possible cause: VFX settings too high / app VRAM leak</source>
         <translation>Possible cause: VFX settings too high / app VRAM leak</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3723"/>
-        <location filename="../PlayerViewModel.cpp" line="3724"/>
+        <location filename="../PlayerViewModel.cpp" line="3737"/>
+        <location filename="../PlayerViewModel.cpp" line="3738"/>
         <source>See the log for details</source>
         <translation>See the log for details</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3793"/>
+        <location filename="../PlayerViewModel.cpp" line="3807"/>
         <source>Unrecognized format</source>
         <translation>Unrecognized format</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3794"/>
+        <location filename="../PlayerViewModel.cpp" line="3808"/>
         <source>Nothing to play</source>
         <translation>Nothing to play</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3795"/>
+        <location filename="../PlayerViewModel.cpp" line="3809"/>
         <source>Could not load the file</source>
         <translation>Could not load the file</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3796"/>
+        <location filename="../PlayerViewModel.cpp" line="3810"/>
         <source>Not supported</source>
         <translation>Not supported</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3797"/>
+        <location filename="../PlayerViewModel.cpp" line="3811"/>
         <source>Audio output failed to start</source>
         <translation>Audio output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3798"/>
+        <location filename="../PlayerViewModel.cpp" line="3812"/>
         <source>Video output failed to start</source>
         <translation>Video output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3799"/>
+        <location filename="../PlayerViewModel.cpp" line="3813"/>
         <source>Invalid request</source>
         <translation>Invalid request</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3800"/>
+        <location filename="../PlayerViewModel.cpp" line="3814"/>
         <source>Not implemented</source>
         <translation>Not implemented</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3801"/>
+        <location filename="../PlayerViewModel.cpp" line="3815"/>
         <source>Out of memory</source>
         <translation>Out of memory</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3803"/>
+        <location filename="../PlayerViewModel.cpp" line="3817"/>
         <source>Could not open the stream</source>
         <translation>Could not open the stream</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3804"/>
+        <location filename="../PlayerViewModel.cpp" line="3818"/>
         <source>Could not open the file</source>
         <translation>Could not open the file</translation>
     </message>
