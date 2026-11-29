@@ -124,13 +124,22 @@ static void set_err(const char *fmt, const char *arg)
 
 static void load_cuda(void)
 {
+    /* Report the canonical soname's error: the unversioned fallback usually fails
+     * with the same message, but when only "libcuda.so" is absent the two differ and
+     * the versioned one is what users should look for. */
+    char first_err[200] = "";
     g_cuda_lib = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
-    if (!g_cuda_lib)
-        g_cuda_lib = dlopen("libcuda.so", RTLD_NOW | RTLD_LOCAL);
     if (!g_cuda_lib) {
-        set_err("libcuda: %s", dlerror());
-        fprintf(stderr, "cuda-dyn: %s\n", g_err);
-        return;
+        const char *e = dlerror();
+        if (e)
+            snprintf(first_err, sizeof(first_err), "%s", e);
+        g_cuda_lib = dlopen("libcuda.so", RTLD_NOW | RTLD_LOCAL);
+        if (!g_cuda_lib) {
+            const char *e2 = dlerror();
+            set_err("libcuda: %s", first_err[0] ? first_err : (e2 ? e2 : "not found"));
+            fprintf(stderr, "cuda-dyn: %s\n", g_err);
+            return;
+        }
     }
 
 #define CU_LOAD(name, field, sym, params, args)                     \
@@ -165,13 +174,19 @@ static void load_cuda(void)
 
 static void load_nvrtc(void)
 {
+    char first_err[200] = "";
     g_nvrtc_lib = dlopen("libnvrtc.so.13", RTLD_NOW | RTLD_LOCAL);
-    if (!g_nvrtc_lib)
-        g_nvrtc_lib = dlopen("libnvrtc.so", RTLD_NOW | RTLD_LOCAL);
     if (!g_nvrtc_lib) {
-        set_err("libnvrtc: %s", dlerror());
-        fprintf(stderr, "cuda-dyn: %s\n", g_err);
-        return;
+        const char *e = dlerror();
+        if (e)
+            snprintf(first_err, sizeof(first_err), "%s", e);
+        g_nvrtc_lib = dlopen("libnvrtc.so", RTLD_NOW | RTLD_LOCAL);
+        if (!g_nvrtc_lib) {
+            const char *e2 = dlerror();
+            set_err("libnvrtc: %s", first_err[0] ? first_err : (e2 ? e2 : "not found"));
+            fprintf(stderr, "cuda-dyn: %s\n", g_err);
+            return;
+        }
     }
 
 #define NVRTC_LOAD(name, field, sym, params, args)                  \

@@ -198,6 +198,19 @@ install_bin() {  # install_bin <src> <dst>
     fi
 }
 
+# 旧版本/旧 dev 安装可能留下 libmpv.so.2.6.0、libmpv.so.2.5.0 这类文件：SONAME 是
+# libmpv.so.2，它们不会被加载，但会让"到底装的哪一版"难以判断（用 md5 抽查时踩过）。
+# 只删本包/本次构建树不再提供的名字，正在运行的实例不受影响（rename/unlink 语义）。
+prune_stale_libmpv() {  # prune_stale_libmpv <source dir>
+    local srcdir="$1" f base
+    for f in "$LIB_DIR"/libmpv.so "$LIB_DIR"/libmpv.so.*; do
+        [ -e "$f" ] || continue
+        base="$(basename "$f")"
+        [ -e "$srcdir/$base" ] && continue
+        rm -f "$f" && echo "  - 清理旧 libmpv: $base（当前包已不提供）"
+    done
+}
+
 # ── 2. 复制自建部分 ──────────────────────────────────────────────────
 echo "--- [2/6] install binaries + bundled libs ---"
 mkdir -p "$BIN_DIR" "$LIB_DIR" "$FONT_DIR" "$BIN_DIR/translations"
@@ -217,6 +230,14 @@ if [ -n "${MPV_LIB_SRC:-}" ] && [ -d "$MPV_LIB_SRC" ]; then
     done
     [ ${#mpv_libs[@]} -gt 0 ] && copy_into "$LIB_DIR" "${mpv_libs[@]}"
     echo "  ✅ libmpv（dev 构建树，${#mpv_libs[@]} 个）→ $LIB_DIR/"
+    prune_stale_libmpv "$MPV_LIB_SRC"
+    # deps.manifest 是**发布包**的契约（构建期按 NEEDED 生成）。dev 安装不重建它，
+    # 留着上一次发布包的清单只会在缺少 libcuda/libnvrtc（已改为运行时加载）的机器上
+    # 报假失败。
+    if [ -f "$LIB_DIR/deps.manifest" ]; then
+        rm -f "$LIB_DIR/deps.manifest"
+        echo "  - 移除旧的 deps.manifest（只有发布包才生成清单）"
+    fi
 fi
 # ── Version gate for the Qt fix libraries (QTBUG-151831, QTBUG-150279) ────────────
 # The bundled libQt6Quick.so.6 / libQt6Gui.so.6 are "Qt 6.12.0 + upstream fix"
@@ -282,6 +303,9 @@ if [ -d "$LIB_SRC" ]; then
     done
     [ ${#lib_files[@]} -gt 0 ] && copy_into "$LIB_DIR" "${lib_files[@]}"
     echo "  ✅ 捆绑库（libmpv + 光盘媒体栈）→ $LIB_DIR/"
+    # dev 模式的 LIB_SRC 是 VFX 目录（没有 libmpv），绝不能拿它当"本包提供哪些
+    # libmpv"的判据 —— dev 的清理已经在上面按 MPV_LIB_SRC 做过。
+    [ "$MODE" = dev ] || prune_stale_libmpv "$LIB_SRC"
     for pair in "libQt6Quick.so.6:QTBUG-151831 (freeze on fullscreen)" \
                 "libQt6Gui.so.6:QTBUG-150279 (deadlock on window close)"; do
         f="${pair%%:*}"; why="${pair#*:}"
