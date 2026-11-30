@@ -46,7 +46,7 @@ constexpr const char *kTonemapChain =
 
 }  // namespace
 
-PreviewThumbnailer::PreviewThumbnailer(QObject *parent) : QObject(parent) {
+PreviewThumbnailer::PreviewThumbnailer(QObject *parent) : PreviewSource(parent) {
     cache_.setMaxCost(kCacheEntries);
 
     // 静止后才补精确 seek（用户快速扫过时不做无用的 4K 精确解码）。
@@ -79,7 +79,7 @@ PreviewThumbnailer::~PreviewThumbnailer() {
 bool PreviewThumbnailer::ensureCreated() {
     if (mpv_)
         return true;
-    if (!enabled_ || createdFailed_)
+    if (createdFailed_)
         return false;
 
     mpv_ = mpv_create();
@@ -167,8 +167,7 @@ bool PreviewThumbnailer::ensureCreated() {
 
     eventsRunning_.store(true);
     eventThread_ = std::thread(&PreviewThumbnailer::eventLoop, this);
-    MLOG_INFO("thumb: instance ready (sw render, %dx%d target)", params_.width,
-              params_.width * 9 / 16);
+    MLOG_INFO("thumb: instance ready (sw render, short edge %dpx)", params_.shortEdge);
     return true;
 }
 
@@ -190,21 +189,6 @@ void PreviewThumbnailer::destroyInstance() {
         mpv_ = nullptr;
     }
     haveSource_.store(false);
-}
-
-void PreviewThumbnailer::setEnabled(bool on) {
-    if (enabled_ == on)
-        return;
-    enabled_ = on;
-    if (!on) {
-        wantMs_ = -1;
-        wantBucket_ = -1;
-        exactTimer_->stop();
-        destroyInstance();
-        clearCache();
-        emit stateChanged();
-    }
-    MLOG_INFO("thumb: %s", on ? "enabled" : "disabled");
 }
 
 // ── 参数 ─────────────────────────────────────────────────────────────
@@ -308,9 +292,10 @@ void PreviewThumbnailer::setParams(const Params &p) {
 
     const bool chainChanged =
         p.eye != old.eye || p.layout != old.layout || p.half != old.half || p.hdr != old.hdr;
-    if (p.path != old.path || chainChanged || p.rotate != old.rotate || p.width != old.width)
-        MLOG_VERBOSE("thumb: params w=%d eye=%d layout=%d half=%d hdr=%d rot=%d path='%s'",
-                     p.width, p.eye, p.layout, p.half ? 1 : 0, p.hdr ? 1 : 0, p.rotate,
+    if (p.path != old.path || chainChanged || p.rotate != old.rotate ||
+        p.shortEdge != old.shortEdge)
+        MLOG_VERBOSE("thumb: params short=%d eye=%d layout=%d half=%d hdr=%d rot=%d path='%s'",
+                     p.shortEdge, p.eye, p.layout, p.half ? 1 : 0, p.hdr ? 1 : 0, p.rotate,
                      p.path.toUtf8().constData());
     // HTTP 头变了（换站/换页）→ 必须重新 load（旧连接的请求头不会跟着变）
     const bool headersChanged =
@@ -320,9 +305,9 @@ void PreviewThumbnailer::setParams(const Params &p) {
         return;
     }
     const bool rotateChanged = p.rotate != old.rotate;
-    const bool widthChanged = p.width != old.width;
+    const bool sizeChanged = p.shortEdge != old.shortEdge;
 
-    if (chainChanged || rotateChanged || widthChanged) {
+    if (chainChanged || rotateChanged || sizeChanged) {
         clearCache();
         ++seekGen_;   // 在途 seek 的帧属于旧代次 → 丢弃
     }
@@ -381,8 +366,6 @@ void PreviewThumbnailer::unloadSource() {
 // ── 请求 ─────────────────────────────────────────────────────────────
 
 void PreviewThumbnailer::request(qint64 ms) {
-    if (!enabled_)
-        return;
     if (!ensureCreated())
         return;
     ms = std::max<qint64>(0, ms);
@@ -465,8 +448,7 @@ void PreviewThumbnailer::startSeek(bool exact) {
         if (exact) {
             exactDone_.insert(wantBucket_);
             wantMs_ = -1;
-            servedEpoch_.fetch_add(1);   // 上一次 seek 已落在该时间上
-            frameReadyCond_.wakeAll();
+            noteServed();   // 上一次 seek 已落在该时间上（请求算满足，不出新图）
             return;
         }
         target += 250;
@@ -515,23 +497,22 @@ void PreviewThumbnailer::showCached(qint64 bucket) {
     if (!c)
         return;
     if (shownBucket_ == bucket) {
-        // 同一桶的重复请求：图已经在屏幕上，不重传纹理，但要让
-        // "这一请求已被满足"的计数前进（RPC/测试依赖它）。
-        lastLatencyMs_.store(0);
-        servedEpoch_.fetch_add(1);
-        frameReadyCond_.wakeAll();
+        // 同一桶的重复请求：图已经在屏幕上，不重传纹理，但要让父进程知道
+        // "这次请求已有结果"（父进程的 servedEpoch 靠这条前进）。
+        noteServed();
         return;
     }
     {
         QMutexLocker l(&imageMutex_);
         image_ = *c;
-        serial_.fetch_add(1);
-        lastLatencyMs_.store(0);
     }
     shownBucket_ = bucket;
-    servedEpoch_.fetch_add(1);
-    frameReadyCond_.wakeAll();
+    noteServed();
     emit imageChanged();
+}
+
+void PreviewThumbnailer::noteServed() {
+    emit served();
 }
 
 void PreviewThumbnailer::publish(const QImage &img, qint64 bucket, bool exact, qint64 stampMs) {
@@ -543,19 +524,15 @@ void PreviewThumbnailer::publish(const QImage &img, qint64 bucket, bool exact, q
     {
         QMutexLocker l(&imageMutex_);
         image_ = img;
-        serial_.fetch_add(1);
-        lastLatencyMs_.store(stampMs > 0 ? QDateTime::currentMSecsSinceEpoch() - stampMs : -1);
     }
     MLOG_VERBOSE("thumb: publish bucket=%lld exact=%d %dx%d latency=%lldms",
                  (long long)bucket, exact ? 1 : 0, img.width(), img.height(),
                  (long long)(stampMs > 0 ? QDateTime::currentMSecsSinceEpoch() - stampMs : -1));
     shownBucket_ = bucket;
-    frames_.fetch_add(1);
-    servedEpoch_.fetch_add(1);
+    noteServed();
     seekRetries_ = 0;
     if (seekWatchdog_)
         seekWatchdog_->stop();
-    frameReadyCond_.wakeAll();
     emit imageChanged();
 
     if (wantMs_ < 0)
@@ -612,14 +589,20 @@ void PreviewThumbnailer::renderFrame() {
                 dh = sh;
             }
         }
-        int targetW = 320;
+        // 按**短边**定尺寸（用户 2026-11-30）：横屏固定高度、竖屏固定宽度，长边按
+        // 画面宽高比算。宽高比用 VO 报的 dw/dh（已含 3D 裁剪与旋转）。
+        int shortEdge = 216;
         {
             QMutexLocker l(&paramsMutex_);
-            targetW = std::clamp(params_.width, 64, 1024);
+            shortEdge = std::clamp(params_.shortEdge, 64, 1024);
         }
-        h = int(std::lround(double(targetW) * dh / dw));
-        h = std::clamp(h, 32, 1024);
-        w = targetW;
+        // 短边固定、长边按比例；长边超过上限（258/108 × 短边）时整体缩小，保住比例。
+        const double maxLong = double(shortEdge) * kPreviewMaxLongOverShort;
+        double rw = dw >= dh ? double(shortEdge) * dw / dh : double(shortEdge);
+        double rh = dw >= dh ? double(shortEdge) : double(shortEdge) * dh / dw;
+        const double fit = std::min(1.0, maxLong / std::max(rw, rh));
+        w = std::clamp(int(std::lround(rw * fit)), 16, 2048);
+        h = std::clamp(int(std::lround(rh * fit)), 16, 2048);
     }
 
     QImage img(w, h, QImage::Format_ARGB32);
@@ -647,7 +630,7 @@ void PreviewThumbnailer::renderFrame() {
 
     // SW 渲染器不做旋转（见 src/mpv/video/out/vo_libmpv.c 的补丁）：帧原样
     // 缩放，这里按 mpv 报的 rotate（= 文件元数据 + 菜单角度）在 CPU 上转。
-    // 320×180 级别的 QImage 旋转 <1ms。
+    // 384×216 级别的 QImage 旋转 <1ms。
     const int rot = ((srcRotate_.load() % 360) + 360) % 360;
     if (rot == 90 || rot == 180 || rot == 270) {
         QTransform tf;
@@ -824,11 +807,6 @@ QImage PreviewThumbnailer::image() const {
     return image_;
 }
 
-QSize PreviewThumbnailer::imageSize() const {
-    QMutexLocker l(&imageMutex_);
-    return image_.size();
-}
-
 QString PreviewThumbnailer::sourcePath() const {
     QMutexLocker l(&paramsMutex_);
     return params_.path;
@@ -837,20 +815,6 @@ QString PreviewThumbnailer::sourcePath() const {
 QString PreviewThumbnailer::lastError() const {
     QMutexLocker l(&errMutex_);
     return lastError_;
-}
-
-bool PreviewThumbnailer::waitForServe(quint64 afterEpoch, int timeoutMs, QImage *out) {
-    QMutexLocker l(&imageMutex_);
-    const qint64 deadline = QDateTime::currentMSecsSinceEpoch() + timeoutMs;
-    while (servedEpoch_.load() <= afterEpoch) {
-        const qint64 left = deadline - QDateTime::currentMSecsSinceEpoch();
-        if (left <= 0)
-            return false;
-        frameReadyCond_.wait(&imageMutex_, ulong(std::min<qint64>(left, 100)));
-    }
-    if (out)
-        *out = image_;
-    return true;
 }
 
 // ── 杂项 ─────────────────────────────────────────────────────────────

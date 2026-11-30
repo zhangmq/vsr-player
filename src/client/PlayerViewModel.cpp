@@ -4,10 +4,11 @@
 #include <QFileInfo>
 #include <QProcess>
 #include "MpvController.h"
-#include "PreviewThumbnailer.h"
+#include "PreviewWorker.h"
 #include "FrucBackend.h"
 #include "HdrOutput.h"        // hdr::setUpconvertOptIn / setUpconvertLuminanceOverride
 #include "TrueHdrParams.h"    // TrueHDR 参数区间/默认值（客户端单一来源）
+#include "TimeFormat.h"       // 时钟文本单一事实源（h:mm:ss / m:ss）
 #include "Log.h"
 
 #include <QMetaObject>
@@ -38,6 +39,12 @@ namespace {
 // 超时后放行下一步，避免方向键永久失效（正常 seek 远快于此）。
 constexpr int64_t kSeekGateTimeoutMs = 5000;
 
+/// 网络源预览的"停留门控"：第一次悬停不立刻拉流，指针在进度条上停住这么久才
+/// 让子进程去开第二路连接（用户 2026-11-30 定：扫一下进度条就在远端多开一路
+/// 连接，容易被站点当成异常并发；停留门控比"缩短闲置关闭时间"更安全——频繁
+/// 建连/断连本身更像爬虫）。本地文件与光盘不走这条（没有远端并发问题）。
+constexpr int kNetworkPreviewDwellMs = 500;
+
 int64_t steadyNowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -46,14 +53,6 @@ int64_t steadyNowMs() {
 // 静音前音量下限：进入静音时音量低于此值则记录此值——
 // 退出静音后保证可听（不记录 0/微小的 slider 残值）。
 constexpr double kMinUnmuteVolume = 0.05;
-
-QString fmtTime(int64_t ms) {
-    int64_t s = ms / 1000;
-    return QString("%1:%2:%3")
-        .arg(s / 3600,       2, 10, QChar('0'))
-        .arg((s % 3600) / 60, 2, 10, QChar('0'))
-        .arg(s % 60,         2, 10, QChar('0'));
-}
 
 /// 空状态卡里显示的源名：本地取文件名、URL/协议路径原样（QML 侧 elideMiddle）。
 QString sourceLabel(const QString &path) {
@@ -155,7 +154,7 @@ QString toLocalPath(const QString &s) {
 // 面板尺寸可预期、日志/测试口径唯一。
 //
 // ⚠ **逻辑尺寸 vs 物理像素（用户 2026-11-15 明确要求）**：面板/组件的几何一律按
-// Qt **逻辑像素**（`PlayerViewModel::kThumbLogicalWidth`，单一事实源在头文件），而
+// Qt **逻辑像素**（`PlayerViewModel::kThumbLogicalShortEdge`，单一事实源在头文件），而
 // 交给预览实例的**渲染宽 = 逻辑宽 × DPR**（`noteDevicePixelRatio`）。否则 dpr=2 的屏
 // 上 192 逻辑宽的 Image 只有 192 px 的纹理 → 被放大 2 倍显示，缩略图发糊。
 
@@ -189,21 +188,27 @@ PlayerViewModel::PlayerViewModel(QObject *parent) : QObject(parent) {
     delaySendTimer_.setSingleShot(true);
     delaySendTimer_.setInterval(500);
     connect(&delaySendTimer_, &QTimer::timeout, this, [this] { flushDelayWrites(); });
+    // 网络源预览的停留门控（见 kNetworkPreviewDwellMs）。
+    previewDwellTimer_.setSingleShot(true);
+    previewDwellTimer_.setInterval(kNetworkPreviewDwellMs);
+    connect(&previewDwellTimer_, &QTimer::timeout, this,
+            &PlayerViewModel::onPreviewDwellTimeout);
     // TrueHDR 总开关的**默认值** = env `VSR_UPHDR`（无持久化设置时生效）；
     // loadSettings() 读到设置后以设置为准（benchmark 不读设置 → 保持 env 语义）。
     persistUpHdrEnabled_ = hdr::upconvertOptedIn();
 
-    // 进度条缩略图：实例懒创建（第一次有视频文件时才建第二个 libmpv），
-    // 但对象随 viewModel 一起存活，信号直连 QML。
-    preview_ = new PreviewThumbnailer(this);
-    connect(preview_, &PreviewThumbnailer::imageChanged, this,
+    // 进度条缩略图 = 子进程里的第二个 libmpv（PreviewWorker）。对象随 viewModel
+    // 存活，信号直连 QML；**主进程不创建任何预览 mpv 实例**。
+    preview_ = new PreviewWorker(this);
+    connect(preview_, &PreviewSource::imageChanged, this,
             &PlayerViewModel::previewImageChanged);
-    connect(preview_, &PreviewThumbnailer::stateChanged, this,
+    connect(preview_, &PreviewSource::stateChanged, this,
             &PlayerViewModel::previewStateChanged);
-    // 悬停发生在"预览实例还没就绪"时（网络流刚打开、yt-dlp 还在解析）→ 那条
-    // 请求被搁置；就绪后补发一次。（失败请求不会进这里：失败重试由悬停驱动，
-    // 见 PreviewThumbnailer::kReloadCooldownMs。）
-    connect(preview_, &PreviewThumbnailer::stateChanged, this,
+    // 悬停发生在"预览实例还没就绪"时（网络流刚打开、yt-dlp 还在解析、子进程还在
+    // 启动）→ 那条请求被搁置；就绪后补发一次。（失败请求不会进这里：失败重试由
+    // 悬停驱动，见 PreviewThumbnailer::kReloadCooldownMs —— 它是子进程里那份实现
+    // 的策略。）
+    connect(preview_, &PreviewSource::stateChanged, this,
             &PlayerViewModel::maybeReplayDeferredPreview);
 }
 
@@ -710,6 +715,14 @@ void PlayerViewModel::attach(MpvController *mpv) {
             }
             mpv_free_node_contents(&node);
             int vw = w - ml - mr, vh = h - mt - mb;
+            // 盘菜单的点击坐标要用这块矩形换算：mpv 的 `discnav` 只认**画面**
+            // 归一化坐标（不含 letterbox 黑边），而 QML 传来的是**窗口**归一化
+            // 坐标（黑边在画面里，是 mpv 自己画的）。4:3 盘在 16:9 窗口里左右
+            // 各 320px 黑边，直接用窗口坐标会偏最多 1/8 屏宽（实测 SHD-10 时代的
+            // DVD：osd-dimensions ml=mr=320 / 2560）。
+            osdPicX_.store(ml); osdPicY_.store(mt);
+            osdPicW_.store(vw); osdPicH_.store(vh);
+            osdFullW_.store(w); osdFullH_.store(h);
             postData([this, vw, vh] {
                 if (viewportWidth_ != vw || viewportHeight_ != vh) {
                     viewportWidth_.store(vw); viewportHeight_.store(vh);
@@ -797,9 +810,15 @@ void PlayerViewModel::attach(MpvController *mpv) {
             }
             mpv_free_node_contents(&node);
         }
-        post([this, tracks] {
-            if (trackList_ != tracks) { trackList_ = tracks; emit trackListChanged(); }
-        });
+        if (trackList_ != tracks) {
+            const QVariantList before = trackList_;
+            trackList_ = tracks;
+            post([this, before] {
+                if (trackList_ != before) emit trackListChanged();
+            });
+            // 进菜单那一刻 mpv 还没把菜单 SPU 放进轨道列表，等它出现再选一次。
+            selectMenuSpuIfNeeded();
+        }
     });
 
     // 字幕可见性 / 延迟（初始值随 observe 立即送达；setter 全异步，
@@ -836,6 +855,20 @@ void PlayerViewModel::attach(MpvController *mpv) {
     // no extra discSource check is needed.
     mpv_->observeProperty("disc-menu-active", MPV_FORMAT_FLAG, [this, post] {
         const bool v = mpv_->propertyFlag("disc-menu-active");
+        discMenuActiveEvent_ = v;   // 事件线程副本：GUI 侧的 discMenuActive_ 是异步投递的
+        // DVD 菜单的按钮高亮是**一条 SPU 字幕轨**（蓝光是 mpv 自己画的 OSD，不受影响）。
+        // 我们的字幕自动选择对没有语言标签的轨会显式写 `sid=no`，而 mpv 收到显式的
+        // `sid=no` 之后就不会再自动选中菜单高亮 → 菜单页没有任何按钮可见/没有选中反馈。
+        // 菜单期间临时放开 `sid=auto`，离开菜单恢复原来的值。
+        // 只在"当前没选字幕"时动，用户自己选过的字幕轨不去覆盖。
+        selectMenuSpuIfNeeded();
+        if (!v && discMenuSub_) {
+            discMenuSub_ = false;
+            mpv_->setPropertyStringAsync(
+                "sid", discMenuSidBefore_.empty() ? "no" : discMenuSidBefore_);
+            MLOG_INFO("disc: menu left — restoring sid %s",
+                      discMenuSidBefore_.empty() ? "no" : discMenuSidBefore_.c_str());
+        }
         post([this, v] {
             if (discMenuActive_ != v) {
                 discMenuActive_ = v;
@@ -874,7 +907,16 @@ void PlayerViewModel::attach(MpvController *mpv) {
             }
             mpv_free_node_contents(&node);
         }
-        post([this, list] { if (editions_ != list) { editions_ = list; emit editionsChanged(); } });
+        post([this, list] {
+            if (editions_ == list)
+                return;
+            editions_ = list;
+            emit editionsChanged();
+            // DVD 的预览源是 `dvd://<title>/<device>`（见 dvdPreviewSource），
+            // title 列表到位之前不能预览；列表到达时要把缩略图源重算一次，
+            // 否则那次悬停会一直停在"没有源"（2026-11-30 实测）。
+            updatePreviewSource();
+        });
     });
     mpv_->observeProperty("current-edition", MPV_FORMAT_INT64, [this, post] {
         // propertyInt64() 读不到时返回 0（会把"没有 edition"误报成 0）——
@@ -891,6 +933,8 @@ void PlayerViewModel::attach(MpvController *mpv) {
                 MLOG_INFO("edition: current %d -> %d", currentEdition_, e);
                 currentEdition_ = e;
                 emit currentEditionChanged();
+                // 换 title = 预览实例要换一条 `dvd://<title>`（DVD），重算源。
+                updatePreviewSource();
             }
         });
     });
@@ -1165,19 +1209,60 @@ void PlayerViewModel::discNav(const QString &action) {
     mpv_->commandAsync({"discnav", a.c_str(), nullptr});
 }
 
+// DVD 菜单的按钮高亮是一条 dvd_subtitle 轨。我们的字幕自动选择对没有语言标签的轨
+// 会写死 `sid=no`，而 mpv 在收到显式 `sid=no` 后不会再去选菜单高亮 —— 菜单页于是
+// 没有任何可见按钮。菜单出现期间，如果当前没选字幕，就把这条轨显式选中；离开菜单
+// 恢复原值（`discMenuSidBefore_`）。只在事件线程调用（属性观察器内）。
+void PlayerViewModel::selectMenuSpuIfNeeded()
+{
+    if (!mpv_ || discMenuSub_ || !discMenuActiveEvent_) return;
+    if (mpv_->propertyString("file-format") != "disc") return;
+    const std::string sid = mpv_->propertyString("sid");
+    if (sid != "no" && !sid.empty()) return;   // 用户自己选过字幕轨 → 不动
+    for (const QVariant &t : trackList_) {
+        const QVariantMap m = t.toMap();
+        if (m["type"] != QLatin1String("sub")) continue;
+        if (m["codec"] != QLatin1String("dvd_subtitle")) continue;
+        const int id = m["id"].toInt();
+        discMenuSub_ = true;
+        discMenuSidBefore_ = sid;
+        mpv_->setPropertyStringAsync("sid", std::to_string(id));
+        MLOG_INFO("disc: menu SPU selected (sid %s -> %d)",
+                  sid.empty() ? "<unset>" : sid.c_str(), id);
+        return;
+    }
+}
+
 void PlayerViewModel::discNavMouse(const QString &action, double nx, double ny) {
     if (!mpv_ || !discMenuActive_) return;
     // Disc buttons only care about the latest position, so intermediate moves may be
-    // dropped: mouse moves are throttled to 40 ms (clicks are not). Coordinates are
-    // picture-normalized; mpv maps them onto buttons using the OSD resolution.
+    // dropped: mouse moves are throttled to 40 ms (clicks are not).
+    //
+    // QML hands over **window**-normalized coordinates (the whole render target, black
+    // bars included), while mpv's `discnav` expects coordinates in the **picture** (the
+    // video rect inside osd-dimensions, bars excluded): it multiplies them by the source
+    // size and hit-tests buttons there. Convert through the cached picture rect, and
+    // ignore the bars entirely -- a click on a letterbox bar is not a button press.
+    double sx = nx, sy = ny;
+    const int fullW = osdFullW_.load(), fullH = osdFullH_.load();
+    const int picX = osdPicX_.load(), picY = osdPicY_.load();
+    const int picW = osdPicW_.load(), picH = osdPicH_.load();
+    if (fullW > 0 && fullH > 0 && picW > 0 && picH > 0) {
+        const double px = nx * fullW, py = ny * fullH;
+        if (px < picX || px >= picX + picW || py < picY || py >= picY + picH)
+            return;
+        sx = (px - picX) / picW;
+        sy = (py - picY) / picH;
+    }
     if (action == "mouse-move") {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         if (now - lastDiscMouseMs_ < 40) return;
         lastDiscMouseMs_ = now;
     }
+    MLOG_VERBOSE("discnav mouse: window %.3f/%.3f -> picture %.3f/%.3f", nx, ny, sx, sy);
     char xs[32], ys[32];
-    snprintf(xs, sizeof xs, "%.4f", qBound(0.0, nx, 1.0));
-    snprintf(ys, sizeof ys, "%.4f", qBound(0.0, ny, 1.0));
+    snprintf(xs, sizeof xs, "%.4f", qBound(0.0, sx, 1.0));
+    snprintf(ys, sizeof ys, "%.4f", qBound(0.0, sy, 1.0));
     const std::string a = action.toStdString();
     mpv_->commandAsync({"discnav", a.c_str(), xs, ys, nullptr});
 }
@@ -1369,10 +1454,9 @@ void PlayerViewModel::markLiveSource(const char *why)
 {
     if (isLiveSource())
         return;
-    // 光盘永远不算直播/线性流（哪怕 mpv 报 `partially-seekable`，见
-    // onFileLoadedFromEventThread 的注释）。这里再兜一层：另一条进入路径是
-    // mpv 的 "Cannot seek" 报错（盘菜单/盘 VM 拒绝 seek 时会打），它不能把
-    // 一张盘打成直播——否则盘的 watch_later 被删、缩略图被关掉。
+    // 这条路径来自 mpv 的 "Cannot seek" 报错，而盘也会报（盘 VM/菜单拒绝 seek），
+    // 但那不表示盘是直播——把盘打成直播会删掉它的 watch_later、关掉缩略图。
+    // 主判据（FILE_LOADED）已经只认 `seekable == false`，这里再兜一层。
     if (isDiscPath(lastPath_))
         return;
     if (lastPath_.isEmpty())
@@ -3313,35 +3397,31 @@ void PlayerViewModel::updateHwDecoding(bool hw, bool announce) {
 //     起播瞬间误禁用开关（2026-10-29 修，见 hwdec-current 观察器注释）
 //   - 偏好=硬解、解码器已就绪、hwdec-current 明确=no → **mpv 回退了**，
 //     即该文件只能软解 → false（UI 显示"软解"并禁用切换按钮）
-void PlayerViewModel::refreshHwDecodeAvailability(int forceReason) {
+void PlayerViewModel::refreshHwDecodeAvailability() {
     bool avail;
-    int reason = 0;                      // 0=可切换 1=设备层 2=文件层
     if (!hwDecodeEnabled_.load())        // 用户偏好=软解 → 随时可切回硬解
         avail = true;
     else if (decoderName_.isEmpty())     // 解码器还没起来（加载中）→ 保持原值
         return;
     else if (!hwdecKnown_)               // 解码器在，但 hwdec-current 还没读到
         return;
-    else {                               // 偏好=硬解却实际软解 → 不能硬解
+    else                                 // 偏好=硬解却实际软解 → 这个文件只能软解
         avail = hwDecoding_.load();
-        if (!avail)
-            // 原因分层：**设备**没有可用 CUDA（与我们 AI 可用性同源）优先于
-            // **文件** codec 不支持——否则 h264 这种明明能硬解的也会被说成
-            // "该文件只能软解"，徒增困惑。
-            reason = forceReason ? forceReason : (aiAvailable_.load() ? 2 : 1);
-    }
-    if (hwDecodeAvailable_.load() != avail || hwDecodeReason_.load() != reason) {
-        hwDecodeAvailable_.store(avail);
-        hwDecodeReason_.store(reason);
-        MLOG_INFO("decoder: decode toggle %s (preference=%s actual=%s decoder=%s)",
-                  avail ? "available"
-                        : (reason == 1 ? "disabled: this device cannot hardware-decode (no CUDA)"
-                                       : "disabled: this file is software-only"),
-                  hwDecodeEnabled_.load() ? "hardware" : "software",
-                  hwDecoding_.load() ? "hardware" : "software",
-                  decoderName_.isEmpty() ? "-" : decoderName_.toUtf8().constData());
-        emit hwDecodeAvailableChanged();
-    }
+    if (hwDecodeAvailable_.load() == avail)
+        return;
+    hwDecodeAvailable_.store(avail);
+    // ⚠ 不写"为什么"：硬解能不能用是 **hwdec API × codec × 驱动** 三者的事
+    //（ally 上 mpeg2video 会走 vaapi 但初始化失败，h264 又正常；本机用 nvdec）。
+    // 用 `aiAvailable`（CUDA）当"设备能不能硬解"的代理会说成"没有 CUDA"，
+    // 在 VAAPI 机器上是错的（2026-11-30 用户报）。mpv 没有 per-codec 能力查询，
+    // 所以这里只陈述"这个文件在软解"这个事实；诊断信息进日志。
+    MLOG_INFO("decoder: decode toggle %s (preference=%s actual=%s decoder=%s hwdec=%s)",
+              avail ? "available" : "disabled: this file is software-only",
+              hwDecodeEnabled_.load() ? "hardware" : "software",
+              hwDecoding_.load() ? "hardware" : "software",
+              decoderName_.isEmpty() ? "-" : decoderName_.toUtf8().constData(),
+              hwdecInit_.empty() ? "?" : hwdecInit_.c_str());
+    emit hwDecodeAvailableChanged();
 }
 
 void PlayerViewModel::updateVideoInfo(const QString &f) {
@@ -3370,17 +3450,21 @@ void PlayerViewModel::onFileLoadedFromEventThread() {
     // 通知送上来（UI 单一写入者），这里只把"下发目标"同步过去。
     const double loadedVolume = mpv_->propertyDouble("volume") / 100.0;
     int64_t drops = mpv_->propertyInt64("frame-drop-count");
-    // 直播/线性流：不可 seek 或仅部分可 seek → resume 无意义（见 isLiveSource）
-    // ⚠ 光盘不是直播流，必须排除：mpv 的 demux_disc.c 自己写着
-    // `partially_seekable = !is_cdda`——盘的定位归盘 VM 管，于是每张盘都报
-    // `partially-seekable=yes`。以前这条判据把光盘也算成"线性流"，后果是盘的
-    // watch_later 被删（怎么播都不再续播）、开播时的暂停被撤销、以及缩略图被
-    // 永久关掉（预览源的判据里有 `!isLiveSource()`；实测 2026-11-29：每张盘
-    // FILE_LOADED 后必打 `live/linear source (not seekable)`）。
-    // 判据用 mpv 自己的 `file-format == "disc"`（权威、不靠路径猜）。
-    const bool disc = mpv_->propertyString("file-format") == "disc";
-    const bool linear = !disc && (!mpv_->propertyFlag("seekable")
-                                  || mpv_->propertyFlag("partially-seekable"));
+    // 直播/线性流 ⇔ **不能 seek**。只此一条，不再把 `partially-seekable` 当直播信号。
+    //
+    // `partially-seekable` 的语义是"能 seek，但只能在本段/本 title 之内"（mpv 对每张盘都
+    // 这么报：demux_disc.c `partially_seekable = !is_cdda`；`--force-seekable` 也走这条），
+    // 对续播和缩略图都够用——它和"直播"没有任何关系。以前把两者混在一起，后果是每张盘的
+    // FILE_LOADED 都打 `live/linear source`、盘的 watch_later 被删、缩略图被永久关掉
+    // （预览源判据里有 `!isLiveSource()`），当时用 `file-format == "disc"` 给盘打的补丁
+    // 只是绕过症状。
+    //
+    // 真正的直播流（滑动窗口）mpv 往往仍报 `seekable=yes`，靠的是 seek 失败那条路径：
+    // main.cpp 收到 mpv 的 "Cannot seek" 后调 noteLiveSeekFailure() → markLiveSource()。
+    const bool linear = !mpv_->propertyFlag("seekable");
+    // 新文件：上一个文件的盘菜单字幕状态作废（否则会残留一次 restore）。
+    discMenuSub_ = false;
+    discMenuSidBefore_.clear();
     QMetaObject::invokeMethod(this, [this, p, paused, drops, linear, loadedVolume] {
         setFileLoaded(true);
         if (loadedVolume >= 0.0 && loadedVolume <= 1.0)
@@ -3421,6 +3505,8 @@ void PlayerViewModel::onFileLoadedFromEventThread() {
         // 鼠标才出图）。"时长在增长"的直播判定也复位。
         if (pendingPreviewMs_ < 0)
             previewWanted_ = false;
+        pendingNetworkHoverMs_ = -1;
+        previewDwellTimer_.stop();
         // ⚠ 这里**不能**清 pendingPreviewMs_：它记录的正是"这个文件刚载入前用户
         // 就已经悬停过"，清掉就永远补发不了（2026-11-15 实测：装载成功后
         // ready 但 serial 永远 0，必须再动一次鼠标）。真正让它作废的是
@@ -3656,7 +3742,7 @@ std::string PlayerViewModel::osdTextString() {
     lines << tag(tr("Speed")) + QStringLiteral("%1×").arg(speed_.load(), 0, 'f', 2);
 
     lines << tag(tr("Time")) + QStringLiteral("%1 / %2")
-        .arg(fmtTime(currentTime_.load())).arg(fmtTime(duration_.load()));
+        .arg(formatTime(currentTime_.load())).arg(formatTime(duration_.load()));
 
     // Frames：段内统计（rendered 客户端计数 / dropped 差值）
     lines << tag(tr("Frames")) + QStringLiteral("rendered %1  dropped %2")
@@ -3720,6 +3806,10 @@ QString PlayerViewModel::osdText() const {
 //  - "能不能预览"只在这里判定（有视频轨、非直播、非网络源、非 benchmark）；
 //  - 3D/单眼的裁剪也只在这里算（stereoLayout_ 优先，其次 eyeMode_），
 //    预览实例只接收 eye/layout/half 的结果，不自己猜布局。
+
+PreviewWorker *PlayerViewModel::thumbnailer() const {
+    return preview_;
+}
 
 quint64 PlayerViewModel::previewSerial() const {
     return preview_ ? preview_->serial() : 0;
@@ -3984,6 +4074,20 @@ void PlayerViewModel::forgetDiscPlaylist() {
     updatePreviewSource();
 }
 
+QString PlayerViewModel::dvdPreviewSource() const {
+    if (lastPath_.isEmpty() || editions_.isEmpty())
+        return QString();
+    // `dvd://<title>/<device>`（title 0 起，与 stream_dvdnav.c 的 open_s 解析一致）。
+    // ⚠ 必须带 title：不带时 dvdnav 从**首播（first-play）**开始，时间轴与正在播的
+    // 正片不是同一条（本机测试盘：普通路径 = 33.8s 首播，正片 title 1:50:00）。
+    // 预览实例因此会 seek 到错误的位置、整片缩略图全黑——这条 URL 是它的唯一依据，
+    // 与蓝光用 `bd://mpls/<N>` 同一个思路。
+    const int ed = currentEdition_;
+    if (ed < 0 || ed >= editions_.size())
+        return QString();   // 还不知道在播哪条 title：宁可不预览，也不给错画面
+    return QStringLiteral("dvd://%1/%2").arg(ed).arg(lastPath_);
+}
+
 QString PlayerViewModel::discPreviewSource() const {
     if (discPlaylist_ < 0 || lastPath_.isEmpty())
         return QString();
@@ -3999,41 +4103,50 @@ void PlayerViewModel::updatePreviewSource() {
     if (!preview_) return;
     const bool haveVideo = videoWidth_.load() > 0 && videoHeight_.load() > 0;
     const QString path = lastPath_;
-    // 网络流**允许**（用户 2026-11-15）：只有直播/线性流（不可 seek）不启用——
-    // 缩略图要靠 seek，直播 seek 没有意义。HTTP/HLS 点播照常取帧（预览实例
-    // 会自己再拉一次，代价是带宽/时延，换来拖动时有画面参考）。
-    // 直播判定**只用 mpv 的通用信号** `isLiveSource()`（`seekable=no` / seek 失败
-    // 后确认的线性源）。⚠ 不按站点特征猜：实测 bilibili 直播 `seekable=yes` 且
-    // `duration` 会增长（14.5→17.6→21.1s），而成 HLS 点播的 `duration` 可能是
-    // 未知——两者都不可靠（用户 2026-11-15：判不准就不做控制，文档里说明
-    // "直播流的缩略图不可信"即可）。
+    // 网络流**允许**，且**不再预先判断是不是直播**（用户 2026-11-30 定）：
+    // 直播的判据（`seekable`、`duration` 增长…）都不可靠——实测 bilibili 直播
+    // `seekable=yes`、`partially-seekable=no`，`duration` 还在涨；而 HLS 点播的
+    // `duration` 也可能暂时未知。所以这里不做任何"是不是直播"的判断：**能不能
+    // 出图完全由取帧结果决定**——预览实例开一次、seek 成功就出图（直播的滑动
+    // 窗口内照样能取到过去的画面），seek 失败就只显示时间气泡（预览实例自己的
+    // seek 看门狗会放弃，不会卡住面板）。
     // 光盘源：预览实例**绝不打开光盘路径本身**（2026-11-29 崩溃根因，勿删）：
     // 一张盘是一个 libdvdread/libdvdnav 句柄，而 libdvdread（<= 7.1.1）的输入
     // 后端是**进程级全局函数指针**（dvdinput_open/seek/read 各只有一个，
-    // `dvdinput_setup()` 按盘类型改写）。同进程里第二个 mpv 再开同一张盘，就会把
-    // 后端从 builtin 切到 libdvdcss，另一个活着的句柄里 dvdcss==NULL →
+    // `dvdinput_setup()` 按盘类型改写）。同一个进程里第二个 mpv 再开同一张盘，
+    // 就会把后端从 builtin 切到 libdvdcss，另一个活着的句柄里 dvdcss==NULL →
     // `dvdcss_seek(NULL)` 段错误（崩溃栈 UDFFindFile→dvdcss_seek，rdi=0；本机
     // libdvdread 编译时没有 DVD-Audio 头，`DVDOpenAudio` 走 builtin，另一次打开
-    // 走 css → 混用即崩）。所以这里只给预览两种源：
+    // 走 css → 混用即崩）。预览已经整体搬到**子进程**（PreviewWorker），所以这
+    // 条不再靠"不预览"来规避；但仍然只给预览两种**可定位**的源：
     //  · 蓝光 → `bd://mpls/<主实例当前 playlist>/<设备>`：纯 libbluray、零
     //    libdvdread，且直接开正在播的那条 playlist（不走盘菜单/导航）。playlist
     //    号来自主实例的 `bd-playlist:` 行（onDiscPlaylist）——title 索引在 BD-J
     //    盘上不可靠，不能当键（见 AGENTS「光盘」）。
-    //  · DVD → 没有 playlist 概念（discPlaylist_ 恒 -1）→ 不做缩略图。
+    //  · DVD → 没有 playlist 概念（discPlaylist_ 恒 -1），只能开盘本身；由
+    //    **子进程**后端去开 `dvd://<title>/<device>`（title 号来自主实例的
+    //    `current-edition`，见 dvdPreviewSource 与 PreviewWorker.h）。
     // 盘菜单期间（discMenuActive_）也不喂：那时播的是菜单 playlist，取出来的只是
-    // 菜单背景；正片开始后 `bd-playlist:` 会再来一条（缩略图只对正片有意义）。
+    // 菜单背景；正片开始后 `bd-playlist:` / `current-edition` 会再来一条
+    //（缩略图只对正片有意义）。
     const bool discLike = isDiscPath(path);
     const QString discSrc = discLike ? discPreviewSource() : QString();
-    const bool discReady = !discLike || (!discSrc.isEmpty() && !discMenuActive_);
+    // DVD（盘上拿不到 bd://mpls/<n>，即没有 Blu-ray playlist）：只能开盘本身，
+    // 用 `dvd://<title>/<device>` 指到正在播的那条 title（见 dvdPreviewSource）。
+    const bool dvdDisc = discLike && discSrc.isEmpty();
+    const QString dvdSrc = dvdDisc ? dvdPreviewSource() : QString();
+    const bool discReady = !discLike ||
+        (!discMenuActive_ && (dvdDisc ? !dvdSrc.isEmpty() : !discSrc.isEmpty()));
+
     // 兜底：mpv 说这是盘（`file-format == "disc"`）但路径侧没认出 → 也不喂。
     // 宁可这段时间不出图，也不能让预览实例去开一张盘（见上面的崩溃根因）。
     const bool discUnsafe = discSource_ && !discLike;
     const bool usable = previewEnabled_ && previewThumbnails_ && fileLoaded_ &&
-                        !path.isEmpty() && haveVideo && !isLiveSource() &&
+                        !path.isEmpty() && haveVideo &&
                         discReady && !discUnsafe;
 
-    PreviewThumbnailer::Params p;
-    p.width = previewThumbWidth_;
+    PreviewParams p;
+    p.shortEdge = thumbRenderShortEdge();
     // 网络源**懒加载**（用户 2026-11-15 定）：没悬停过就不让预览实例去 load，
     // 免得不悬停也把同一路流拉第二遍。悬停一次后 previewWanted_ 置真，
     // 本次文件内保持载入（拖动/反复悬停都命中缓存）。
@@ -4054,7 +4167,9 @@ void PlayerViewModel::updatePreviewSource() {
     // 再进来一次；绝不让预览实例自己跑 yt-dlp（它拿不到 cookie，`worst`
     // 这种格式也未必存在，2026-11-15 就是这么一直出不了图的）。
     const bool resolved = !networkSource_ || !openFilename_.isEmpty();
-    const QString src = networkSource_ ? openFilename_ : (discLike ? discSrc : path);
+    // DVD 的预览源就是盘本身（交给子进程去开）；蓝光走 bd://mpls/<n>。
+    const QString src = networkSource_ ? openFilename_
+                                       : (discLike ? (dvdDisc ? dvdSrc : discSrc) : path);
     const bool deferLoad = (networkSource_ || discLike) && !previewWanted_;
     p.path = (usable && !deferLoad && resolved) ? src : QString();
     p.ytdl = false;
@@ -4124,7 +4239,13 @@ void PlayerViewModel::requestPreview(qint64 ms) {
     // ⚠ 这一步必须在"是否就绪"判断**之前**：实测（2026-11-15，b 站）进入播放
     // 瞬间就悬停时，edl 还没解析出来，旧代码在这里直接 return，连"想看"都没记，
     // 结果整段只有时间气泡，必须再动一次鼠标才出图。
+    // ⚠ 网络源还要先过"停留门控"（kNetworkPreviewDwellMs）：扫过进度条的悬停
+    // 不值得在远端多开一路连接，等指针停住再开。
     if ((networkSource_ || isDiscPath(lastPath_)) && !previewWanted_) {
+        if (networkSource_) {
+            startNetworkPreviewDwell(ms);
+            return;
+        }
         previewWanted_ = true;
         updatePreviewSource();
     }
@@ -4138,15 +4259,48 @@ void PlayerViewModel::requestPreview(qint64 ms) {
 
 void PlayerViewModel::cancelPreview() {
     pendingPreviewMs_ = -1;
+    // 指针离开：还没到停留门控就取消掉（扫过进度条不该在远端留下连接）。
+    pendingNetworkHoverMs_ = -1;
+    previewDwellTimer_.stop();
     if (preview_) preview_->cancel();
 }
 
+void PlayerViewModel::startNetworkPreviewDwell(qint64 ms)
+{
+    pendingNetworkHoverMs_ = ms;
+    if (!previewDwellTimer_.isActive()) {
+        previewDwellTimer_.start();
+        MLOG_VERBOSE("preview: network hover, waiting %dms before opening a second connection",
+                     kNetworkPreviewDwellMs);
+    }
+}
+
+void PlayerViewModel::onPreviewDwellTimeout()
+{
+    if (pendingNetworkHoverMs_ < 0 || previewWanted_ || !networkSource_)
+        return;
+    const qint64 ms = pendingNetworkHoverMs_;
+    pendingNetworkHoverMs_ = -1;
+    previewWanted_ = true;
+    // 滞留的悬停交给"实例就绪后补发"那条路径（maybeReplayDeferredPreview），
+    // 子进程启动/拉流都发生在它之后。
+    pendingPreviewMs_ = ms;
+    MLOG_INFO("preview: network hover held %dms - loading preview source (%d bytes url)",
+              kNetworkPreviewDwellMs, int(openFilename_.size()));
+    updatePreviewSource();
+}
+
 int PlayerViewModel::thumbRenderWidth() const {
-    // 渲染（物理）宽：RPC 显式覆盖优先，否则"逻辑宽 × DPR"。
+    // 渲染（物理）宽（16:9 等效）：RPC 显式覆盖优先，否则"逻辑宽 × DPR"。
     if (thumbWidthOverride_ > 0)
         return thumbWidthOverride_;
     const qreal dpr = dpr_ > 0.0 ? dpr_ : 1.0;
     return std::max(1, int(std::lround(kThumbLogicalWidth * dpr)));
+}
+
+int PlayerViewModel::thumbRenderShortEdge() const {
+    // 预览实例按**短边**定尺寸（长边由画面宽高比算），16:9 时等于原来的渲染宽×9/16。
+    return std::max(1, int(std::lround(double(thumbRenderWidth()) * 9.0 / 16.0)));
 }
 
 void PlayerViewModel::setPreviewThumbWidth(int px) {
@@ -4183,10 +4337,7 @@ void PlayerViewModel::setPreviewEnabled(bool on) {
 }
 
 QString PlayerViewModel::formatTime(qint64 ms) const {
-    if (ms <= 0) return QStringLiteral("0:00");
-    const qint64 s = ms / 1000;
-    const qint64 m = s / 60;
-    return QStringLiteral("%1:%2").arg(m).arg(s % 60, 2, 10, QLatin1Char('0'));
+    return vsrClockFromMs(ms);   // single source of truth: TimeFormat.h
 }
 
 QString PlayerViewModel::chapterTitleAt(qint64 ms) const {

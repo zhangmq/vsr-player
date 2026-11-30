@@ -24,14 +24,9 @@ Item {
         hideTimer.restart()
     }
 
-    // 与 PlayerViewModel::fmtTime 同风格：>=1h 用 H:MM:SS，否则 M:SS
+    /// 时钟文本单一事实源 = PlayerViewModel::formatTime（h:mm:ss / m:ss）
     function fmt(ms) {
-        var s = Math.floor(Math.max(0, ms) / 1000)
-        var h = Math.floor(s / 3600)
-        var m = Math.floor((s % 3600) / 60)
-        var sec = s % 60
-        var p2 = function (n) { return (n < 10 ? "0" : "") + n }
-        return h > 0 ? h + ":" + p2(m) + ":" + p2(sec) : m + ":" + p2(sec)
+        return viewModel.formatTime(Math.round(ms))
     }
 
     Timer {

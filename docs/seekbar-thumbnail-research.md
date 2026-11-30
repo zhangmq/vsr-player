@@ -14,7 +14,7 @@
 | 拖动时整条缩略图带（filmstrip） | **不做** |
 | 后台 storyboard 预生成（磁盘缓存） | **不做** |
 | 引擎 | **内置解码器实时解**（= 进程内第二个 libmpv 实例）；子进程方案只作降级备选 |
-| 缩略图尺寸 | **面板固定 192 逻辑 px**（图片按 192×DPR 渲染），与窗口尺寸无关；**不开放 UI 修改**（RPC/测试可临时覆盖） |
+| 缩略图尺寸 | **面板短边固定 108、长边上限 258 逻辑 px**、长边按画面宽高比（图片按 108×DPR 渲染），与窗口尺寸无关；**不开放 UI 修改**（RPC/测试可临时覆盖 16:9 等效宽度） |
 | HDR 内容 | **强制 tonemap 到 SDR** 再显示 |
 | 3D 内容 | 按当前 `layout`/`half` **裁单眼**；预览只在桌面 control 窗口显示 |
 
@@ -40,6 +40,10 @@
 | B. 进程内第二 libmpv + Vulkan render + readback | 用主实例的 VkDevice 建离屏 image，`vkCmdCopyImageToBuffer` | 能拿到 mpv 完整色彩管线（含 tonemap），但要第二套 render context + 同步，和主渲染路径耦合，320×180 不值当 |
 | C. 子进程 `mpv-vsr`（thumbfast 配方） | `--idle --pause` + IPC `seek` + 轮询 BGRA 文件 | 实测成熟（热路径 10–85 ms），但多一个进程、IPC + 文件轮询、生命周期管理；**保留为降级备选**（若 SW render 有硬伤） |
 | D. 直接用 FFmpeg 库自己解码 | — | 属于自行实现解码器，且要处理硬解/色彩/旋转，违反“尽量不自行实现” |
+
+> **2026-11-30 变更**：A 的**取帧方式**保留，但整份实现（同一个 `PreviewThumbnailer`）
+> 搬进了**预览子进程**（§11.8）——C 的"多一个进程"现在是我们**主动选的安全边界**
+> （预览崩溃不带走播放器；DVD 另需绕开 libdvdread 的进程级后端），而不再是降级备选。
 
 实测数据（`--hwdec=no`、宽 320、软件解码；子进程口径，进程内解码耗时相同、省掉启动与轮询）：
 
@@ -142,8 +146,9 @@ QML 按悬停时间取“最近一个 time ≤ t 的章节标题”。
 ## 6. 配置
 
 `QSettings` 键 **`previewThumbWidth`**（历史设计：默认 320，clamp 到 160–640）
-**已弃用**。尺寸最终定为**面板逻辑宽固定 192**（`kThumbLogicalWidth`）、**渲染宽
-= 192 × DPR**：中间曾按"窗口逻辑宽 × 0.15 夹 200–480"、再缩到 2/3（0.10 / 133–320），
+**已弃用**。尺寸最终定为**面板逻辑短边固定 108、长边上限 258**（`kThumbLogicalShortEdge` /
+`kThumbLogicalMaxLongEdge`，108 = 原 192 宽的 16:9 高度）、**渲染短边 = 108 × DPR**
+（长边按画面宽高比算、超 2.39:1 时整体缩小保持比例，用户 2026-11-30 拍板）：中间曾按"窗口逻辑宽 × 0.15 夹 200–480"、再缩到 2/3（0.10 / 133–320），
 最后**取消窗口比例**（见 `AGENTS.md` §进度条缩略图）。`set-preview-width` 只作**测试用
 显式覆盖**（单位是渲染像素、跳过 DPR、clamp 160–640、不落盘）。**本期不加 UI**。
 
@@ -275,14 +280,19 @@ vsr-player: ../video/mp_image.c:607: mp_image_crop: 断言 "x1 <= img->w && y1 <
 
 - 3D 的 eye 裁剪按**源帧轴**做（SBS 切左右、TAB 切上下）。若文件同时带旋转
   元数据（极少见），裁剪轴与旋转后的视觉轴不一致。
-- 直播/线性流与纯音频不启用（`isLiveSource` / 无视频轨）；网络点播允许（预览实例会自己再拉一次流）。
-- 光盘：**DVD 不做缩略图**（没有 playlist 概念）；蓝光按当前 playlist 预览，
-  每次取帧要走 libbluray 定位（见 §11.7）。
+- 纯音频不启用（无视频轨）。**直播流不再预先排除**（用户 2026-11-30 定：直播的判据不可靠——
+  实测 bilibili 直播 `seekable=yes`、`duration` 还在增长）；能不能出图只看取帧结果：seek 成功
+  就出图（滑动窗口内能取到过去的画面），失败就退化成只显示时间的气泡。
+- 光盘：蓝光按当前 playlist 预览，每次取帧要走 libbluray 定位（见 §11.7）；
+  DVD 用 `dvd://<current-edition>/<device>` 打开正在播的那条 title（§11.8），
+  盘菜单期间不喂。
+- **所有源都跑在预览子进程里**（§11.8）：主进程不建预览 mpv，代价是每帧一次
+  unix socket 传输（本地 <1 ms）；崩溃后下一次悬停重启。
 - 预览实例软解：4K exact 精修偶发 >1 s。
 
 （补充）RPC `set-preview-thumbnails <0|1>`：等价右键菜单「界面 → 缩略图」。
 
-### 11.7 光盘缩略图（仅蓝光，2026-11-29）
+### 11.7 光盘缩略图：蓝光的 `bd://mpls` 入口（2026-11-29）
 
 同进程里第二个 mpv 打开**光盘路径本身**会崩：libdvdread ≤ 7.1.1 的输入后端是进程级
 全局函数指针，主实例与预览实例混用 builtin / libdvdcss 后端 → `dvdcss_seek(NULL)`
@@ -305,3 +315,98 @@ vsr-player: ../video/mp_image.c:607: mp_image_crop: 断言 "x1 <= img->w && y1 <
 
 待实测（要真实盘/镜像）：`bd-playlist:` 是否每次都到（含 playlist 0）、预览实例在同一
 进程里开 `bd://mpls/<N>` 的失败模式、光盘 seek 延迟与首帧时间。
+
+### 11.8 缩略图预览子进程（所有源，2026-11-30）
+
+预览实例是第二份 libmpv/解复用，谁也不知道它还会踩到什么上游缺陷，而它崩掉不该
+带走正在播放的窗口——所以 **2026-11-30 起所有源（本地文件 / 网络流 / 蓝光 / DVD）
+的缩略图都在子进程里跑**（用户定）。这条对 DVD 另有硬理由：DVD 没有 `bd://mpls/<N>`
+入口，预览只能打开盘本身，而同进程第二个 mpv 开盘必崩（§11.7 的 libdvdread 全局
+后端；上游修复提交 `21ba2d46` 尚未发布）。
+
+**形态**：`src/client/PreviewSource.h` 只是"子进程宿主 ↔ 取帧实现"的契约
+（`setParams/request/cancel/image/hasSource/sourcePath/lastError/cacheHits` +
+`imageChanged/stateChanged/served`）。客户端要的东西（`serial`/`imageSize`/
+`servedEpoch`/`waitForServe`/`latency`/`enabled`）全在 `PreviewWorker` 上：
+`PlayerViewModel` **只持有 `PreviewWorker`**，主进程不再创建任何预览 mpv 实例，
+取帧那份实现（`PreviewThumbnailer`）只存在于子进程里。源本身由 `updatePreviewSource()` 决定（唯一一处）：
+
+- 本地文件 → 文件路径；网络流 → 主实例的 `stream-open-filename`（`edl://` 自包含）；
+- 蓝光 → `bd://mpls/<主实例当前 playlist>/<设备>`（§11.7）；
+- DVD → `dvd://<current-edition>/<设备>`（见下）；
+- 光盘菜单期间（`discMenuActive`）、直播/线性流、纯音频 → `path` 置空（不喂）。
+
+**DVD 的预览源 = `dvd://<title>/<device>`（不是盘路径）**：`stream_dvdnav.c` 的
+`open_s()` 解析 `dvd://[title]/[device]`，不带 title 时按 `--disc-menu` 从**首播
+（first-play）**开始。本机测试盘实测：普通路径的时间轴是 33.8 s 首播，正片是第二条
+title（1:50:00）→ 正片播放期间预览实例 seek 到 1:20:00 只会得到黑帧（整片缩略图全黑）。
+title 号取自主实例的 `current-edition`（`demux_disc.c` 把每个 DVD title 建成一个
+edition，最后一条是合成的「Disc Menu」），并且 **edition-list / current-edition
+变化时要重算预览源**——否则第一次悬停会永远停在"没有源"（2026-11-30 实测：editions
+在悬停之后才到，没有回调 → 34 s 内一次更新都没有）。宁可在 editions 未知时不出图，
+也不要用错时间轴。
+
+**served 与 frame 的顺序**：`publish()` 里 served 与 imageChanged 是同一调用栈先后
+发出的。子进程如果先发 `served`，父进程会在帧字节到达前被唤醒（RPC `preview` 拿到空图
+→ `save failed`）。所以子进程把 served 推到下一轮事件循环，只有"这一轮没有帧跟着来"
+（同一时间桶命中）时才真的发。
+
+**进程**：`vsr-player --preview-worker <socket>`，`main()` 的**第一件事**（早于
+`QGuiApplication`，只建 `QCoreApplication`）。父进程用 `QLocalServer` 先监听
+（`$XDG_RUNTIME_DIR/vsr-player-preview-<pid>.sock`，拿不到退 `/tmp`），再
+`QProcess` 拉起自己；子进程连上后才解第一帧，所以没有"连不上"的竞态。
+子进程 stderr 用 `ForwardedErrorChannel` 直接进父进程日志（不读管道，日志不丢也不堵）。
+
+**协议**（unix socket，二进制帧内联，**不走 JSON**：mpv 的 `screenshot-raw` 经 JSON IPC
+会把 BYTE_ARRAY 写成空值，实测产出非法 JSON）：
+
+```
+父 → 子  set <w> <eye> <layout> <half> <rot> <hdr> <ytdl> <uaLen> <hdrLen> <pathLen>\n
+         <ua><headers><path UTF-8>      （每次 updatePreviewSource 变了才发；空 path = 卸载）
+         thumb <ms>\n / cancel\n / close\n（只 unload）/ quit\n
+子 → 父  frame <ms> <w> <h> <stride> <len>\n<len 字节 BGRA>
+         served\n                       （请求已满足但可能没有新图：命中同一时间桶）
+         state <loaded 0|1>\n / err <len>\n<msg>
+```
+
+`served` 是为了让父进程的 `servedEpoch()`（RPC `preview` 的等待键）在"同一桶重复请求
+不出新图"时也前进——`PreviewThumbnailer::noteServed()` 是它唯一的入口，同时发 `served()`
+信号给子进程后端；它顺带把子进程的 `cacheHits` 报回来（父进程没有那份计数），
+父进程把这次请求的时延记为 0（与进程内实现的缓存命中语义一致）。
+
+**网络源的停留门控（2026-11-30 用户定）**：网络源第一次悬停**不立刻拉流**——
+`requestPreview()` 起一个 500 ms 单次定时器（`kNetworkPreviewDwellMs`），指针在进度条上
+停住才 `previewWanted_ = true`、让子进程建第二路连接；扫过去（`cancelPreview()`）直接取消。
+理由：每次悬停都会在远端多开一路连接并拉几 MB，扫一下进度条就建连既浪费、也像异常并发；
+用户明确否掉了"缩短闲置关闭（30 s→5 s）"那条——频繁建连/断连比长连接更像爬虫。本地文件与
+光盘不走这条（没有远端并发）。
+
+实测（本地 Range 服务计数）：60 s / 6.4 MB 素材，一次播放里 3 次悬停 → **6 个 Range 请求、
+9.1 MB**（每次 seek ≈3 MB）；**没有第二次 yt-dlp/取流 API 调用**——预览直接复用主实例已解析
+的 `stream-open-filename`。所以对站点而言 ≈ "同一 IP 又开了一个标签页拖了下进度条"。
+
+**生命期**（父进程侧，`PreviewWorker`）：懒启动（第一次真的悬停才拉进程）；崩溃/断连
+→ 记 `worker connection closed` 并**在下一次悬停时重启一次**（不做后台循环重试）；
+闲置 30 s（`VSR_PREVIEW_WORKER_IDLE_MS` 可缩短，仅诊断用）发 `close` 释放解码器，进程
+保留；`aboutToQuit` 发 `quit` 并等 500 ms，再 `kill`。父死子死（socket 断开即
+`QCoreApplication::quit()`）。
+
+**实测**（本机，测试盘 ISO 在 SSD 上；`get-preview-state` 读数，不截图）：
+
+| 场景 | 结果 |
+|---|---|
+| 子进程启动 → 首帧 | 父进程 901 ms 连接、921 ms 出帧（首帧延迟 10–130 ms） |
+| 帧尺寸/时延 | 384×288 BGRA 442368 B，单帧 10 ms；第二帧 38 ms（两级 seek 的 exact） |
+| 崩溃重启 | `kill -9` 子进程 → `loaded=false / unavailable=true / error=worker connection closed`；再悬停换新 pid 出帧 |
+| 闲置释放 | 2 s 钩子：`idle 2000ms -> close` → `state loaded=0`；再悬停重新 loadfile 出帧 |
+| 换源 | 光盘 → 普通文件：同一个子进程继续用，`path` 改文件路径、帧照常出 |
+| 网络流 | 带 Range 的本地 HTTP 服务：`http://…/x.mp4` 取 20 s / 40 s 两帧 320×180，6 / 9 ms |
+| 蓝光 | 子进程直接开 `bd://mpls/2//…iso`：1920×1080 载入，60 s / 100 s 各出一帧 |
+| 缓存命中 | 同一时间桶重复请求：`serial` 不变、`cacheHits` 递增、`latencyMs=0` |
+| 正片时间轴 | 主实例直接开 `dvd://1/<iso>`（正片）：RPC `preview` 取 1200 s / 3600 s 两帧，384×288、平均亮度 108.7 / 87.3（无黑帧），时延 3 / 9 ms |
+| 退出 | 无残留 `--preview-worker` 进程、无残留 socket 文件 |
+
+**已知限制**：盘菜单期间（`discMenuActive`）仍不喂缩略图；DVD 的 `duration` 在首播
+阶段是首播视频的长度（33.8 s），正片要等菜单跳转后的新时间轴。子进程崩溃后**下一次
+悬停**重启（不后台重试），期间气泡显示"无法获取"。IPC 成本实测每帧 <1 ms（帧走
+socket 内联 BGRA，1280×720 级 0.4 MB/帧，本地 socket）。

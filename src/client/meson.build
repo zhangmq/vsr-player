@@ -236,7 +236,8 @@ endif
 # ── MOC ────────────────────────────────────────────────────────────────
 processed = qt6.preprocess(
     moc_headers: ['Video.h', 'PlayerViewModel.h', 'PlaylistModel.h', 'StereoController.h',
-                  'KeyRouter.h', 'PopupRegistry.h', 'PreviewThumbnailer.h'],
+                  'KeyRouter.h', 'PopupRegistry.h', 'PreviewThumbnailer.h',
+                  'PreviewSource.h', 'PreviewWorker.h'],
     qresources: files('resources.qrc'),
     dependencies: qt6_dep,
 )
@@ -256,7 +257,7 @@ executable('vsr-player',
     'PlayerViewModel.cpp', 'PlaylistModel.cpp', 'RpcServer.cpp', 'Log.cpp',
     'StereoController.cpp', 'Keymap.cpp', 'KeyRouter.cpp', 'PopupRegistry.cpp',
     'SessionIdle.cpp', 'HdrOutput.cpp', 'CudaProbe.cpp', 'BlurayDisc.cpp',
-    'PreviewThumbnailer.cpp',
+    'PreviewThumbnailer.cpp', 'PreviewWorker.cpp',
     c_vert_h, c_frag_h, translations_qm, processed, vsr_version_h,
     # libbluray：ISO/BDMV 的 title 枚举（只有元数据；解码仍交给 libmpv）。
     # standard 变体用系统的，full 变体已捆 libbluray.so.4。

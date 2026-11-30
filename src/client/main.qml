@@ -11,7 +11,8 @@ Item {
     anchors.fill: parent
 
     // ── 缩略图：组件按逻辑尺寸，图片按 DPR 渲染（用户 2026-11-15）───────
-    // 面板宽固定 `PlayerViewModel::kThumbLogicalWidth`(192) 逻辑 px，预览实例实际
+    // 面板高固定 `PlayerViewModel::kThumbLogicalHeight`(108) 逻辑 px、宽随画面宽高比，
+    // 预览实例实际
     // 渲染宽 = 192 × DPR —— dpr=2 的屏上必须给 384 px 的纹理，否则 Image 被放大
     // 两倍显示、缩略图发糊。
     // ⚠ 只在"显示底栏/预览面板"的窗口上报：2D 是播放窗口，3D 是桌面 control 窗口；
@@ -160,9 +161,12 @@ Item {
         // ── Mouse forwarding for disc menus (Blu-ray HDMV / BD-J, DVD) ──
         // The menu picture is an OSD bitmap mpv draws into the video frame
         // (player/discnav.c -> OSDTYPE_DISC_MENU); the disc does its own hit testing and
-        // we only hand over the position. Coordinates are **picture-normalized**
-        // (0..1, 0,0 top-left): the video fills the window (letterboxing is baked into
-        // the frame by mpv), so normalized window coordinates are picture coordinates.
+        // we only hand over the position. Coordinates are **window-normalized**
+        // (0..1, 0,0 top-left); PlayerViewModel::discNavMouse() converts them to
+        // picture-normalized ones through osd-dimensions, because mpv bakes the
+        // letterbox bars into the frame while its `discnav` hit test only covers the
+        // picture (4:3 content in a 16:9 window keeps 1/8 of the width as bars per
+        // side, so the raw ratio would miss most buttons).
         // Only present while a menu is on screen -- otherwise it would steal
         // "click to play/pause". Declared *before* the bars so the chrome stays
         // reachable on top of it (the disc menu keeps every other pixel).
@@ -243,7 +247,6 @@ Item {
             fullscreen: viewModel.fullscreen
             hwDecoding: viewModel.hwDecoding
             hwDecodeAvailable: viewModel.hwDecodeAvailable
-            hwDecodeReason: viewModel.hwDecodeReason
             aiAvailable: viewModel.aiAvailable
             vfxUnavailable: viewModel.vfxUnavailable
             muted: viewModel.muted

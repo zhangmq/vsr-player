@@ -227,11 +227,13 @@ def t6_3d_crop(p: Player) -> None:
             time.sleep(0.15)
         expect_eq(got, want, what)
 
+    # 尺寸口径（2026-11-30 起）：**按短边定**——渲染短边 = set-preview-width
+    # (16:9 等效宽) × 9/16 = 320 × 9/16 = 180；长边按画面比例、上限 2.39× 短边。
     rpc.call("set-stereo-map", "sbs", "full")
-    crop_size("t6a", (320, 360), "SBS 全幅 → 单眼 320x360")
+    crop_size("t6a", (180, 203), "SBS 全幅 → 单眼 320x360 → 180x203")
 
     rpc.call("set-stereo-map", "tab", "full")
-    crop_size("t6b", (320, 90), "TAB 全幅 → 单眼 320x90")
+    crop_size("t6b", (430, 121), "TAB 全幅 → 单眼 640x180 → 430x121（长边封顶）")
 
     rpc.call("set-stereo-map", "sbs", "half")
     crop_size("t6c", (320, 180), "SBS 半幅 → 还原宽高比 320x180")
@@ -441,15 +443,25 @@ def t13_failed_load_retry() -> None:
                   "冷却期内仍未就绪")
 
             ctl("block=0")
-            left = 3.3 - (time.time() - t_fail)
-            if left > 0:
-                time.sleep(left)
-            rpc.call("debug-hover", "305")     # 过冷却 → 悬停触发重试
-            st = wait_until(lambda: (lambda d: d if d.get("ready") and d.get("serial", 0) > 0
-                                    else None)(rpc.call("get-preview-state").get("data")),
-                            "重试后出图", timeout=30)
-            check(st.get("ready") is True, "重试成功", st)
-            expect_eq(st.get("error"), None, "成功后错误状态清空")
+            # 冷却从**子进程装载失败那一刻**起算，而失败发生在悬停门控（网络源
+            # 500ms）+ 拉流之后，客户端拿不到那个时间点 → 不再猜时刻：每 0.4s
+            # 换一个位置悬停（每次悬停都是一次重试机会），出图即停。
+            st = None
+            deadline = time.time() + 20
+            ms = 305
+            while time.time() < deadline:
+                rpc.call("debug-hover", str(ms))
+                try:
+                    st = wait_until(
+                        lambda: (lambda d: d if d.get("ready") and d.get("serial", 0) > 0
+                                 else None)(rpc.call("get-preview-state").get("data")),
+                        "重试后出图", timeout=2)
+                    break
+                except AssertionError:
+                    ms += 1
+            check(st is not None, "重试成功", st)
+            if st:
+                expect_eq(st.get("error"), None, "成功后错误状态清空")
     finally:
         srv.shutdown()
 
