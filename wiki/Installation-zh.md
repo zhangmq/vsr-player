@@ -94,7 +94,7 @@ NVRTC（日志里的 `cuda-dyn`），因此在 AMD/Intel 机器上也能安装�
 VFG 后端需要 Ada/Blackwell。
 
 安装器还会配置**桌面集成**：应用菜单/启动器中会出现一个 **VSR Player** 条目（可固定到任务栏，可设为视频/音频
-文件的默认处理程序）。包内以两种形式携带应用图标 —— 可缩放 SVG 与 512 px PNG —— 安装到
+文件的默认处理程序；`.iso` 也会出现在「打开方式」的候选里——只声明能力，不会自动抢默认程序）。包内以两种形式携带应用图标 —— 可缩放 SVG 与 512 px PNG —— 安装到
 `~/.local/share/icons/hicolor/{scalable,512x512}/apps/`，启动器、任务栏和文件管理器显示的就是它们。
 `data/vsr-player.svg` 是唯一来源：`scripts/render-icon.sh` 由它重新生成 PNG，**About** 对话框中嵌入的也正是
 这张 PNG，两者因此不会分叉。

@@ -118,7 +118,8 @@ Ampere and older GPUs, since the default VFG backend requires Ada/Blackwell.
 
 The installer also sets up **desktop integration**: a **VSR Player** entry appears in the
 application menu/launcher (pinnable to the taskbar, usable as the default handler for
-video/audio files). The package carries the application icon in two forms — a scalable SVG
+video/audio files; `.iso` images show up in "Open with" as well — the entry only declares the
+capability, it never takes the default handler over). The package carries the application icon in two forms — a scalable SVG
 and a 512 px PNG — installed into `~/.local/share/icons/hicolor/{scalable,512x512}/apps/`,
 which is what the launcher, taskbar and file manager show. `data/vsr-player.svg` is the
 single source: `scripts/render-icon.sh` regenerates the PNG from it, and that same PNG is the

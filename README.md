@@ -32,7 +32,7 @@ mpv.
   (pop-up). BD-J menus need a Java VM plus libbluray's BD-J jar — see
   [the wiki](https://github.com/zhangmq/vsr-player/wiki/Blu-ray-and-Playlists) for what does and does
   not work. 3D Blu-ray (MVC) is out of scope: convert to SBS offline first
-- **Hover thumbnails** — the progress bar previews the frame under the pointer, with the time and the chapter name; works for local files and for network streams
+- **Hover thumbnails** — the progress bar previews the frame under the pointer, with the time and the chapter name; works for local files, network streams, Blu-ray and DVD
 - **Everyday player** — NVDEC decode, Vulkan rendering, auto-hide QML UI, playlist, tracks and delay control, loop modes, speed, screenshots, JSON IPC, standalone `mpv-vsr` CLI
 
 ## Pipeline
@@ -49,6 +49,30 @@ interpolation runs last on the finished picture — everything placed after inte
 be billed ×2/×3/×4.
 
 ## What's new
+
+**0.8.1**
+
+- **Thumbnail previews now run in a separate process, for every source** — local files, network
+  streams, Blu-ray (ISO/BDMV) and DVD. If the preview instance dies, only the thumbnails are lost,
+  never the player. The first network hover waits 0.5 s before opening a second connection, so
+  sweeping the bar does not open a pile of connections, and the resolved URL is reused. Sizes are
+  derived from the short edge (108 logical px), so 4:3 and portrait content is no longer squeezed
+  into a sliver; the chapter-name bar is now 30% opaque.
+- **Fixed: discs were classified as live streams** — liveness used `partially-seekable`, which mpv
+  reports for every disc demuxer; only `seekable == false` counts now.
+- **Fixed: a Blu-ray backwards seek jumped the clock by 26.5 hours** — libavformat sets its 33-bit
+  wrap reference once, from the first packet, and a seek does not reset it; a Blu-ray seek now
+  reopens the slave demuxer. Disc-free reproduction:
+  <https://gist.github.com/zhangmq/f85a7f91dc2f110df4f3be25f3c06111>
+- **Fixed: the standard package would not start without an NVIDIA driver** (`libcuda.so.1`) — both
+  libraries are loaded at runtime now, so AMD/Intel machines can install and play (the VFX panels
+  are disabled automatically).
+- **Fixed: DVD menus were unclickable / highlights offset** — click coordinates are mapped through
+  the real picture rect, menu button highlights are selected automatically, and the hidden play
+  button and progress bar no longer swallow menu clicks.
+- **Also**: multi-select in Dolphin starts a single instance (`%U`); `.iso` can be opened with the
+  player from "Open with" (it does not take over the default); the clock uses one format
+  (`h:mm:ss` / `m:ss`); the software-only tooltip no longer claims "no CUDA".
 
 **0.8.0**
 
@@ -87,73 +111,7 @@ be billed ×2/×3/×4.
   CUDA/VFX part is not compiled, so the player starts on a machine without an N card (the AI
   features are unavailable). Meant for testing and packaging checks.
 
-**0.7.3**
-
-- **Fixed: dragging the volume slider stuttered the video** — the slider saved the
-  setting on every movement, and each settings write rewrites the whole configuration
-  file synchronously on the GUI thread (which is also the render thread): measured
-  19 ms per write with the 1.5 MB file, ~6 ms with the 7 KB one, and now nothing is
-  written while dragging. Volume (and the TrueHDR sliders) persist when the interaction
-  ends.
-- **Configuration file shrank from 1.5 MB to 7 KB** — track memory (1.2 MB) moved to its
-  own `track-memory.json`; the legacy `playlist` key (300 KB) was migrated to the
-  existing m3u8 snapshot; temporary `edl://` / `memory://` subtitle URLs are no longer
-  stored (a single bilibili entry was 281 KB on its own).
-- **Fixed: the "cannot play" card stayed on screen after the playlist moved on** — an
-  empty folder or an unreadable file used to set a sticky failure state; the next entry
-  could not clear it because the handler that would have done so sat behind an
-  unreachable duplicate branch. Any successful load now clears it.
-- **Playlist failures no longer interrupt playback** — entries mpv could not open are
-  marked in the list (`(unplayable)` / `(empty folder)`, dimmed) and mpv decides whether
-  to continue. The card is shown only when the failed item is the only entry, and its
-  text comes from our own translation of the mpv error code, not from mpv's English
-  string.
-- **Volume OSD no longer shifts or flickers** — the percentage label keeps a fixed width,
-  so `5%` → `100%` no longer moves the icon and the bar; and the UI now observes mpv's
-  volume directly instead of keeping its own copy, so holding the volume keys no longer
-  replays older values (measured: 31 backwards steps in a 5 s hold before, 0 after).
-
-**0.7.2**
-
-- **Fixed: the player would not start after a system update** — sndio 1.11.0 renamed its
-  library (`libsndio.so.7` → `libsndio.so.9`), so the dynamic loader aborted before the
-  player could run. The `full` package now carries `libsndio`.
-- **Clearer dependency failures** — alongside the existing `COMPONENTS.md` table, the
-  package now ships `lib/vsr-player/deps.manifest` (one line per required SONAME, which
-  binary needs it, and the build-machine path). `install.sh` verifies it and lists *every*
-  missing entry with its owner, instead of the previous five raw loader lines whose text
-  only mentioned FFmpeg/CUDA/Qt.
-
-**0.7.1**
-
-- **Fixed: picture freezes on the first fullscreen switch** — video and audio keep
-  running but the picture stops updating until the window is resized or fullscreen
-  is left. Caused by a Qt 6.12.0 defect on the Vulkan + Wayland path (upstream
-  QTBUG-151831, fixed in 6.12.1); this package ships the fixed Qt library and
-  enables it only when your host Qt needs it.
-- **Fixed: closing the player leaves the process (and the terminal) behind** —
-  same driver trigger, a second Qt 6.12.0 defect (upstream QTBUG-150279, fixed in
-  6.12.1). This package ships that fix as well.
-
-**0.7.0**
-
-- **Hover thumbnails** — hovering the progress bar shows a thumbnail of that position, 192
-  logical pixels wide and rendered at the display scale, so it stays sharp on HiDPI. Local
-  files and network streams alike (the address and headers already resolved are reused, so
-  no second extraction); a failed fetch is retried on the next hover. Switch it off in the
-  menu: **Interface → Thumbnails**.
-- **About** — the right-click menu ends with **About**: icon, program name, version, licence
-  and a clickable repository link.
-- **New application icon** — transparent background, pixel tiles fading into a sharp
-  triangle; it is the launcher/taskbar icon and the one the About dialog shows.
-
-**0.6.0**
-
-- **The right-click menu is the control centre** — video/audio/subtitle tracks, network
-  stream selection, subtitle and audio delay, alongside the picture-processing and 3D
-  blocks; fully keyboard-driven.
-- **One key map** — every shortcut lives in a single table, so 2D playback, 3D presentation
-  and menu navigation cannot drift apart.
+Earlier releases are on the [releases page](https://github.com/zhangmq/vsr-player/releases).
 
 ## Screenshots
 
