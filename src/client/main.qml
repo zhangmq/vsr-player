@@ -160,9 +160,12 @@ Item {
         // ── Mouse forwarding for disc menus (Blu-ray HDMV / BD-J, DVD) ──
         // The menu picture is an OSD bitmap mpv draws into the video frame
         // (player/discnav.c -> OSDTYPE_DISC_MENU); the disc does its own hit testing and
-        // we only hand over the position. Coordinates are **picture-normalized**
-        // (0..1, 0,0 top-left): the video fills the window (letterboxing is baked into
-        // the frame by mpv), so normalized window coordinates are picture coordinates.
+        // we only hand over the position. Coordinates are **window-normalized**
+        // (0..1, 0,0 top-left); PlayerViewModel::discNavMouse() converts them to
+        // picture-normalized ones through osd-dimensions, because mpv bakes the
+        // letterbox bars into the frame while its `discnav` hit test only covers the
+        // picture (4:3 content in a 16:9 window keeps 1/8 of the width as bars per
+        // side, so the raw ratio would miss most buttons).
         // Only present while a menu is on screen -- otherwise it would steal
         // "click to play/pause". Declared *before* the bars so the chrome stays
         // reachable on top of it (the disc menu keeps every other pixel).

@@ -1061,6 +1061,14 @@ private:
     std::atomic<int64_t> decodedFrames_{0};
     std::atomic<int> renderWidth_{0}, renderHeight_{0};
     std::atomic<int> viewportWidth_{0}, viewportHeight_{0};
+    // 盘菜单点击换算用：osd-dimensions 里的画面矩形（不含 letterbox 黑边）与整幅尺寸。
+    std::atomic<int> osdPicX_{0}, osdPicY_{0}, osdPicW_{0}, osdPicH_{0};
+    std::atomic<int> osdFullW_{0}, osdFullH_{0};
+    // 菜单期间临时选中字幕轨（DVD 的按钮高亮是 SPU）；只在事件线程访问。
+    void selectMenuSpuIfNeeded();
+    bool discMenuActiveEvent_ = false;   // 事件线程的 disc-menu-active 副本
+    bool discMenuSub_ = false;
+    std::string discMenuSidBefore_;
     QString decoderPixelFormat_;
     bool videoHdr_ = false;   // video-params/gamma = pq|hlg（主线程持有）
     HdrMeta hdrMeta_;         // video-params 的 HDR10 静态元数据（主线程持有）

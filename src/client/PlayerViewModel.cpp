@@ -703,6 +703,14 @@ void PlayerViewModel::attach(MpvController *mpv) {
             }
             mpv_free_node_contents(&node);
             int vw = w - ml - mr, vh = h - mt - mb;
+            // 盘菜单的点击坐标要用这块矩形换算：mpv 的 `discnav` 只认**画面**
+            // 归一化坐标（不含 letterbox 黑边），而 QML 传来的是**窗口**归一化
+            // 坐标（黑边在画面里，是 mpv 自己画的）。4:3 盘在 16:9 窗口里左右
+            // 各 320px 黑边，直接用窗口坐标会偏最多 1/8 屏宽（实测 SHD-10 时代的
+            // DVD：osd-dimensions ml=mr=320 / 2560）。
+            osdPicX_.store(ml); osdPicY_.store(mt);
+            osdPicW_.store(vw); osdPicH_.store(vh);
+            osdFullW_.store(w); osdFullH_.store(h);
             postData([this, vw, vh] {
                 if (viewportWidth_ != vw || viewportHeight_ != vh) {
                     viewportWidth_.store(vw); viewportHeight_.store(vh);
@@ -790,9 +798,15 @@ void PlayerViewModel::attach(MpvController *mpv) {
             }
             mpv_free_node_contents(&node);
         }
-        post([this, tracks] {
-            if (trackList_ != tracks) { trackList_ = tracks; emit trackListChanged(); }
-        });
+        if (trackList_ != tracks) {
+            const QVariantList before = trackList_;
+            trackList_ = tracks;
+            post([this, before] {
+                if (trackList_ != before) emit trackListChanged();
+            });
+            // 进菜单那一刻 mpv 还没把菜单 SPU 放进轨道列表，等它出现再选一次。
+            selectMenuSpuIfNeeded();
+        }
     });
 
     // 字幕可见性 / 延迟（初始值随 observe 立即送达；setter 全异步，
@@ -829,6 +843,20 @@ void PlayerViewModel::attach(MpvController *mpv) {
     // no extra discSource check is needed.
     mpv_->observeProperty("disc-menu-active", MPV_FORMAT_FLAG, [this, post] {
         const bool v = mpv_->propertyFlag("disc-menu-active");
+        discMenuActiveEvent_ = v;   // 事件线程副本：GUI 侧的 discMenuActive_ 是异步投递的
+        // DVD 菜单的按钮高亮是**一条 SPU 字幕轨**（蓝光是 mpv 自己画的 OSD，不受影响）。
+        // 我们的字幕自动选择对没有语言标签的轨会显式写 `sid=no`，而 mpv 收到显式的
+        // `sid=no` 之后就不会再自动选中菜单高亮 → 菜单页没有任何按钮可见/没有选中反馈。
+        // 菜单期间临时放开 `sid=auto`，离开菜单恢复原来的值。
+        // 只在"当前没选字幕"时动，用户自己选过的字幕轨不去覆盖。
+        selectMenuSpuIfNeeded();
+        if (!v && discMenuSub_) {
+            discMenuSub_ = false;
+            mpv_->setPropertyStringAsync(
+                "sid", discMenuSidBefore_.empty() ? "no" : discMenuSidBefore_);
+            MLOG_INFO("disc: menu left — restoring sid %s",
+                      discMenuSidBefore_.empty() ? "no" : discMenuSidBefore_.c_str());
+        }
         post([this, v] {
             if (discMenuActive_ != v) {
                 discMenuActive_ = v;
@@ -1158,19 +1186,60 @@ void PlayerViewModel::discNav(const QString &action) {
     mpv_->commandAsync({"discnav", a.c_str(), nullptr});
 }
 
+// DVD 菜单的按钮高亮是一条 dvd_subtitle 轨。我们的字幕自动选择对没有语言标签的轨
+// 会写死 `sid=no`，而 mpv 在收到显式 `sid=no` 后不会再去选菜单高亮 —— 菜单页于是
+// 没有任何可见按钮。菜单出现期间，如果当前没选字幕，就把这条轨显式选中；离开菜单
+// 恢复原值（`discMenuSidBefore_`）。只在事件线程调用（属性观察器内）。
+void PlayerViewModel::selectMenuSpuIfNeeded()
+{
+    if (!mpv_ || discMenuSub_ || !discMenuActiveEvent_) return;
+    if (mpv_->propertyString("file-format") != "disc") return;
+    const std::string sid = mpv_->propertyString("sid");
+    if (sid != "no" && !sid.empty()) return;   // 用户自己选过字幕轨 → 不动
+    for (const QVariant &t : trackList_) {
+        const QVariantMap m = t.toMap();
+        if (m["type"] != QLatin1String("sub")) continue;
+        if (m["codec"] != QLatin1String("dvd_subtitle")) continue;
+        const int id = m["id"].toInt();
+        discMenuSub_ = true;
+        discMenuSidBefore_ = sid;
+        mpv_->setPropertyStringAsync("sid", std::to_string(id));
+        MLOG_INFO("disc: menu SPU selected (sid %s -> %d)",
+                  sid.empty() ? "<unset>" : sid.c_str(), id);
+        return;
+    }
+}
+
 void PlayerViewModel::discNavMouse(const QString &action, double nx, double ny) {
     if (!mpv_ || !discMenuActive_) return;
     // Disc buttons only care about the latest position, so intermediate moves may be
-    // dropped: mouse moves are throttled to 40 ms (clicks are not). Coordinates are
-    // picture-normalized; mpv maps them onto buttons using the OSD resolution.
+    // dropped: mouse moves are throttled to 40 ms (clicks are not).
+    //
+    // QML hands over **window**-normalized coordinates (the whole render target, black
+    // bars included), while mpv's `discnav` expects coordinates in the **picture** (the
+    // video rect inside osd-dimensions, bars excluded): it multiplies them by the source
+    // size and hit-tests buttons there. Convert through the cached picture rect, and
+    // ignore the bars entirely -- a click on a letterbox bar is not a button press.
+    double sx = nx, sy = ny;
+    const int fullW = osdFullW_.load(), fullH = osdFullH_.load();
+    const int picX = osdPicX_.load(), picY = osdPicY_.load();
+    const int picW = osdPicW_.load(), picH = osdPicH_.load();
+    if (fullW > 0 && fullH > 0 && picW > 0 && picH > 0) {
+        const double px = nx * fullW, py = ny * fullH;
+        if (px < picX || px >= picX + picW || py < picY || py >= picY + picH)
+            return;
+        sx = (px - picX) / picW;
+        sy = (py - picY) / picH;
+    }
     if (action == "mouse-move") {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         if (now - lastDiscMouseMs_ < 40) return;
         lastDiscMouseMs_ = now;
     }
+    MLOG_VERBOSE("discnav mouse: window %.3f/%.3f -> picture %.3f/%.3f", nx, ny, sx, sy);
     char xs[32], ys[32];
-    snprintf(xs, sizeof xs, "%.4f", qBound(0.0, nx, 1.0));
-    snprintf(ys, sizeof ys, "%.4f", qBound(0.0, ny, 1.0));
+    snprintf(xs, sizeof xs, "%.4f", qBound(0.0, sx, 1.0));
+    snprintf(ys, sizeof ys, "%.4f", qBound(0.0, sy, 1.0));
     const std::string a = action.toStdString();
     mpv_->commandAsync({"discnav", a.c_str(), xs, ys, nullptr});
 }
@@ -1362,10 +1431,9 @@ void PlayerViewModel::markLiveSource(const char *why)
 {
     if (isLiveSource())
         return;
-    // 光盘永远不算直播/线性流（哪怕 mpv 报 `partially-seekable`，见
-    // onFileLoadedFromEventThread 的注释）。这里再兜一层：另一条进入路径是
-    // mpv 的 "Cannot seek" 报错（盘菜单/盘 VM 拒绝 seek 时会打），它不能把
-    // 一张盘打成直播——否则盘的 watch_later 被删、缩略图被关掉。
+    // 这条路径来自 mpv 的 "Cannot seek" 报错，而盘也会报（盘 VM/菜单拒绝 seek），
+    // 但那不表示盘是直播——把盘打成直播会删掉它的 watch_later、关掉缩略图。
+    // 主判据（FILE_LOADED）已经只认 `seekable == false`，这里再兜一层。
     if (isDiscPath(lastPath_))
         return;
     if (lastPath_.isEmpty())
@@ -3363,17 +3431,21 @@ void PlayerViewModel::onFileLoadedFromEventThread() {
     // 通知送上来（UI 单一写入者），这里只把"下发目标"同步过去。
     const double loadedVolume = mpv_->propertyDouble("volume") / 100.0;
     int64_t drops = mpv_->propertyInt64("frame-drop-count");
-    // 直播/线性流：不可 seek 或仅部分可 seek → resume 无意义（见 isLiveSource）
-    // ⚠ 光盘不是直播流，必须排除：mpv 的 demux_disc.c 自己写着
-    // `partially_seekable = !is_cdda`——盘的定位归盘 VM 管，于是每张盘都报
-    // `partially-seekable=yes`。以前这条判据把光盘也算成"线性流"，后果是盘的
-    // watch_later 被删（怎么播都不再续播）、开播时的暂停被撤销、以及缩略图被
-    // 永久关掉（预览源的判据里有 `!isLiveSource()`；实测 2026-11-29：每张盘
-    // FILE_LOADED 后必打 `live/linear source (not seekable)`）。
-    // 判据用 mpv 自己的 `file-format == "disc"`（权威、不靠路径猜）。
-    const bool disc = mpv_->propertyString("file-format") == "disc";
-    const bool linear = !disc && (!mpv_->propertyFlag("seekable")
-                                  || mpv_->propertyFlag("partially-seekable"));
+    // 直播/线性流 ⇔ **不能 seek**。只此一条，不再把 `partially-seekable` 当直播信号。
+    //
+    // `partially-seekable` 的语义是"能 seek，但只能在本段/本 title 之内"（mpv 对每张盘都
+    // 这么报：demux_disc.c `partially_seekable = !is_cdda`；`--force-seekable` 也走这条），
+    // 对续播和缩略图都够用——它和"直播"没有任何关系。以前把两者混在一起，后果是每张盘的
+    // FILE_LOADED 都打 `live/linear source`、盘的 watch_later 被删、缩略图被永久关掉
+    // （预览源判据里有 `!isLiveSource()`），当时用 `file-format == "disc"` 给盘打的补丁
+    // 只是绕过症状。
+    //
+    // 真正的直播流（滑动窗口）mpv 往往仍报 `seekable=yes`，靠的是 seek 失败那条路径：
+    // main.cpp 收到 mpv 的 "Cannot seek" 后调 noteLiveSeekFailure() → markLiveSource()。
+    const bool linear = !mpv_->propertyFlag("seekable");
+    // 新文件：上一个文件的盘菜单字幕状态作废（否则会残留一次 restore）。
+    discMenuSub_ = false;
+    discMenuSidBefore_.clear();
     QMetaObject::invokeMethod(this, [this, p, paused, drops, linear, loadedVolume] {
         setFileLoaded(true);
         if (loadedVolume >= 0.0 && loadedVolume <= 1.0)
