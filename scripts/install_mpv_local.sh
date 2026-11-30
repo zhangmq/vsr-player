@@ -20,12 +20,9 @@ echo "  → $LIB_DIR/"
 mkdir -p "$LIB_DIR"
 cp "$PROJECT_ROOT/third_party/nvvfx/lib/"* "$LIB_DIR/"
 
-# 3. Install wrapper (uses mpv-vsr internally)
-echo "  → $BIN_DIR/mpv-vsr-wrapper.py"
-cp "$PROJECT_ROOT/src/scripts/mpv-vsr-wrapper.py" "$BIN_DIR/mpv-vsr-wrapper.py"
-chmod +x "$BIN_DIR/mpv-vsr-wrapper.py"
+# 3. 浏览器集成 wrapper（src/scripts/vsr-player-wrapper-for-ff2mpv.py）是**可选的
+#    个人 util**，不是分发物：不在这里安装，需要时自行复制并指向 ff2mpv-rust。
 
 echo "=== Done ==="
 echo "Usage:"
 echo "  mpv-vsr --vf=vsr:scale=2 <video>        # direct call with VSR"
-echo "  mpv-vsr-wrapper.py <url>                  # wrapper with auto-VSR"

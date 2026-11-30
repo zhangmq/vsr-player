@@ -44,8 +44,8 @@ vsr-player 当前分发靠 `scripts/install.sh`（dev 机 → ~/.local），存�
 ```
 vsr-player-0.1.0/
 ├── vsr-player                # GUI 二进制
-├── mpv-vsr                   # CLI 二进制（无 wrapper——mpv-vsr-wrapper.py 是
-│                             #   开发者本地 Chrome 插件配套，不进分发）
+├── mpv-vsr                   # CLI 二进制（无 wrapper——浏览器集成的
+│                             #   vsr-player-wrapper-for-ff2mpv.py 是可选 util，不进分发）
 ├── lib/
 │   ├── libmpv.so.2
 │   ├── libavcodec.so.63  libavformat.so.63  libavutil.so.61   # ffmpeg 7 ×7
@@ -95,7 +95,7 @@ vsr-player-0.1.0/
 ### 用户端 install.sh 流程
 
 > 范围：vsr-player（GUI）+ mpv-vsr（CLI）二进制、lib/、engines/、字体、翻译。
-> **不含** mpv-vsr-wrapper.py（开发者本地 Chrome 插件配套，非分发物）——
+> **不含** vsr-player-wrapper-for-ff2mpv.py（浏览器集成可选 util，非分发物）——
 > install_mpv_local.sh（开发者本地脚本）保持现状。
 
 1. 依赖检查：`libcuda.so.1`（缺→退出）、Qt ≥6.11（缺→警告继续）、GPU 型号检测（信息显示 + Ampere 以下提示直通）

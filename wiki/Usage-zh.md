@@ -168,5 +168,7 @@ mpv-vsr --hwdec=auto --vf=hwup,vsr:scale=2,truehdr:enable=yes:luminance=650,vfg:
 printf '{"command":["command","vf-command","truehdr","luminance","1000"]}\n' | socat - UNIX-CONNECT:/tmp/vsr-player.sock
 ```
 
-`mpv-vsr-wrapper.py`（浏览器集成，ff2mpv 风格）导出 Chrome cookies，通过 yt-dlp 提取播放列表
-（YouTube/Bilibili/Niconico）并启动 `mpv-vsr`。属个人使用工具，不随发布压缩包分发。
+`src/scripts/vsr-player-wrapper-for-ff2mpv.py`（浏览器集成，ff2mpv 风格）导出 Chrome cookies，
+通过 yt-dlp 解析播放列表（YouTube/Bilibili/Niconico），以 `--playlist=-` 交给播放器（stdin），
+并读播放器的终端输出来报告失败。属**可选个人 util**：没有安装脚本会复制它，也不在发布压缩包里
+——把 ff2mpv-rust 的 `player_command` 指到你自己的那份即可。
