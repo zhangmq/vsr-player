@@ -31,13 +31,16 @@ plus a margin below it) and hides again when it leaves.
   aspect ratio, loop mode, fullscreen, playlist.
 - **Progress bar hover** — a thumbnail of that position appears above the pointer, with the
   time on a black strip at its bottom and, when the source has chapters, the chapter name on
-  a half-transparent strip at the top. It works for local files and for network streams: the
-  player reuses the address and request headers it has already resolved, so hovering does
-  not run a second extraction (the first networked thumbnail is fetched on the first hover).
-  If no thumbnail can be produced, the bubble falls back to the time plus "Thumbnail
-  unavailable" and the next hover retries after a short cooldown. The panel is 192 logical
-  pixels wide and rendered at the display scale, so it stays sharp on HiDPI screens. Switch
-  it off in the menu (**Interface → Thumbnails**); hovering then shows the time only.
+  a half-transparent strip at the top. It works for local files, network streams, Blu-ray
+  (ISO/BDMV) and DVD: the player reuses the address and request headers it has already
+  resolved, so hovering does not run a second extraction (the first networked thumbnail is
+  fetched on the first hover, and it waits 0.5 s before opening a second connection so
+  sweeping the bar does not open a pile of them). If no thumbnail can be produced, the
+  bubble falls back to the time plus "Thumbnail unavailable" and the next hover retries
+  after a short cooldown. The panel is sized from its **short edge** (108 logical px, long
+  edge capped at 2.39:1) and rendered at the display scale, so it stays sharp on HiDPI
+  screens. The preview runs in a separate process: if it dies, only the thumbnails are lost.
+  Switch it off in the menu (**Interface → Thumbnails**); hovering then shows the time only.
 - **Right-click menu** (`Menu`, `Shift+F10` or `F10`) — groups, in this order: **File**
   (open file / folder / URL, delete the current file), **Playlist** (add file / folder,
   remove the current entry), **Preferences → Interface** (thumbnails, hide unavailable menu
