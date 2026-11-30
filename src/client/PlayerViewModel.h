@@ -133,7 +133,6 @@ class PlayerViewModel : public QObject {
     // 不能硬解时的**原因**（0=可切换、1=设备层：没有可用的 CUDA、2=文件层：
     // codec 不支持硬解）。区分这两者很重要：设备层时把原因写成"该文件只能
     // 软解"会误导（h264 明明能硬解，是这台设备解不了）。
-    Q_PROPERTY(int hwDecodeReason READ hwDecodeReason NOTIFY hwDecodeAvailableChanged)
     // 当前 Vulkan 设备能否跑 AI 处理（超分/插帧/SDR→HDR10 上变换）：要求存在
     // **UUID 相同的 CUDA 设备**——我们的链是 CUDA 产出 + Vulkan 零拷贝导入，
     // 两张卡的组合只会黑屏。false 时整个 vf 链不插入（直通），AI 相关 UI 禁用。
@@ -452,7 +451,6 @@ public:
     bool hwDecoding() const     { return hwDecoding_.load(); }
     bool hwDecodeEnabled() const   { return hwDecodeEnabled_.load(); }
     bool hwDecodeAvailable() const { return hwDecodeAvailable_.load(); }
-    int hwDecodeReason() const { return hwDecodeReason_.load(); }
     bool aiAvailable() const { return aiAvailable_.load(); }
     bool canDeleteCurrentFile() const { return canDeleteCurrentFile_; }
     bool hasMedia() const { return fileLoaded_; }
@@ -869,7 +867,7 @@ private:
     void updateHwDecoding(bool hw, bool announce = true);
     /// 由 hwdec-current / 解码器 / video-params 观察器与 FILE_LOADED 调用：
     /// 刷新"当前文件能否硬解"（偏好=硬解 ∧ 解码器已就绪 ∧ 实际软解 → 不可）。
-    void refreshHwDecodeAvailability(int forceReason = 0);
+    void refreshHwDecodeAvailability();
     void updateVideoInfo(const QString &f);
     void updateLoopMode(int m);
     /// idle 重播 lastPath：列表保留（stop keep-playlist）→ 查
@@ -1059,7 +1057,6 @@ private:
     bool hwdecKnown_ = false;                  // hwdec-current 读到过真实值（false = 解码器未建立/属性不可用）
     std::atomic<bool> hwDecodeEnabled_{true};  // 用户偏好（我们下发的 hwdec 开关）
     std::atomic<bool> hwDecodeAvailable_{true};// 当前文件能否硬解（UI 禁用依据）
-    std::atomic<int> hwDecodeReason_{0};       // 0=可切换 1=设备无 CUDA 2=codec 限制
     std::atomic<bool> aiAvailable_{true};      // 当前 Vulkan 设备能否跑 AI（启动时判定）
     std::string aiUnavailableReason_;          // 诊断串（日志/OSD 用）
     std::string aiCudaUuid_;                   // 选中 Vulkan 设备的 UUID（32 hex）

@@ -247,7 +247,6 @@ Item {
             fullscreen: viewModel.fullscreen
             hwDecoding: viewModel.hwDecoding
             hwDecodeAvailable: viewModel.hwDecodeAvailable
-            hwDecodeReason: viewModel.hwDecodeReason
             aiAvailable: viewModel.aiAvailable
             vfxUnavailable: viewModel.vfxUnavailable
             muted: viewModel.muted

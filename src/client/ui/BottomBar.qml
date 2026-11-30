@@ -8,7 +8,6 @@ Item {
     property bool fullscreen: false
     property bool hwDecoding: false          // 实际是否硬解（= hwdec-current）
     property bool hwDecodeAvailable: true    // 当前能否硬解（false → 按钮禁用）
-    property int hwDecodeReason: 0           // 0=可切换 1=设备无 CUDA 2=codec 限制
     property bool aiAvailable: true          // 当前设备能否跑 AI（false → Quality 提示）
     property bool vfxUnavailable: false      // VFX SDK 载入失败（滤镜报 reason=sdk）
     property bool muted: false
@@ -143,10 +142,11 @@ Item {
             // （但用户"硬解"偏好不变——换到支持硬解的文件会自动恢复）。
             IconButton { label: root.hwDecoding ? qsTr("HW") : qsTr("SW"); size: 22
                 enabled: root.hwDecodeAvailable
+                // 只能软解时只说事实：硬解是 hwdec API × codec × 驱动 三者的事，
+                // 客户端查不到具体原因（见 refreshHwDecodeAvailability 的注释）。
                 tooltip: root.hwDecodeAvailable
                        ? (root.hwDecoding ? qsTr("Switch to SW decode") : qsTr("Switch to HW decode"))
-                       : (root.hwDecodeReason === 1 ? qsTr("Hardware decoding unavailable on this device")
-                                                    : qsTr("Software decoding only"))
+                       : qsTr("Software decoding only")
                 onClicked: root.hwaccelClicked() }
             IconButton { id: spdBtn; label: qsTr("Speed"); size: 22; tooltip: qsTr("Playback speed")
                 highlighted: root.speedPopupOpen

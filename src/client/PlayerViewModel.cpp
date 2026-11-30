@@ -3397,35 +3397,31 @@ void PlayerViewModel::updateHwDecoding(bool hw, bool announce) {
 //     起播瞬间误禁用开关（2026-10-29 修，见 hwdec-current 观察器注释）
 //   - 偏好=硬解、解码器已就绪、hwdec-current 明确=no → **mpv 回退了**，
 //     即该文件只能软解 → false（UI 显示"软解"并禁用切换按钮）
-void PlayerViewModel::refreshHwDecodeAvailability(int forceReason) {
+void PlayerViewModel::refreshHwDecodeAvailability() {
     bool avail;
-    int reason = 0;                      // 0=可切换 1=设备层 2=文件层
     if (!hwDecodeEnabled_.load())        // 用户偏好=软解 → 随时可切回硬解
         avail = true;
     else if (decoderName_.isEmpty())     // 解码器还没起来（加载中）→ 保持原值
         return;
     else if (!hwdecKnown_)               // 解码器在，但 hwdec-current 还没读到
         return;
-    else {                               // 偏好=硬解却实际软解 → 不能硬解
+    else                                 // 偏好=硬解却实际软解 → 这个文件只能软解
         avail = hwDecoding_.load();
-        if (!avail)
-            // 原因分层：**设备**没有可用 CUDA（与我们 AI 可用性同源）优先于
-            // **文件** codec 不支持——否则 h264 这种明明能硬解的也会被说成
-            // "该文件只能软解"，徒增困惑。
-            reason = forceReason ? forceReason : (aiAvailable_.load() ? 2 : 1);
-    }
-    if (hwDecodeAvailable_.load() != avail || hwDecodeReason_.load() != reason) {
-        hwDecodeAvailable_.store(avail);
-        hwDecodeReason_.store(reason);
-        MLOG_INFO("decoder: decode toggle %s (preference=%s actual=%s decoder=%s)",
-                  avail ? "available"
-                        : (reason == 1 ? "disabled: this device cannot hardware-decode (no CUDA)"
-                                       : "disabled: this file is software-only"),
-                  hwDecodeEnabled_.load() ? "hardware" : "software",
-                  hwDecoding_.load() ? "hardware" : "software",
-                  decoderName_.isEmpty() ? "-" : decoderName_.toUtf8().constData());
-        emit hwDecodeAvailableChanged();
-    }
+    if (hwDecodeAvailable_.load() == avail)
+        return;
+    hwDecodeAvailable_.store(avail);
+    // ⚠ 不写"为什么"：硬解能不能用是 **hwdec API × codec × 驱动** 三者的事
+    //（ally 上 mpeg2video 会走 vaapi 但初始化失败，h264 又正常；本机用 nvdec）。
+    // 用 `aiAvailable`（CUDA）当"设备能不能硬解"的代理会说成"没有 CUDA"，
+    // 在 VAAPI 机器上是错的（2026-11-30 用户报）。mpv 没有 per-codec 能力查询，
+    // 所以这里只陈述"这个文件在软解"这个事实；诊断信息进日志。
+    MLOG_INFO("decoder: decode toggle %s (preference=%s actual=%s decoder=%s hwdec=%s)",
+              avail ? "available" : "disabled: this file is software-only",
+              hwDecodeEnabled_.load() ? "hardware" : "software",
+              hwDecoding_.load() ? "hardware" : "software",
+              decoderName_.isEmpty() ? "-" : decoderName_.toUtf8().constData(),
+              hwdecInit_.empty() ? "?" : hwdecInit_.c_str());
+    emit hwDecodeAvailableChanged();
 }
 
 void PlayerViewModel::updateVideoInfo(const QString &f) {
