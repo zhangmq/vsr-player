@@ -189,6 +189,8 @@ Everything except the RIFE options can also be changed at runtime through `vf-co
 printf '{"command":["command","vf-command","truehdr","luminance","1000"]}\n' | socat - UNIX-CONNECT:/tmp/vsr-player.sock
 ```
 
-`mpv-vsr-wrapper.py` (browser integration, ff2mpv-style) exports Chrome cookies, extracts
-playlists via yt-dlp (YouTube/Bilibili/Niconico) and launches `mpv-vsr`. Personal-use tool,
-not shipped in the release tarball.
+`src/scripts/vsr-player-wrapper-for-ff2mpv.py` (browser integration, ff2mpv-style) exports
+Chrome cookies, resolves playlists via yt-dlp (YouTube/Bilibili/Niconico), hands them to the
+player as `--playlist=-` over stdin and reads the player's terminal output to report failures.
+It is an optional personal utility: no installer copies it and it is not in the release
+tarballs — point ff2mpv-rust's `player_command` at your own copy.
