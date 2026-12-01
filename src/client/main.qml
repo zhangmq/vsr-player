@@ -167,7 +167,7 @@ Item {
             onPositionChanged: { lastMenuPos = Qt.point(mouse.x, mouse.y) }
             // 3D presentation（主窗口在眼镜屏）不响应右键；此时 UI 在 control 窗口。
             enabled: controlMode || !stereo.active
-            onClicked: {
+            onClicked: function(mouse) {
                 if (mouse.button === Qt.RightButton) {
                     lastMenuPos = Qt.point(mouse.x, mouse.y)
                     uiLayer.closeOtherPopups(contextMenu)
@@ -195,7 +195,7 @@ Item {
             visible: enabled
             acceptedButtons: Qt.LeftButton
             hoverEnabled: true
-            onPositionChanged: {
+            onPositionChanged: function(mouse) {
                 if (!viewModel.discMenuActive) return
                 viewModel.discNavMouse("mouse-move", mouse.x / width, mouse.y / height)
             }
