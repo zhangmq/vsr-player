@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Window
 import VSR 1.0
+import "ui/components"
 import "ui"
 
 /// UI 根：渲染层（Video）+ UI 层叠放。
@@ -748,9 +749,9 @@ Item {
                     // 文本按显示宽度补空格对齐（osdTextString 的约定）→ 等宽字体
                     font.family: "monospace"
                     font.pixelSize: 15
-                    color: "#e0e0e0"
+                    color: Theme.text
                     style: Text.Outline
-                    styleColor: "#c0000000"
+                    styleColor: Theme.textOutline
                     wrapMode: Text.NoWrap
                 }
             }
@@ -769,13 +770,13 @@ Item {
             text: "󰊪"   // mdi-glasses U+F02AA（字面字符；\uXXXX 只吃 4 位）
             font.family: iconFont
             font.pixelSize: 96
-            color: "#e0e0e0"
+            color: Theme.text
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("请戴上眼镜观看")
             font.pixelSize: 18
-            color: "#e0e0e0"
+            color: Theme.text
         }
     }
 

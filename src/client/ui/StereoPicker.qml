@@ -90,17 +90,17 @@ PopupBase {
                 width: parent.width
                 text: root.pendingMode === 2 ? qsTr("2D to 3D (prototype)")
                                              : qsTr("3D playback (prototype)")
-                color: "#e0e0e0"; font.pixelSize: 20; font.bold: true
+                color: Theme.text; font.pixelSize: 20; font.bold: true
             }
             Text {
                 width: parent.width
                 text: qsTr("Switch the target display to its 3D / SBS mode first, then select that display below.")
-                color: "#b0b0b0"; font.pixelSize: 14; wrapMode: Text.WordWrap
+                color: Theme.textSecondary; font.pixelSize: 14; wrapMode: Text.WordWrap
             }
             Text {
                 width: parent.width
                 text: qsTr("Select the display that belongs to the glasses:")
-                color: "#b0b0b0"; font.pixelSize: 14
+                color: Theme.textSecondary; font.pixelSize: 14
             }
 
             // 屏幕列表
@@ -113,9 +113,9 @@ PopupBase {
                         width: parent.width
                         height: 46
                         radius: 5
-                        color: root.selectedIndex === modelData.index ? "#33ffffff" : "transparent"
+                        color: root.selectedIndex === modelData.index ? Theme.controlHover : "transparent"
                         border.width: 1
-                        border.color: root.selectedIndex === modelData.index ? "#55ffffff" : "transparent"
+                        border.color: root.selectedIndex === modelData.index ? Theme.borderSelected : "transparent"
                         Text {
                             anchors.left: parent.left; anchors.leftMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
@@ -123,7 +123,7 @@ PopupBase {
                                    ? modelData.model + (modelData.model !== modelData.name ? " (" + modelData.name + ")" : "")
                                    : modelData.name)
                                   + "   " + modelData.width + " × " + modelData.height
-                            color: "#e0e0e0"; font.pixelSize: 16
+                            color: Theme.text; font.pixelSize: 16
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -138,18 +138,18 @@ PopupBase {
             Text {
                 width: parent.width
                 text: qsTr("The main UI stays on this desktop; the selected display shows the 3D video and OSD.")
-                color: "#808080"; font.pixelSize: 13; wrapMode: Text.WordWrap
+                color: Theme.textMuted; font.pixelSize: 13; wrapMode: Text.WordWrap
             }
 
             Row {
                 spacing: 10
                 Rectangle {
                     width: 110; height: 36; radius: 5
-                    color: startMa.containsMouse ? "#44ffffff" : "#33ffffff"
+                    color: startMa.containsMouse ? Theme.track : Theme.controlHover
                     Text {
                         anchors.centerIn: parent
                         text: qsTr("Start")
-                        color: "#ffffff"; font.pixelSize: 15
+                        color: Theme.textStrong; font.pixelSize: 15
                     }
                     MouseArea {
                         id: startMa
@@ -161,12 +161,12 @@ PopupBase {
                 }
                 Rectangle {
                     width: 90; height: 36; radius: 5
-                    color: cancelMa.containsMouse ? "#33ffffff" : "transparent"
-                    border.width: 1; border.color: "#33ffffff"
+                    color: cancelMa.containsMouse ? Theme.controlHover : "transparent"
+                    border.width: 1; border.color: Theme.controlHover
                     Text {
                         anchors.centerIn: parent
                         text: qsTr("Cancel")
-                        color: "#e0e0e0"; font.pixelSize: 15
+                        color: Theme.text; font.pixelSize: 15
                     }
                     MouseArea {
                         id: cancelMa

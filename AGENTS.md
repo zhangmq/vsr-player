@@ -39,6 +39,11 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
    QML 模块（Debian 等发行版单独分包 `qml6-module-qtquick-shapes`），standard 包依赖系统 Qt，
    引它等于给用户加一条装不上就整窗白屏的依赖；Canvas 属于 QtQuick 本体（`import QtQuick`
    即得）。先例 = 进度条悬停的三角箭头（`ui/ProgressSlider.qml`，10×5，`antialiasing: true`）。
+   ⚠ **QML 的目录 import 相对**当前文件**解析**（2026-12-01 踩过）：`src/client/ui/*.qml` 写
+   `import "components"` 对（同目录下有 `components/`），但 `src/client/` 下的文件必须写
+   `import "ui/components"`——写错不会编译失败，而是运行期 `module "components" is not
+   installed` → **整个组件加载不出来**（3D 热键帮助面板就这么整块消失，OSD 还照常显示，
+   看着像"被别的层挡住"）。`precommit.sh` 的 qmllint 步骤已把这类 import 错误列入致命项。
    ⚠ **弹窗里不写说明文案**（用户 2026-10-18）：项目其它选项也都没有解释性文字——
    只留控件标签/标题/单位；"SDK default xx"、"following panel"、状态解释句这类全部去掉，
    参数含义与默认值写在代码注释/文档里。tooltip 也保持项目风格的一句话（如 "Advanced"）。

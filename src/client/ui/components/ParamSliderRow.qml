@@ -1,4 +1,5 @@
 import QtQuick
+import "."
 import QtQuick.Controls
 
 /// 单参数行：标签 + 当前值 + 滑块 + Reset 按钮（TrueHDR 高级弹框用）。
@@ -60,7 +61,7 @@ Item {
         id: lab
         anchors { left: parent.left; top: parent.top }
         text: root.label
-        color: "#b0b0b0"
+        color: Theme.textSecondary
         font.pixelSize: 13
     }
     IconButton {
@@ -74,7 +75,7 @@ Item {
     Text {
         anchors { right: resetBtn.left; rightMargin: 10; verticalCenter: resetBtn.verticalCenter }
         text: Math.round(slider.value) + root.valueSuffix
-        color: "#808080"
+        color: Theme.textMuted
         font.pixelSize: 12
     }
     Slider {
@@ -116,12 +117,12 @@ Item {
             width: slider.availableWidth
             height: 6
             radius: 3
-            color: "#44ffffff"
+            color: Theme.track
             Rectangle {
                 width: slider.visualPosition * parent.width
                 height: parent.height
                 radius: 3
-                color: "#e0e0e0"
+                color: Theme.text
             }
         }
         handle: Rectangle {
@@ -130,7 +131,7 @@ Item {
             implicitWidth: 14
             implicitHeight: 14
             radius: 7
-            color: "#ffffff"
+            color: Theme.textStrong
         }
     }
     Connections {

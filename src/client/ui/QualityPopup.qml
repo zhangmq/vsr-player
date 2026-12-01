@@ -72,17 +72,17 @@ PopupBase {
         enabled: root.aiAvailable && !root.vfxUnavailable   // 禁用 = 子项收不到鼠标事件
         opacity: (root.aiAvailable && !root.vfxUnavailable) ? 1.0 : 0.4
 
-        Text { text: qsTr("Scale"); color: "#b0b0b0"; font.pixelSize: 13 }
+        Text { text: qsTr("Scale"); color: Theme.textSecondary; font.pixelSize: 13 }
         Row { spacing: 6; anchors { left: parent.left; right: parent.right }
             Repeater {
                 model: root.scaleModel
                 delegate: Rectangle {
                     width: 56; height: 32; radius: 4
-                    color: sHover.containsMouse ? "#33ffffff"
-                         : (root.scal === modelData.value ? "#33ffcc00" : "transparent")
+                    color: sHover.containsMouse ? Theme.controlHover
+                         : (root.scal === modelData.value ? Theme.accentSoft : "transparent")
                     Text { anchors.centerIn: parent
                         text: modelData.label
-                        color: root.scal === modelData.value ? "#ffcc00" : "#e0e0e0"
+                        color: root.scal === modelData.value ? Theme.accent : Theme.text
                         font.pixelSize: 13 }
                     MouseArea { id: sHover; anchors.fill: parent; hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
@@ -91,19 +91,19 @@ PopupBase {
             }
         }
 
-        Rectangle { width: parent.width; height: 1; color: "#0fffffff" }
+        Rectangle { width: parent.width; height: 1; color: Theme.hairline }
 
-        Text { text: qsTr("Upscale quality"); color: "#b0b0b0"; font.pixelSize: 13 }
+        Text { text: qsTr("Upscale quality"); color: Theme.textSecondary; font.pixelSize: 13 }
         Row { spacing: 6; anchors { left: parent.left; right: parent.right }
             Repeater {
                 model: root.levelModel
                 delegate: Rectangle {
                     width: 70; height: 32; radius: 4
-                    color: qHover.containsMouse ? "#33ffffff"
-                         : (root.quality === modelData.value ? "#33ffcc00" : "transparent")
+                    color: qHover.containsMouse ? Theme.controlHover
+                         : (root.quality === modelData.value ? Theme.accentSoft : "transparent")
                     Text { anchors.centerIn: parent
                         text: modelData.label
-                        color: root.quality === modelData.value ? "#ffcc00" : "#e0e0e0"
+                        color: root.quality === modelData.value ? Theme.accent : Theme.text
                         font.pixelSize: 13 }
                     MouseArea { id: qHover; anchors.fill: parent; hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
@@ -112,19 +112,19 @@ PopupBase {
             }
         }
 
-        Rectangle { width: parent.width; height: 1; color: "#0fffffff" }
+        Rectangle { width: parent.width; height: 1; color: Theme.hairline }
 
-        Text { text: qsTr("Force denoise (active when scale=1)"); color: "#b0b0b0"; font.pixelSize: 13 }
+        Text { text: qsTr("Force denoise (active when scale=1)"); color: Theme.textSecondary; font.pixelSize: 13 }
         Row { spacing: 6; anchors { left: parent.left; right: parent.right }
             Repeater {
                 model: root.denoiseModel
                 delegate: Rectangle {
                     width: 56; height: 32; radius: 4
-                    color: dHover.containsMouse ? "#33ffffff"
-                         : (root.denoiseQuality === modelData.value ? "#33ffcc00" : "transparent")
+                    color: dHover.containsMouse ? Theme.controlHover
+                         : (root.denoiseQuality === modelData.value ? Theme.accentSoft : "transparent")
                     Text { anchors.centerIn: parent
                         text: modelData.label
-                        color: root.denoiseQuality === modelData.value ? "#ffcc00" : "#e0e0e0"
+                        color: root.denoiseQuality === modelData.value ? Theme.accent : Theme.text
                         font.pixelSize: 13 }
                     MouseArea { id: dHover; anchors.fill: parent; hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
@@ -133,19 +133,19 @@ PopupBase {
             }
         }
 
-        Rectangle { width: parent.width; height: 1; color: "#0fffffff" }
+        Rectangle { width: parent.width; height: 1; color: Theme.hairline }
 
-        Text { text: qsTr("Frame interpolation"); color: "#b0b0b0"; font.pixelSize: 13 }
+        Text { text: qsTr("Frame interpolation"); color: Theme.textSecondary; font.pixelSize: 13 }
         Row { spacing: 6; anchors { left: parent.left; right: parent.right }
             Repeater {
                 model: root.frucModel
                 delegate: Rectangle {
                     width: 64; height: 32; radius: 4
-                    color: fHover.containsMouse ? "#33ffffff"
-                         : (root.frucFps === modelData.value ? "#33ffcc00" : "transparent")
+                    color: fHover.containsMouse ? Theme.controlHover
+                         : (root.frucFps === modelData.value ? Theme.accentSoft : "transparent")
                     Text { anchors.centerIn: parent
                         text: modelData.label
-                        color: root.frucFps === modelData.value ? "#ffcc00" : "#e0e0e0"
+                        color: root.frucFps === modelData.value ? Theme.accent : Theme.text
                         font.pixelSize: 13 }
                     MouseArea { id: fHover; anchors.fill: parent; hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
@@ -158,10 +158,10 @@ PopupBase {
         // "Upscale quality" 排（Text/Row/delegate 的尺寸、配色、字体）；
         // 仅排标题、绑定属性与 MouseArea id 不同。RIFE 无 mode → 整排隐藏
         //（可见性绑定 frucQualityAvailable，隐藏项不参与 Column 布局）。
-        Rectangle { width: parent.width; height: 1; color: "#0fffffff"
+        Rectangle { width: parent.width; height: 1; color: Theme.hairline
             visible: root.frucQualityAvailable }
 
-        Text { text: qsTr("Interpolation quality"); color: "#b0b0b0"; font.pixelSize: 13
+        Text { text: qsTr("Interpolation quality"); color: Theme.textSecondary; font.pixelSize: 13
             visible: root.frucQualityAvailable }
         Row { spacing: 6; anchors { left: parent.left; right: parent.right }
             visible: root.frucQualityAvailable
@@ -169,11 +169,11 @@ PopupBase {
                 model: root.frucQualityModel
                 delegate: Rectangle {
                     width: 70; height: 32; radius: 4
-                    color: fqHover.containsMouse ? "#33ffffff"
-                         : (root.frucQuality === modelData.value ? "#33ffcc00" : "transparent")
+                    color: fqHover.containsMouse ? Theme.controlHover
+                         : (root.frucQuality === modelData.value ? Theme.accentSoft : "transparent")
                     Text { anchors.centerIn: parent
                         text: modelData.label
-                        color: root.frucQuality === modelData.value ? "#ffcc00" : "#e0e0e0"
+                        color: root.frucQuality === modelData.value ? Theme.accent : Theme.text
                         font.pixelSize: 13 }
                     MouseArea { id: fqHover; anchors.fill: parent; hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
@@ -185,10 +185,10 @@ PopupBase {
         // ── 输出帧率上限（仅 VFG 分支可见）：markup/样式复用上面的
         // "Interpolation quality" 排。语义 = 以当前倍率插帧后帧率超过它就
         // 直通（不是性能自动降级）；RIFE 无此概念 → 整排隐藏。
-        Rectangle { width: parent.width; height: 1; color: "#0fffffff"
+        Rectangle { width: parent.width; height: 1; color: Theme.hairline
             visible: root.frucMaxFpsAvailable }
 
-        Text { text: qsTr("Max interpolation frame rate"); color: "#b0b0b0"; font.pixelSize: 13
+        Text { text: qsTr("Max interpolation frame rate"); color: Theme.textSecondary; font.pixelSize: 13
             visible: root.frucMaxFpsAvailable }
         Row { spacing: 6; anchors { left: parent.left; right: parent.right }
             visible: root.frucMaxFpsAvailable
@@ -196,11 +196,11 @@ PopupBase {
                 model: root.frucMaxFpsModel
                 delegate: Rectangle {
                     width: 70; height: 32; radius: 4
-                    color: fmHover.containsMouse ? "#33ffffff"
-                         : (root.frucMaxFps === modelData.value ? "#33ffcc00" : "transparent")
+                    color: fmHover.containsMouse ? Theme.controlHover
+                         : (root.frucMaxFps === modelData.value ? Theme.accentSoft : "transparent")
                     Text { anchors.centerIn: parent
                         text: modelData.label
-                        color: root.frucMaxFps === modelData.value ? "#ffcc00" : "#e0e0e0"
+                        color: root.frucMaxFps === modelData.value ? Theme.accent : Theme.text
                         font.pixelSize: 13 }
                     MouseArea { id: fmHover; anchors.fill: parent; hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
@@ -214,9 +214,9 @@ PopupBase {
         // 但总量控制留在一级弹窗。生效条件 = 总开关 ∧ HDR10 上屏 ∧ 内容 SDR，
         // 所以开关打开后在 SDR 屏/SDR 输出下也不会有画面变化 —— 用下面一行小字
         // 说清"现在到底有没有在跑"。
-        Rectangle { width: parent.width; height: 1; color: "#0fffffff" }
+        Rectangle { width: parent.width; height: 1; color: Theme.hairline }
 
-        Text { text: qsTr("SDR → HDR10"); color: "#b0b0b0"; font.pixelSize: 13 }
+        Text { text: qsTr("SDR → HDR10"); color: Theme.textSecondary; font.pixelSize: 13 }
         Row {
             spacing: 6
             anchors { left: parent.left; right: parent.right }

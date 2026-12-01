@@ -1,4 +1,5 @@
 import QtQuick
+import "."
 
 /// HotKeys 列表的一行：固定宽度的键名列 + 纯文本状态/说明。
 /// 状态只用颜色区分（选中 #ffcc00，未选 #e0e0e0），不用按钮，避免破坏
@@ -18,7 +19,7 @@ Item {
         id: flash
         anchors.fill: parent
         radius: 5
-        color: "#ffcc00"
+        color: Theme.accent
         opacity: 0
     }
     Row {
@@ -29,7 +30,7 @@ Item {
         Text {
             width: root.keyWidth
             text: root.keyText
-            color: "#ffcc00"
+            color: Theme.accent
             font.pixelSize: root.fontPixelSize
             font.family: "monospace"
             font.bold: true
@@ -38,7 +39,7 @@ Item {
         Text {
             visible: root.actionText !== ""
             text: root.actionText
-            color: "#e0e0e0"
+            color: Theme.text
             font.pixelSize: root.fontPixelSize
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -46,7 +47,7 @@ Item {
             model: root.actionText === "" ? root.options : []
             delegate: Text {
                 text: modelData
-                color: index === root.current ? "#ffcc00" : "#e0e0e0"
+                color: index === root.current ? Theme.accent : Theme.text
                 font.pixelSize: root.fontPixelSize
                 anchors.verticalCenter: parent.verticalCenter
             }

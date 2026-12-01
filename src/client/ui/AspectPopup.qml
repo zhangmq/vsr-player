@@ -28,14 +28,14 @@ PopupBase {
     ]
 
     Column { spacing: 4; anchors { left: parent.left; right: parent.right }
-        Text { text: qsTr("Aspect ratio"); color: "#b0b0b0"; font.pixelSize: 13 }
+        Text { text: qsTr("Aspect ratio"); color: Theme.textSecondary; font.pixelSize: 13 }
         Repeater {
             model: root.aspectModel
             delegate: Rectangle { width: parent.width; height: 36; radius: 4
-                color: aHover.containsMouse ? "#33ffffff" : "transparent"
+                color: aHover.containsMouse ? Theme.controlHover : "transparent"
                 Text { anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
                     text: modelData.label
-                    color: root.aspect === modelData.value ? "#ffcc00" : "#e0e0e0"; font.pixelSize: 13 }
+                    color: root.aspect === modelData.value ? Theme.accent : Theme.text; font.pixelSize: 13 }
                 MouseArea { id: aHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: root.aspectPicked(modelData.value) }
             }

@@ -1,4 +1,5 @@
 import QtQuick
+import "components"
 
 /// 进度条悬停预览：缩略图 + 时间（底部）+ 章节名（顶部）。
 ///
@@ -95,7 +96,7 @@ Item {
             top: parent.top
         }
         height: chapterLabel.implicitHeight + 2 * root.capPadY
-        color: "#4d000000"     // 半透明黑（30% 不透明；用户 2026-11-30 要求再透）
+        color: Theme.imageOverlay     // 半透明黑（30% 不透明；用户 2026-11-30 要求再透）
 
         Text {
             id: chapterLabel
@@ -107,7 +108,7 @@ Item {
                 bottomMargin: root.capPadY
             }
             text: root.chapter
-            color: "#e0e0e0"
+            color: Theme.text
             font.pixelSize: 13
             horizontalAlignment: Text.AlignLeft
             verticalAlignment: Text.AlignVCenter
@@ -120,7 +121,7 @@ Item {
     Rectangle {
         id: captionBar
         visible: root.hasImage
-        color: "#000000"
+        color: Theme.black
         // 宽度按文字自然宽度取，但不超过图片宽（超过就交给 elide）
         width: Math.min(root.width, caption.implicitWidth + 2 * root.capPadX)
         height: caption.implicitHeight + 2 * root.capPadY
@@ -137,7 +138,7 @@ Item {
                 bottomMargin: root.capPadY
             }
             text: root.timeText
-            color: "#e0e0e0"
+            color: Theme.text
             font.pixelSize: 13
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -150,14 +151,14 @@ Item {
     Rectangle {
         visible: !root.hasImage
         anchors.fill: parent
-        color: "#d9111111"; radius: 4
-        border { width: 1; color: "#22ffffff" }
+        color: Theme.surface; radius: 4
+        border { width: 1; color: Theme.divider }
 
         Text {
             id: bubbleLabel
             anchors.centerIn: parent
             text: root.bubbleText
-            color: "#e0e0e0"
+            color: Theme.text
             font.pixelSize: 13
         }
     }

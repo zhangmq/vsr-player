@@ -484,57 +484,57 @@
 <context>
     <name>IdleScreen</name>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="112"/>
+        <location filename="../ui/IdleScreen.qml" line="113"/>
         <source>Cannot play</source>
         <translation>无法播放</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="111"/>
+        <location filename="../ui/IdleScreen.qml" line="112"/>
         <source>Empty folder</source>
         <translation>空文件夹</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="108"/>
+        <location filename="../ui/IdleScreen.qml" line="109"/>
         <source>Opening…</source>
         <translation>正在打开…</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="113"/>
+        <location filename="../ui/IdleScreen.qml" line="114"/>
         <source>Drop files here</source>
         <translation>把文件拖到这里</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="121"/>
+        <location filename="../ui/IdleScreen.qml" line="122"/>
         <source>or open with</source>
         <translation>或使用下面的方式打开</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="133"/>
+        <location filename="../ui/IdleScreen.qml" line="134"/>
         <source>Open file…</source>
         <translation>打开文件…</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="139"/>
+        <location filename="../ui/IdleScreen.qml" line="140"/>
         <source>Open folder…</source>
         <translation>打开文件夹…</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="145"/>
+        <location filename="../ui/IdleScreen.qml" line="146"/>
         <source>Open URL…</source>
         <translation>打开 URL…</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="152"/>
+        <location filename="../ui/IdleScreen.qml" line="153"/>
         <source>Retry</source>
         <translation>重试</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="159"/>
+        <location filename="../ui/IdleScreen.qml" line="160"/>
         <source>Continue last session</source>
         <translation>继续上次播放</translation>
     </message>
     <message>
-        <location filename="../ui/IdleScreen.qml" line="159"/>
+        <location filename="../ui/IdleScreen.qml" line="160"/>
         <source>Space</source>
         <translation>空格</translation>
     </message>
@@ -542,7 +542,7 @@
 <context>
     <name>ParamSliderRow</name>
     <message>
-        <location filename="../ui/components/ParamSliderRow.qml" line="70"/>
+        <location filename="../ui/components/ParamSliderRow.qml" line="71"/>
         <source>Reset</source>
         <translation>重置</translation>
     </message>
@@ -759,12 +759,12 @@
         <translation>清空播放列表</translation>
     </message>
     <message>
-        <location filename="../ui/PlaylistPanel.qml" line="162"/>
+        <location filename="../ui/PlaylistPanel.qml" line="163"/>
         <source> (empty folder)</source>
         <translation>（空文件夹）</translation>
     </message>
     <message>
-        <location filename="../ui/PlaylistPanel.qml" line="163"/>
+        <location filename="../ui/PlaylistPanel.qml" line="164"/>
         <source> (unplayable)</source>
         <translation>（无法播放）</translation>
     </message>
@@ -865,7 +865,7 @@
 <context>
     <name>SeekPreview</name>
     <message>
-        <location filename="../ui/SeekPreview.qml" line="53"/>
+        <location filename="../ui/SeekPreview.qml" line="54"/>
         <source>Thumbnail unavailable</source>
         <translation>无法获取缩略图</translation>
     </message>
@@ -873,12 +873,12 @@
 <context>
     <name>SegToggle</name>
     <message>
-        <location filename="../ui/components/SegToggle.qml" line="9"/>
+        <location filename="../ui/components/SegToggle.qml" line="10"/>
         <source>Off</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../ui/components/SegToggle.qml" line="10"/>
+        <location filename="../ui/components/SegToggle.qml" line="11"/>
         <source>On</source>
         <translation>开启</translation>
     </message>
@@ -899,102 +899,102 @@
 <context>
     <name>StereoHotkeyHelp</name>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="54"/>
+        <location filename="../StereoHotkeyHelp.qml" line="58"/>
         <source>HotKeys</source>
         <translation>热键</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="70"/>
+        <location filename="../StereoHotkeyHelp.qml" line="74"/>
         <source>Toggle HotKeys Help</source>
         <translation>显示/隐藏热键帮助</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="75"/>
+        <location filename="../StereoHotkeyHelp.qml" line="79"/>
         <source>Side-by-Side</source>
         <translation>左右并排</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="75"/>
+        <location filename="../StereoHotkeyHelp.qml" line="79"/>
         <source>Top-and-Bottom</source>
         <translation>上下并列</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="82"/>
+        <location filename="../StereoHotkeyHelp.qml" line="86"/>
         <source>Normal Eyes</source>
         <translation>正常眼序</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="82"/>
+        <location filename="../StereoHotkeyHelp.qml" line="86"/>
         <source>Swapped Eyes</source>
         <translation>交换眼序</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="83"/>
+        <location filename="../StereoHotkeyHelp.qml" line="87"/>
         <source>Left Eye</source>
         <translation>左眼</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="83"/>
+        <location filename="../StereoHotkeyHelp.qml" line="87"/>
         <source>Right Eye</source>
         <translation>右眼</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="90"/>
+        <location filename="../StereoHotkeyHelp.qml" line="94"/>
         <source>Full</source>
         <translation>全</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="90"/>
+        <location filename="../StereoHotkeyHelp.qml" line="94"/>
         <source>Half</source>
         <translation>半</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="100"/>
+        <location filename="../StereoHotkeyHelp.qml" line="104"/>
         <source>Play / Pause</source>
         <translation>播放 / 暂停</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="105"/>
+        <location filename="../StereoHotkeyHelp.qml" line="109"/>
         <source>Seek -5s</source>
         <translation>快退 5 秒</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="110"/>
+        <location filename="../StereoHotkeyHelp.qml" line="114"/>
         <source>Seek +5s</source>
         <translation>快进 5 秒</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="115"/>
+        <location filename="../StereoHotkeyHelp.qml" line="119"/>
         <source>Seek -10s</source>
         <translation>快退 10 秒</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="120"/>
+        <location filename="../StereoHotkeyHelp.qml" line="124"/>
         <source>Seek +10s</source>
         <translation>快进 10 秒</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="125"/>
+        <location filename="../StereoHotkeyHelp.qml" line="129"/>
         <source>Volume up</source>
         <translation>音量 +</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="130"/>
+        <location filename="../StereoHotkeyHelp.qml" line="134"/>
         <source>Volume down</source>
         <translation>音量 -</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="135"/>
+        <location filename="../StereoHotkeyHelp.qml" line="139"/>
         <source>No override</source>
         <translation>不覆盖</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="143"/>
+        <location filename="../StereoHotkeyHelp.qml" line="147"/>
         <source>Previous</source>
         <translation>上一个</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="148"/>
+        <location filename="../StereoHotkeyHelp.qml" line="152"/>
         <source>Next</source>
         <translation>下一个</translation>
     </message>
@@ -1002,22 +1002,22 @@
 <context>
     <name>StereoMessage</name>
     <message>
-        <location filename="../ui/StereoMessage.qml" line="23"/>
+        <location filename="../ui/StereoMessage.qml" line="24"/>
         <source>Per-eye aspect %1</source>
         <translation>每眼比例 %1</translation>
     </message>
     <message>
-        <location filename="../ui/StereoMessage.qml" line="24"/>
+        <location filename="../ui/StereoMessage.qml" line="25"/>
         <source>Aspect %1</source>
         <translation>画面比例 %1</translation>
     </message>
     <message>
-        <location filename="../ui/StereoMessage.qml" line="31"/>
+        <location filename="../ui/StereoMessage.qml" line="32"/>
         <source>Per-eye aspect: no override</source>
         <translation>每眼比例：不覆盖</translation>
     </message>
     <message>
-        <location filename="../ui/StereoMessage.qml" line="31"/>
+        <location filename="../ui/StereoMessage.qml" line="32"/>
         <source>Aspect: no override</source>
         <translation>画面比例：不覆盖</translation>
     </message>
@@ -1150,54 +1150,54 @@
 <context>
     <name>main</name>
     <message>
-        <location filename="../main.qml" line="576"/>
+        <location filename="../main.qml" line="577"/>
         <source>Open media</source>
         <translation>打开媒体</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="588"/>
+        <location filename="../main.qml" line="589"/>
         <source>Audio files (*.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>音频文件 (*.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="580"/>
-        <location filename="../main.qml" line="589"/>
+        <location filename="../main.qml" line="581"/>
+        <location filename="../main.qml" line="590"/>
         <source>Subtitle files (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</source>
         <translation>字幕文件 (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="567"/>
+        <location filename="../main.qml" line="568"/>
         <source>Add folder to playlist</source>
         <translation>追加文件夹到播放列表</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="568"/>
+        <location filename="../main.qml" line="569"/>
         <source>Open folder</source>
         <translation>打开文件夹</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="581"/>
-        <location filename="../main.qml" line="590"/>
+        <location filename="../main.qml" line="582"/>
+        <location filename="../main.qml" line="591"/>
         <source>All files (*)</source>
         <translation>所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="583"/>
+        <location filename="../main.qml" line="584"/>
         <source>Media files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>媒体文件 (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="584"/>
+        <location filename="../main.qml" line="585"/>
         <source>Video files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</source>
         <translation>视频文件 (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="587"/>
+        <location filename="../main.qml" line="588"/>
         <source>Blu-ray images (*.iso)</source>
         <translation>蓝光镜像 (*.iso)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="776"/>
+        <location filename="../main.qml" line="777"/>
         <source>请戴上眼镜观看</source>
         <translation>请戴上眼镜观看</translation>
     </message>

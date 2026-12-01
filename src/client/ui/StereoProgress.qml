@@ -6,6 +6,7 @@
 //
 // 触发源 = viewModel.seekNudged()（只有快捷键路径发；拖进度条走 seekAbsolute 不发）。
 import QtQuick
+import "components"
 
 Item {
     id: root
@@ -55,9 +56,9 @@ Item {
                 width: 300
                 height: 56
                 radius: 10
-                color: "#cc111111"
+                color: Theme.surfaceOsd
                 border.width: 1
-                border.color: "#33ffffff"
+                border.color: Theme.controlHover
 
                 Row {
                     anchors.centerIn: parent
@@ -67,7 +68,7 @@ Item {
                         width: 150
                         height: 6
                         radius: 3
-                        color: "#44ffffff"
+                        color: Theme.track
                         anchors.verticalCenter: parent.verticalCenter
 
                         Rectangle {
@@ -75,12 +76,12 @@ Item {
                                 ? Math.max(0, Math.min(1, root.position / root.duration)) : 0)
                             height: 6
                             radius: 3
-                            color: "#e0e0e0"
+                            color: Theme.text
                         }
                     }
                     Text {
                         text: root.fmt(root.position) + " / " + root.fmt(root.duration)
-                        color: "#e0e0e0"
+                        color: Theme.text
                         font.pixelSize: 13
                         anchors.verticalCenter: parent.verticalCenter
                     }

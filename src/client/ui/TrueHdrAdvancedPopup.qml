@@ -55,7 +55,7 @@ PopupBase {
 
         Text {
             text: qsTr("SDR → HDR10")
-            color: "#e0e0e0"; font.pixelSize: 14
+            color: Theme.text; font.pixelSize: 14
         }
 
         // ── Luminance：覆盖开关 + 滑块（覆盖关时滑块/Reset 禁用）─────────
@@ -64,7 +64,7 @@ PopupBase {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Target peak (Luminance)")
-                color: "#b0b0b0"; font.pixelSize: 13
+                color: Theme.textSecondary; font.pixelSize: 13
             }
             SegToggle {
                 value: root.lumOverride
@@ -123,7 +123,7 @@ PopupBase {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Debanding")
-                color: "#b0b0b0"; font.pixelSize: 13
+                color: Theme.textSecondary; font.pixelSize: 13
             }
             SegToggle {
                 value: root.debanding

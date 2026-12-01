@@ -20,7 +20,7 @@ PopupBase {
     Text {
         id: titleText
         anchors { left: parent.left; right: parent.right; top: parent.top }
-        text: qsTr("Open URL"); color: "#e0e0e0"; font.pixelSize: 13
+        text: qsTr("Open URL"); color: Theme.text; font.pixelSize: 13
     }
 
     TextField {
@@ -29,12 +29,12 @@ PopupBase {
         height: 34
         // 完全自绘（无系统主题残留）
         font.pixelSize: 13
-        color: "#e0e0e0"
-        placeholderTextColor: "#808080"
-        selectionColor: "#33ffcc00"
-        selectedTextColor: "#e0e0e0"
+        color: Theme.text
+        placeholderTextColor: Theme.textMuted
+        selectionColor: Theme.accentSoft
+        selectedTextColor: Theme.text
         leftPadding: 10; rightPadding: 10
-        background: Rectangle { color: "#33ffffff"; radius: 4 }
+        background: Rectangle { color: Theme.controlHover; radius: 4 }
         Keys.onReturnPressed: root.confirm()
         Keys.onEnterPressed: root.confirm()
         focus: true
@@ -45,16 +45,16 @@ PopupBase {
         spacing: 8
         Rectangle {
             width: 64; height: 30; radius: 4
-            color: okHover.containsMouse ? "#33ffffff" : "#33ffcc00"
-            Text { anchors.centerIn: parent; text: qsTr("Open"); color: "#ffcc00"; font.pixelSize: 13 }
+            color: okHover.containsMouse ? Theme.controlHover : Theme.accentSoft
+            Text { anchors.centerIn: parent; text: qsTr("Open"); color: Theme.accent; font.pixelSize: 13 }
             MouseArea { id: okHover; anchors.fill: parent; hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.confirm() }
         }
         Rectangle {
             width: 64; height: 30; radius: 4
-            color: cancelHover.containsMouse ? "#33ffffff" : "transparent"
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); color: "#e0e0e0"; font.pixelSize: 13 }
+            color: cancelHover.containsMouse ? Theme.controlHover : "transparent"
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); color: Theme.text; font.pixelSize: 13 }
             MouseArea { id: cancelHover; anchors.fill: parent; hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.close() }

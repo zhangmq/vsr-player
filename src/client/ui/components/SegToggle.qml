@@ -1,4 +1,5 @@
 import QtQuick
+import "."
 import QtQuick.Controls
 
 /// 两态分段开关（Off/On）——与 QualityPopup 里的档位行同款视觉
@@ -24,12 +25,12 @@ Item {
                      { label: root.onLabel,  v: true } ]
             delegate: Rectangle {
                 width: 56; height: 32; radius: 4
-                color: tgHover.containsMouse ? "#33ffffff"
-                     : (root.value === modelData.v ? "#33ffcc00" : "transparent")
+                color: tgHover.containsMouse ? Theme.controlHover
+                     : (root.value === modelData.v ? Theme.accentSoft : "transparent")
                 Text {
                     anchors.centerIn: parent
                     text: modelData.label
-                    color: root.value === modelData.v ? "#ffcc00" : "#e0e0e0"
+                    color: root.value === modelData.v ? Theme.accent : Theme.text
                     font.pixelSize: 13
                 }
                 MouseArea {

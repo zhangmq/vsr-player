@@ -7,6 +7,7 @@
 //
 // 触发源 = viewModel.toastFlashed(text)（KeyRouter 在档位快捷键里发）。
 import QtQuick
+import "components"
 
 Item {
     id: root
@@ -51,14 +52,14 @@ Item {
                 width: msg.implicitWidth + 32
                 height: 56
                 radius: 6
-                color: "#dd202020"
+                color: Theme.surfaceRaised
                 border.width: 1
-                border.color: "#33ffffff"
+                border.color: Theme.controlHover
                 Text {
                     id: msg
                     anchors.centerIn: parent
                     text: root.text
-                    color: "#e0e0e0"
+                    color: Theme.text
                     font.pixelSize: 18
                 }
             }
