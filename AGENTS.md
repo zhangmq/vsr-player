@@ -477,6 +477,37 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 - **UI**：`QualityPopup` 只放开关 + Advanced（`mdi-tune`）→ `TrueHdrAdvancedPopup` 四条 slider + Reset、Debanding 两态；Reset = SDK 默认，Luminance 例外（回面板峰值）；Luminance 有 Auto/Manual 覆盖（Auto 跟面板）。持久化键 `upHdrEnabled/LumOverride/Luminance/Saturation/Contrast/MiddleGray/Debanding`。
 - ⚠ **同步 mpv API 死锁**：`mpv_set_property` 等 core dispatch lock，软解 + `vo=libmpv` 直渲时若 core 卡在等 DR 图像会循环死锁（gdb 实证）。已修：`setHdrTarget` 幂等 + 首帧 `reevaluate` 排队到 GUI 线程；**软解片源做 HDR 切换验收必须覆盖这一格**。
 
+### 界面层级（z）约定（2026-12-01）
+
+窗口内是普通 Item，弹窗/工具提示是 **Popup**（渲染在窗口 overlay 里，只和彼此按 `Popup.z` 排序；
+普通 Item 的 z 不参与这个比较）。**同 z 的兄弟按声明顺序**：后声明的画在上面。
+
+窗口内 Item（`main.qml`）：
+
+| z | 内容 |
+|---|---|
+| 0 | Video，以及 `uiLayer` 里的 chrome：TopBar、CenterPlayBtn、IdleScreen、BottomBar（SeekPreview 是 BottomBar 的子项）——它们之间只靠声明顺序 |
+| 90 | **所有 OSD 同一层**：3D 控制提示、3D 管线 OSD、消息 OSD（2D/3D）、音量 OSD、Toast（2D/3D）、进度 OSD |
+| 100 | 3D 热键帮助（全屏面板；只有它需要压在其它 OSD 之上） |
+
+Popup（窗口 overlay，按 `Popup.z` 排序）：
+
+| z | 内容 |
+|---|---|
+| 0 | `PopupBase` 子类（音量/画质/TrueHDR/Speed/Aspect/Url/About/StereoPicker）、ContextMenu 与它的二级面板（二级靠"后打开"叠在主菜单上） |
+| 10 | `PlaylistPanel`（Drawer） |
+| **100** | **所有 `ToolTip`**（`IconButton` 的、播放列表条目路径的） |
+
+规则：
+
+- **工具提示永远高于面板**。Popup 默认 z=0，而播放列表面板是 z=10 → 默认值的 tooltip 会被面板
+  盖住（2026-12-01 用户报"播放列表条目的 tooltip 被播放列表本身遮挡"），所以两处 ToolTip 都显式写
+  `z: 100`。
+- **同类浮层不要为细微差别拆 z**（2026-12-01 用户要求）：以前 OSD 分成 97/98/99，实际它们从不同时
+  争同一块区域，纯属噪音——现在统一 90，顺序由声明顺序决定。只有"全屏帮助"这种确实要压在所有 OSD
+  之上的才单独给一层（100）。
+- 新增面板/浮层设 z 时，检查 tooltip 的 z 是否仍比它高。
+
 ### 渲染循环（Qt Quick）
 
 - **纯请求驱动**：mpv update callback（按帧率推送；无活动时完全静默）→ QueuedConnection → 条件 requestRender（`mpv_->update() > 0 || renderRequested_`）→ updatePaintNode → render + reportSwap + vkQueueWaitIdle。**无心跳/无自主循环**——旧文档的"200ms 心跳"模型已证伪。

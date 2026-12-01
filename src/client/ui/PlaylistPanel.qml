@@ -201,6 +201,11 @@ Drawer {
                         // palette）且无法自绘——改显式实例（样式自带 parent 上方
                         // 居中定位；reuseItems 复用下实例数 = 可见项数，可接受）
                         ToolTip {
+                            // ⚠ 层级：ToolTip 是窗口 overlay 里的 Popup，和面板
+                            // 自己（Drawer z:10）按 Popup.z 比较。默认 z=0 会被
+                            // 面板盖住（2026-12-01 用户报"tooltip 被播放列表
+                            // 遮挡"）——工具提示一律 z=100，高于所有面板。
+                            z: 100
                             visible: plMouse.containsMouse
                             text: model.path; delay: 600
                             background: Rectangle { color: "#d9111111"; radius: 4

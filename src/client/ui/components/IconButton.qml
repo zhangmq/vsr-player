@@ -37,6 +37,9 @@ Item {
     }
     HoverHandler { id: ibHover }
     ToolTip {
+        // ⚠ 层级：ToolTip 是 Popup，在窗口 overlay 里按 Popup.z 排序；默认 0
+        // 会被面板（PlaylistPanel Drawer z:10）盖住。工具提示一律 z=100。
+        z: 100
         visible: ibHover.hovered && tooltip !== ""; text: tooltip
         delay: 600; font.pixelSize: 13
         background: Rectangle { color: "#d9111111"; radius: 4; border { width: 1; color: "#22ffffff" } }
