@@ -40,12 +40,12 @@ PopupBase {
             from: 0; to: 100; live: true
             onMoved: root.volAdjusted(value / 100.0)
             onPressedChanged: if (!pressed) viewModel.persistVolume()
-            handle: Rectangle { implicitWidth: 14; implicitHeight: 14; radius: 7; color: "#ffffff"
+            handle: Rectangle { implicitWidth: 14; implicitHeight: 14; radius: 7; color: Theme.textStrong
                 x: parent.leftPadding + parent.availableWidth / 2 - width / 2
                 y: parent.topPadding + parent.visualPosition * (parent.availableHeight - height) }
-            background: Rectangle { implicitWidth: 4; color: "#44ffffff"; radius: 2
+            background: Rectangle { implicitWidth: 4; color: Theme.track; radius: 2
                 anchors.horizontalCenter: parent.horizontalCenter
-                Rectangle { width: 4; radius: 2; color: "#e0e0e0"
+                Rectangle { width: 4; radius: 2; color: Theme.text
                     anchors.bottom: parent.bottom
                     height: parent.height * volSlider.position } }
         }

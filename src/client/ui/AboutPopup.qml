@@ -47,16 +47,16 @@ PopupBase {
                 spacing: 6
                 Text {
                     text: qsTr("VSR Player")
-                    color: "#e0e0e0"; font.pixelSize: 18
+                    color: Theme.text; font.pixelSize: 18
                 }
                 Text {
                     text: qsTr("Version %1").arg(appVersion)
-                    color: "#b0b0b0"; font.pixelSize: 13
+                    color: Theme.textSecondary; font.pixelSize: 13
                 }
             }
         }
 
-        Rectangle { width: parent.width; height: 1; color: "#0fffffff" }
+        Rectangle { width: parent.width; height: 1; color: Theme.hairline }
 
         /// 信息表：两列（label / value），列宽按内容自动对齐。
         Grid {
@@ -64,10 +64,10 @@ PopupBase {
             columnSpacing: 16
             rowSpacing: 8
 
-            Text { text: qsTr("License"); color: "#b0b0b0"; font.pixelSize: 13 }
-            Text { text: root.licenseId; color: "#e0e0e0"; font.pixelSize: 13 }
+            Text { text: qsTr("License"); color: Theme.textSecondary; font.pixelSize: 13 }
+            Text { text: root.licenseId; color: Theme.text; font.pixelSize: 13 }
 
-            Text { text: qsTr("Repository"); color: "#b0b0b0"; font.pixelSize: 13 }
+            Text { text: qsTr("Repository"); color: Theme.textSecondary; font.pixelSize: 13 }
             // 点击区包一层 Item：MouseArea 不能直接 `anchors.fill` 填满 Row
             //（Grid/Row 里的 fill 会与 Row 的隐式尺寸互相依赖 → 整格算成 0 宽，
             //  实测这一行完全不渲染），所以先给外层 Item 明确的隐式尺寸。
@@ -81,13 +81,13 @@ PopupBase {
                     spacing: 6
                     Text {
                         text: root.repoUrl
-                        color: repoHover.containsMouse ? "#ffcc00" : "#e0e0e0"
+                        color: repoHover.containsMouse ? Theme.accent : Theme.text
                         font.pixelSize: 13
                     }
                     Text {
                         font.family: iconFont; font.pixelSize: 13
                         text: "󰏌"          // mdi-open-in-new U+F03CC
-                        color: repoHover.containsMouse ? "#ffcc00" : "#808080"
+                        color: repoHover.containsMouse ? Theme.accent : Theme.textMuted
                         renderType: Text.NativeRendering
                     }
                 }

@@ -19,7 +19,7 @@ Item {
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: 48
         gradient: Gradient {
-            GradientStop { position: 0.0; color: "#cc000000" }
+            GradientStop { position: 0.0; color: Theme.scrim }
             GradientStop { position: 1.0; color: "transparent" }
         }
         opacity: root.overlaysVisible ? 1.0 : 0.0
@@ -28,7 +28,7 @@ Item {
         Text {
             anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
             font.pixelSize: 13; elide: Text.ElideRight
-            color: "#e0e0e0"
+            color: Theme.text
             text: {
                 if (root.videoInfo) return root.videoInfo
                 return qsTr("VSR Player")

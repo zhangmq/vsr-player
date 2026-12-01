@@ -4,6 +4,7 @@
 // 2D 一份，3D 左右眼各一份（带和帮助面板相同的 ±12px 交叉视差）。
 // 只在音量变化时短暂显示，与 helpVisible 完全无关。
 import QtQuick
+import "components"
 
 Item {
     id: root
@@ -49,9 +50,9 @@ Item {
                 width: 300
                 height: 56
                 radius: 10
-                color: "#cc111111"
+                color: Theme.surfaceOsd
                 border.width: 1
-                border.color: "#33ffffff"
+                border.color: Theme.controlHover
 
                 Row {
                     anchors.centerIn: parent
@@ -59,7 +60,7 @@ Item {
 
                     Text {
                         text: root.muted ? "󰖁" : "󰕾"
-                        color: "#e0e0e0"
+                        color: Theme.text
                         font.family: iconFont
                         font.pixelSize: 26
                         // 固定宽度：两个字形推进宽度不一定相同，否则整行会左右跳
@@ -71,19 +72,19 @@ Item {
                         width: 170
                         height: 6
                         radius: 3
-                        color: "#44ffffff"
+                        color: Theme.track
                         anchors.verticalCenter: parent.verticalCenter
 
                         Rectangle {
                             width: parent.width * Math.max(0, Math.min(1, root.volume))
                             height: 6
                             radius: 3
-                            color: "#e0e0e0"
+                            color: Theme.text
                         }
                     }
                     Text {
                         text: Math.round(root.volume * 100) + "%"
-                        color: "#e0e0e0"
+                        color: Theme.text
                         font.pixelSize: 13
                         // 固定宽度 + 右对齐："5%" → "100%" 时 Row 宽度不变，
                         // 图标与进度条不会跟着百分比位数左右移动（用户 2026-11-24 报）。

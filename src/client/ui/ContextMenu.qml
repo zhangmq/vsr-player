@@ -1210,8 +1210,8 @@ PopupBase {
     onHeightChanged: root.reclamp()
 
     background: Rectangle {
-        color: "#d9111111"; radius: 8
-        border { width: 1; color: "#22ffffff" }
+        color: Theme.surface; radius: 8
+        border { width: 1; color: Theme.divider }
     }
 
     // ── 二级面板的一行（分组标题 / 分隔线 / 普通项 / 动作项）──────────────
@@ -1230,12 +1230,12 @@ PopupBase {
         Rectangle {
             anchors.fill: parent
             color: !isHeader && !isSep && root.subVisible && subRow.rowIndex === root.subCurrentIndex
-                   ? "#33ffffff" : "transparent"
+                   ? Theme.controlHover : "transparent"
         }
         Rectangle {
             visible: isSep
             anchors { left: parent.left; leftMargin: 8; right: parent.right; rightMargin: 8 }
-            height: 1; color: "#22ffffff"
+            height: 1; color: Theme.divider
         }
         // 右侧快捷键提示（「打开…」展开后的 Ctrl+O 等；主菜单同款灰字）
         Text {
@@ -1243,7 +1243,7 @@ PopupBase {
             anchors { right: parent.right; rightMargin: subRow.cur ? 28 : 12
                       verticalCenter: parent.verticalCenter }
             text: (row && row.hint) || ""
-            color: "#808080"; font.pixelSize: 13
+            color: Theme.textMuted; font.pixelSize: 13
             visible: !isSep && !isHeader && text !== ""
         }
         Text {
@@ -1252,7 +1252,7 @@ PopupBase {
                       rightMargin: subHint.visible ? 10 : (subRow.cur ? 28 : 12)
                       verticalCenter: parent.verticalCenter }
             text: isSep ? "" : (isHeader ? row.header : (row.label || ""))
-            color: isHeader ? "#808080" : (subRow.cur ? "#ffcc00" : "#e0e0e0")
+            color: isHeader ? Theme.textMuted : (subRow.cur ? Theme.accent : Theme.text)
             font.pixelSize: 13
             elide: Text.ElideRight
             visible: !isSep
@@ -1260,7 +1260,7 @@ PopupBase {
         Text {
             anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
             font.family: iconFont; font.pixelSize: 14; text: "󰄬"
-            color: "#ffcc00"; visible: subRow.cur
+            color: Theme.accent; visible: subRow.cur
             renderType: Text.NativeRendering
         }
         // 悬停：把本行设成面板的当前行（高亮由 subCurrentIndex 驱动，
@@ -1308,7 +1308,7 @@ PopupBase {
                     font.family: iconFont; font.pixelSize: 12
                     text: "󱨊"; renderType: Text.NativeRendering
                     color: mainFlick.contentY > 0
-                           ? (upMain.containsMouse ? "#e0e0e0" : "#b0b0b0") : "#505050"
+                           ? (upMain.containsMouse ? Theme.text : Theme.textSecondary) : Theme.textDisabled
                 }
                 MouseArea {
                     id: upMain
@@ -1359,20 +1359,20 @@ PopupBase {
                                 anchors.fill: parent
                                 color: !isSep && !isHeader && usable
                                        && index === root.currentIndex && root.currentIndex >= 0
-                                       ? "#33ffffff" : "transparent"
+                                       ? Theme.controlHover : "transparent"
                                 visible: !isSep
                             }
                             // 分隔线（sep 行）
                             Rectangle {
                                 anchors { left: parent.left; leftMargin: 10; right: parent.right; rightMargin: 10 }
-                                height: 1; color: "#22ffffff"; visible: isSep
+                                height: 1; color: Theme.divider; visible: isSep
                             }
                             // 一级分组标题（与二级面板的分组标题同款：灰字、不可点）
                             Text {
                                 anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
                                 visible: isHeader
                                 text: modelData.header || ""
-                                color: "#808080"
+                                color: Theme.textMuted
                                 font.pixelSize: 13
                             }
                             // 左侧标签：右边界锚到右侧控件（hint / 延迟控件）的左缘，
@@ -1393,12 +1393,12 @@ PopupBase {
                                     id: iconText
                                     font.family: iconFont; font.pixelSize: 16
                                     text: modelData.icon || ""
-                                    color: usable ? "#e0e0e0" : "#5a5a5a"; visible: text !== ""
+                                    color: usable ? Theme.text : Theme.textDisabled; visible: text !== ""
                                     renderType: Text.NativeRendering
                                 }
                                 Text {
                                     text: modelData.text || ""
-                                    color: usable ? "#e0e0e0" : "#5a5a5a"; font.pixelSize: 13
+                                    color: usable ? Theme.text : Theme.textDisabled; font.pixelSize: 13
                                     width: Math.max(0, labelRow.width -
                                                     (iconText.visible ? iconText.width + labelRow.spacing : 0))
                                     elide: Text.ElideRight
@@ -1414,7 +1414,7 @@ PopupBase {
                                 anchors.margins: -4
                                 radius: 6
                                 color: "transparent"
-                                border { width: 1; color: "#ffcc00" }
+                                border { width: 1; color: Theme.accent }
                             }
                             Row {
                                 id: delayCtl
@@ -1427,7 +1427,7 @@ PopupBase {
                                     Text {
                                         anchors.centerIn: parent
                                         font.family: iconFont; font.pixelSize: 14; text: "󰍴"
-                                        color: "#e0e0e0"; renderType: Text.NativeRendering
+                                        color: Theme.text; renderType: Text.NativeRendering
                                     }
                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                         onClicked: root.delayNudge(modelData.kind, -0.05) }
@@ -1436,7 +1436,7 @@ PopupBase {
                                     width: 64; horizontalAlignment: Text.AlignHCenter
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: root.delayText(root.delayValue(modelData.kind))
-                                    color: root.delayMs(modelData.kind) !== 0 ? "#ffcc00" : "#e0e0e0"
+                                    color: root.delayMs(modelData.kind) !== 0 ? Theme.accent : Theme.text
                                     font.pixelSize: 13
                                 }
                                 Item {   // +
@@ -1444,13 +1444,13 @@ PopupBase {
                                     Text {
                                         anchors.centerIn: parent
                                         font.family: iconFont; font.pixelSize: 14; text: "󰐕"
-                                        color: "#e0e0e0"; renderType: Text.NativeRendering
+                                        color: Theme.text; renderType: Text.NativeRendering
                                     }
                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                         onClicked: root.delayNudge(modelData.kind, 0.05) }
                                 }
                                 Rectangle {   // 分隔线
-                                    width: 1; height: 16; color: "#0fffffff"
+                                    width: 1; height: 16; color: Theme.hairline
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
                                 Item {   // 重置（为 0 时置灰不可点）
@@ -1459,7 +1459,7 @@ PopupBase {
                                     Text {
                                         anchors.centerIn: parent
                                         font.family: iconFont; font.pixelSize: 14; text: "󰦛"
-                                        color: parent.canReset ? "#e0e0e0" : "#808080"
+                                        color: parent.canReset ? Theme.text : Theme.textMuted
                                         renderType: Text.NativeRendering
                                     }
                                     MouseArea { anchors.fill: parent
@@ -1474,7 +1474,7 @@ PopupBase {
                                 spacing: 4
                                 visible: !isSep && !isHeader && !isControl
                                 Text {
-                                    text: hintText; color: usable ? "#808080" : "#464646"; font.pixelSize: 13
+                                    text: hintText; color: usable ? Theme.textMuted : Theme.textDisabled; font.pixelSize: 13
                                     visible: hintText !== ""
                                     anchors.verticalCenter: parent.verticalCenter
                                     // 上限 = 菜单宽度一半，超出省略（防长值撑出菜单边界）
@@ -1483,7 +1483,7 @@ PopupBase {
                                     horizontalAlignment: Text.AlignRight
                                 }
                                 Text { font.family: iconFont; font.pixelSize: 14; text: "󰅂"
-                                    color: usable ? "#808080" : "#464646"; visible: hasSub
+                                    color: usable ? Theme.textMuted : Theme.textDisabled; visible: hasSub
                                     renderType: Text.NativeRendering
                                     anchors.verticalCenter: parent.verticalCenter }
                             }
@@ -1530,7 +1530,7 @@ PopupBase {
                     font.family: iconFont; font.pixelSize: 12
                     text: "󱨉"; renderType: Text.NativeRendering
                     color: mainFlick.contentY < mainFlick.contentHeight - mainFlick.height - 1
-                           ? (downMain.containsMouse ? "#e0e0e0" : "#b0b0b0") : "#505050"
+                           ? (downMain.containsMouse ? Theme.text : Theme.textSecondary) : Theme.textDisabled
                 }
                 MouseArea {
                     id: downMain
@@ -1563,8 +1563,8 @@ PopupBase {
             /// 按压继续传给它下面的主菜单（见文件头）
             closePolicy: Popup.CloseOnPressOutsideParent | Popup.CloseMultiple
             background: Rectangle {
-                color: "#d9111111"; radius: 8
-                border { width: 1; color: "#22ffffff" }
+                color: Theme.surface; radius: 8
+                border { width: 1; color: Theme.divider }
             }
             contentItem: Item {
                 Item {
@@ -1634,8 +1634,8 @@ PopupBase {
                                             font.family: iconFont; font.pixelSize: 12
                                             text: "󱨊"; renderType: Text.NativeRendering
                                             color: gFlick.contentY > 0
-                                                   ? (upTri.containsMouse ? "#e0e0e0" : "#b0b0b0")
-                                                   : "#505050"
+                                                   ? (upTri.containsMouse ? Theme.text : Theme.textSecondary)
+                                                   : Theme.textDisabled
                                         }
                                         MouseArea {
                                             id: upTri
@@ -1673,8 +1673,8 @@ PopupBase {
                                             font.family: iconFont; font.pixelSize: 12
                                             text: "󱨉"; renderType: Text.NativeRendering
                                             color: gFlick.contentY < gFlick.contentHeight - gFlick.height - 1
-                                                   ? (downTri.containsMouse ? "#e0e0e0" : "#b0b0b0")
-                                                   : "#505050"
+                                                   ? (downTri.containsMouse ? Theme.text : Theme.textSecondary)
+                                                   : Theme.textDisabled
                                         }
                                         MouseArea {
                                             id: downTri

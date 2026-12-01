@@ -57,7 +57,7 @@ else
     fail "键位表检查未通过（见上方输出）"
 fi
 
-say "── 2/6 QML 静态检查（qmllint：语法 / 信号处理器）──────────────"
+say "── 2/6 QML 静态检查（qmllint：语法 / 信号处理器 / import）──────"
 # qmllint 能抓到运行期才会炸的那一类：`onFoo:` 没有对应的 `signal foo`（QML 实例化时
 # 报 "Cannot assign to non-existent property"，界面直接坏掉，但编译和 lrelease 都
 # 通过）。2026-11-26 改信号名 `discOptionToggled`→`discMenuBootToggled` 时漏了声明，
@@ -68,9 +68,12 @@ if [ ! -x "$QMLLINT" ]; then
 else
     qml_files=$(find src/client -name '*.qml' | sort)
     # 只看致命三类，其余（pragma ComponentBehavior 等 Info/警告）不拦
-    lint_bad="$("$QMLLINT" $qml_files 2>&1 | grep -E "no matching signal|Syntax error|non-existent property" || true)"
+    # 2026-12-01 补上 import 一类：`import "components"` 写在 src/client/ 下会指向不存在的
+    # src/client/components → 运行期 `module "components" is not installed` → **整个组件
+    # 加载失败**（3D 热键帮助面板就这么整块消失，OSD 还照常显示，看着像"被挡住"）。
+    lint_bad="$("$QMLLINT" $qml_files 2>&1 | grep -E "no matching signal|Syntax error|non-existent property|trying to import does not exist|is not a directory|is not installed" || true)"
     if [ -n "$lint_bad" ]; then
-        fail "QML 静态检查失败（信号处理器不存在 / 语法错误）"
+        fail "QML 静态检查失败（信号处理器不存在 / 语法错误 / import 指向不存在的目录）"
         printf '%s\n' "$lint_bad" | head -20 | sed 's/^/      /'
     else
         say "  ✓ $(printf '%s\n' "$qml_files" | wc -l) 个 QML 文件通过"

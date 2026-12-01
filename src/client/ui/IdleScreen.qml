@@ -1,4 +1,5 @@
 import QtQuick
+import "components"
 
 /// 无媒体时的空状态：中央 dropzone + 初始操作提示（用户 2026-11-15）。
 ///
@@ -51,21 +52,21 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: 6
-            color: rowHover.hovered ? "#33ffffff" : "transparent"
+            color: rowHover.hovered ? Theme.controlHover : "transparent"
         }
         Row {
             anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
             spacing: 10
             Text {
                 font.family: iconFont; font.pixelSize: 18
-                text: rowItem.glyph; color: "#e0e0e0"
+                text: rowItem.glyph; color: Theme.text
                 renderType: Text.NativeRendering
             }
-            Text { text: rowItem.label; color: "#e0e0e0"; font.pixelSize: 13 }
+            Text { text: rowItem.label; color: Theme.text; font.pixelSize: 13 }
         }
         Text {
             anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-            text: rowItem.hint; color: "#808080"; font.pixelSize: 13
+            text: rowItem.hint; color: Theme.textMuted; font.pixelSize: 13
         }
         HoverHandler { id: rowHover }
         MouseArea {
@@ -81,9 +82,9 @@ Item {
         anchors.centerIn: parent
         height: column.implicitHeight + 2 * 20
         radius: 10
-        color: root.dragActive ? "#dd1c1c14" : "#d9111111"
+        color: root.dragActive ? Theme.surfaceActive : Theme.surface
         border.width: root.dragActive ? 2 : 1
-        border.color: root.dragActive ? "#ffcc00" : "#22ffffff"
+        border.color: root.dragActive ? Theme.accent : Theme.divider
         Behavior on border.color { ColorAnimation { duration: 120 } }
         Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -99,7 +100,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     font.family: iconFont; font.pixelSize: 44
-                    text: "󰉋"; color: "#e0e0e0"
+                    text: "󰉋"; color: Theme.text
                     renderType: Text.NativeRendering
                 }
             }
@@ -111,7 +112,7 @@ Item {
                          : (root.failedIsFolder ? qsTr("Empty folder")
                                                 : qsTr("Cannot play")))
                       : qsTr("Drop files here")
-                color: "#e0e0e0"; font.pixelSize: 14
+                color: Theme.text; font.pixelSize: 14
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -119,12 +120,12 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideMiddle
                 text: root.idleState ? qsTr("or open with") : root.detail
-                color: "#808080"; font.pixelSize: 13
+                color: Theme.textMuted; font.pixelSize: 13
                 bottomPadding: 6
             }
             Rectangle {
                 visible: root.idleState
-                width: parent.width; height: visible ? 1 : 0; color: "#1affffff"
+                width: parent.width; height: visible ? 1 : 0; color: Theme.divider
                 anchors.horizontalCenter: parent.horizontalCenter
             }
             ActionRow {

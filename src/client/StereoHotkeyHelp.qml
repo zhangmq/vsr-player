@@ -6,6 +6,10 @@
 // 键名（keyText）一律来自 C++ 键位表（keys.helpKey(id)），不在这里重复写死：
 // 改键位只改 src/client/Keymap.cpp 一处（2026-11-03）。
 import QtQuick
+// Directory imports are resolved relative to THIS file (src/client/), so the
+// shared components live at "ui/components" — a bare "components" would point at
+// the non-existent src/client/components and make the whole panel fail to load
+// ("module \"components\" is not installed").
 import "ui/components"
 
 Item {
@@ -38,10 +42,10 @@ Item {
                 anchors.horizontalCenterOffset: (index === 0 ? 1 : -1) * root.parallax
                 width: Math.min(parent.width - 60, contentWidth + 48)
                 height: Math.min(parent.height - 60, body.implicitHeight + 48)
-                color: "#cc111111"
+                color: Theme.surfaceOsd
                 radius: 14
                 border.width: 1
-                border.color: "#33ffffff"
+                border.color: Theme.controlHover
 
                 Column {
                     id: body
@@ -52,12 +56,12 @@ Item {
                     Text {
                         id: titleText
                         text: qsTr("HotKeys")
-                        color: "#ffcc00"
+                        color: Theme.accent
                         font.pixelSize: root.helpFontSize
                     }
                     Rectangle {
                         width: contentWidth; height: 1
-                        color: "#33ffffff"
+                        color: Theme.controlHover
                     }
 
                     Row {

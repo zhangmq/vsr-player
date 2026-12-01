@@ -1,4 +1,5 @@
 import QtQuick
+import "components"
 import QtQuick.Controls
 
 /// Seek bar: a 6 px visual bar (8 px on hover) with a **separate hit area** —
@@ -78,15 +79,15 @@ Item {
         Behavior on height { NumberAnimation { duration: 150 } }
 
         background: Rectangle {
-            color: "#44ffffff"
+            color: Theme.track
             Rectangle {
                 width: progressSlider.visualPosition * parent.width
-                height: parent.height; color: "#e0e0e0"
+                height: parent.height; color: Theme.text
             }
         }
 
         handle: Rectangle {
-            implicitWidth: 14; implicitHeight: 14; radius: 7; color: "#ffffff"
+            implicitWidth: 14; implicitHeight: 14; radius: 7; color: Theme.textStrong
             visible: root.hovered || root.pressed
             // Centre the knob on the progress point (user 2026-12-01): the filled
             // edge, the knob centre and the hover caret then all mark the same x.
@@ -130,7 +131,7 @@ Item {
             ctx.lineTo(width, 0)
             ctx.lineTo(width / 2, height)
             ctx.closePath()
-            ctx.fillStyle = "#ffcc00"
+            ctx.fillStyle = Theme.accent
             ctx.fill()
         }
     }

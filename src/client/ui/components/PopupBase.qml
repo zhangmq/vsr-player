@@ -1,4 +1,5 @@
 import QtQuick
+import "."
 import QtQuick.Controls
 
 /// 统一弹窗外观 + 按钮定位助手（组件化：定位逻辑从 overlay 收拢到此处）。
@@ -23,8 +24,8 @@ Popup {
     Overlay.modal: Item {}
 
     background: Rectangle {
-        color: "#d9111111"; radius: 8
-        border { width: 1; color: "#22ffffff" }
+        color: Theme.surface; radius: 8
+        border { width: 1; color: Theme.divider }
     }
 
     onOpened: positionToTarget()

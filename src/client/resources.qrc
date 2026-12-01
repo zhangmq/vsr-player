@@ -22,6 +22,8 @@
         <file>ui/PlaylistPanel.qml</file>
         <file>ui/TrueHdrAdvancedPopup.qml</file>
         <file>ui/StereoPicker.qml</file>
+        <file>ui/components/Theme.qml</file>
+        <file>ui/components/qmldir</file>
         <file>ui/components/IconButton.qml</file>
         <file>ui/components/PopupBase.qml</file>
         <file>ui/components/SegToggle.qml</file>

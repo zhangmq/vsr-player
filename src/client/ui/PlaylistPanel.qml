@@ -28,17 +28,17 @@ Drawer {
     onClosed: listLoader.active = false
     topPadding: 0; bottomPadding: 0; leftPadding: 0; rightPadding: 0
     // 面板底 #d9111111（无圆角无边框——侧边栏贴边，用户确认 2026-08-06）
-    background: Rectangle { color: "#d9111111" }
+    background: Rectangle { color: Theme.surface }
 
     Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: 48; color: "#22ffffff"
+        height: 48; color: Theme.divider
         Text { anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
-            text: qsTr("Playlist"); color: "#e0e0e0"; font.pixelSize: 13 }
+            text: qsTr("Playlist"); color: Theme.text; font.pixelSize: 13 }
         Text { anchors { right: clearBtn.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
             text: viewModel.playlistModel.currentIndex >= 0
                   ? (viewModel.playlistModel.currentIndex + 1) + "/" + viewModel.playlistModel.count
                   : ""
-            color: "#b0b0b0"; font.pixelSize: 13 }
+            color: Theme.textSecondary; font.pixelSize: 13 }
 
         // 清空列表（无确认弹窗——误点损失低，文件可随时重拖入，YAGNI）
         IconButton {
@@ -52,10 +52,10 @@ Drawer {
         Item { id: closeBtn; width: 34; height: 34
             anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
             Rectangle { anchors.fill: parent; radius: 4
-                color: clHover.hovered ? "#33ffffff" : "transparent"
+                color: clHover.hovered ? Theme.controlHover : "transparent"
                 Behavior on color { ColorAnimation { duration: 150 } } }
             Text { anchors.centerIn: parent; font.family: iconFont; font.pixelSize: 18
-                text: "󰅖"; color: clHover.hovered ? "#ffffff" : "#c8c8c8"
+                text: "󰅖"; color: clHover.hovered ? Theme.textStrong : Theme.icon
                 Behavior on color { ColorAnimation { duration: 150 } }
                 renderType: Text.NativeRendering }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; hoverEnabled: true
@@ -109,8 +109,9 @@ Drawer {
                     contentItem: Rectangle {
                         implicitWidth: 6
                         radius: 3
-                        color: parent.pressed ? "#ffffffff"
-                             : (parent.hovered ? "#b3ffffff" : "#80ffffff")
+                        // 三态 = 同一个 thumb（白）配不透明度，50/70/100%（与改前一致）
+                        color: Theme.thumb
+                        opacity: parent.pressed ? 1.0 : (parent.hovered ? 0.7 : 0.5)
                     }
                 }
 
@@ -148,8 +149,8 @@ Drawer {
                     id: plDelegate
                     width: ListView.view.width; height: 42; clip: true
                     // 选中/悬停对齐全局方案（选中 #33ffcc00 / 悬停 #33ffffff）
-                    color: plMouse.containsMouse ? "#33ffffff"
-                         : (index === viewModel.playlistModel.currentIndex ? "#33ffcc00" : "transparent")
+                    color: plMouse.containsMouse ? Theme.controlHover
+                         : (index === viewModel.playlistModel.currentIndex ? Theme.accentSoft : "transparent")
 
                     Row {
                         anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
@@ -163,8 +164,8 @@ Drawer {
                                                   : qsTr(" (unplayable)"))
                             text: (index + 1) + ". " + model.display + errorLabel
                             width: 260
-                            color: model.errorCode !== 0 ? "#8a8a8a"
-                                 : (index === viewModel.playlistModel.currentIndex ? "#ffcc00" : "#e0e0e0")
+                            color: model.errorCode !== 0 ? Theme.textSecondary
+                                 : (index === viewModel.playlistModel.currentIndex ? Theme.accent : Theme.text)
                             font.pixelSize: 13
                             elide: Text.ElideMiddle
                             renderType: Text.NativeRendering
@@ -177,7 +178,7 @@ Drawer {
                         z: 2
                         width: 24; height: 24
                         anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                        text: "×"; color: "#c8c8c8"; font.pixelSize: 13
+                        text: "×"; color: Theme.icon; font.pixelSize: 13
                         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                         visible: plMouse.containsMouse
                         MouseArea {
@@ -208,9 +209,9 @@ Drawer {
                             z: 100
                             visible: plMouse.containsMouse
                             text: model.path; delay: 600
-                            background: Rectangle { color: "#d9111111"; radius: 4
-                                border { width: 1; color: "#22ffffff" } }
-                            contentItem: Text { text: model.path; color: "#e0e0e0"; font.pixelSize: 13 }
+                            background: Rectangle { color: Theme.surface; radius: 4
+                                border { width: 1; color: Theme.divider } }
+                            contentItem: Text { text: model.path; color: Theme.text; font.pixelSize: 13 }
                         }
                     }
                 }

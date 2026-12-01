@@ -101,7 +101,7 @@ Item {
         height: 48
         gradient: Gradient {
             GradientStop { position: 0.0; color: "transparent" }
-            GradientStop { position: 1.0; color: "#cc000000" }
+            GradientStop { position: 1.0; color: Theme.scrim }
         }
         opacity: root.overlaysVisible ? 1.0 : 0.0
         Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
@@ -119,13 +119,13 @@ Item {
             IconButton { codepoint: "󰓛"; size: 22; tooltip: qsTr("Stop")
                 onClicked: root.stopClicked() }
 
-            Rectangle { width: 1; height: 20; color: "#0fffffff"; anchors.verticalCenter: parent.verticalCenter }
+            Rectangle { width: 1; height: 20; color: Theme.hairline; anchors.verticalCenter: parent.verticalCenter }
 
             Text {
                 // 时间格式单一事实源 = PlayerViewModel::formatTime（预览面板同用）
                 text: viewModel.formatTime(root.currentTime) + " / "
                       + viewModel.formatTime(root.duration)
-                color: "#e0e0e0"; font.pixelSize: 13
+                color: Theme.text; font.pixelSize: 13
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
