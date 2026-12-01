@@ -64,7 +64,8 @@ ProgressSlider hover ──(sec)──► SeekPreview (QML，uiLayer 顶层 Item
                         PreviewThumbnailer (C++)
                           ├─ 节流：同时只 1 个 seek 在途，新请求只记最新目标
                           ├─ 两级：keyframe seek 先回填 → 80 ms 静默后 exact 精修
-                          ├─ 缓存：QHash<bucket, QImage> LRU 64，bucket = 2 s
+                          ├─ 代次：每次请求 reqId+1；帧回来时旧代次照样显示（扫过
+                          │  时要跟得上），但不代表请求完成，并立刻追当前目标
                           └─ 自有 mpv_handle（事件线程）+ SW render context（GUI 线程）
 ```
 
@@ -96,13 +97,18 @@ ProgressSlider hover ──(sec)──► SeekPreview (QML，uiLayer 顶层 Item
   SW 渲染 320×180 单帧约 1 ms 量级；渲完 `report_swap()`。
 - 帧就绪 → 事件线程 emit（QueuedConnection）→ GUI 线程 render → `QImage` → QML。
 
-### 4.3 请求与缓存策略
+### 4.3 请求策略（不做缓存）
 
-- 时间取整到 **2 s 桶**（同一桶命中缓存直接出图，不再 seek）。
-- 命中新桶：立刻 `seek <t> absolute+keyframes`（10–20 ms，图可能偏 ≤5 s，先显示）；
-  80 ms 内没有新请求再 `absolute+exact` 精修同一目标（1080p 25–85 ms，4K 0.3–0.9 s，后台替换）。
-- 缓存键 = `path + bucket + 3D 签名(layout/half/swap) + rotMode + HDR 标志`；
-  换文件/停止/退出 3D 时清空。
+- **每次请求 `reqId+1`**，两段 seek 打同一个目标毫秒：
+  立刻 `seek <t> absolute+keyframes`（10–20 ms，mpv 自己落到 ≤t 的关键帧，先显示）；
+  80 ms 内没有新请求再 `absolute+exact` 精修同一目标（1080p 25–85 ms，4K 0.3–0.5 s，后台替换）。
+- **没有时间桶、没有图缓存**（2026-12-01 删除）：2 s 桶的命中率极低（64 项只覆盖 128 s，
+  指针按像素量化、回扫几乎不落回同一桶），却把"某个桶曾经精修过"当成"这个 ms 已经有图"，
+  于是同桶内换位置直接复用旧图、请求被取消 —— 那正是"悬停图和实际落点不一致"的根因。
+- 唯一的新旧判据是代次：帧回来时它不是当前请求，就只当"临时图"显示，然后立刻去追当前目标；
+  旧的 `busyReq_`/参数代次混在一起的写法也一并去掉了。
+- 同一目标 + 同种 seek 重复请求：mpv 不会重新出帧，直接 `served`（这就是原 `cacheHits`
+  计数的语义）。
 - 无请求 30 s：卸载媒体（`loadfile` 空），实例保留；退出时先 `mpv_render_context_free()`
   再 `mpv_destroy()`。
 
@@ -166,7 +172,7 @@ QML 按悬停时间取“最近一个 time ≤ t 的章节标题”。
 
 ## 8. 验证计划（实现后）
 
-- RPC 钩子：`preview <sec>` → 返回 PNG；`get-preview-state`（尺寸/缓存命中/在途）；
+- RPC 钩子：`preview <sec>` → 返回 PNG；`get-preview-state`（尺寸/代次/在途）；
   `get-chapters`。沿用 `tests/hotkeys/rpc.py` 风格。
 - 断言：尺寸 = 320×宽高比、非全黑、p50 延迟 <120 ms（1080p 本地）；
   悬停时间与 `time-pos` 一致；章节名匹配 `chapter-list`；
@@ -192,13 +198,13 @@ QML 按悬停时间取“最近一个 time ≤ t 的章节标题”。
 
 | 文件 | 职责 |
 |---|---|
-| `src/client/PreviewThumbnailer.{h,cpp}` | 进程内第二个 libmpv 实例 + `MPV_RENDER_API_TYPE_SW`；两级 seek、2 s 桶缓存、看门狗、CPU 旋转 |
+| `src/client/PreviewThumbnailer.{h,cpp}` | 进程内第二个 libmpv 实例 + `MPV_RENDER_API_TYPE_SW`；两级 seek、请求代次、看门狗、CPU 旋转 |
 | `src/client/PlayerViewModel.{h,cpp}` | 参数汇聚（路径/视频可用性/3D 布局/旋转/HDR）、章节镜像、QML 接口、`previewThumbWidth` 持久化 |
 | `src/client/RpcServer.cpp` | `preview` / `get-preview-state` / `get-chapters` / `get|set-preview-width` / `debug-hover` |
 | `src/client/ui/SeekPreview.qml` | 悬浮面板：缩略图 + `时间 · 章节名`；无图时退化成时间气泡 |
 | `src/client/ui/ProgressSlider.qml` | 悬停位置/比例/时间、请求节流入口、测试用 `debugHoverMs` |
 | `src/mpv/video/out/vo_libmpv.c` | **mpv 补丁**：SW 后端的 rect 计算忽略 `rotate`（见 11.3） |
-| `tests/hotkeys/test_thumbnails.py` | 26 项运行期断言（取帧/缓存/宽度/章节/面板/单眼裁剪/音频不启用） |
+| `tests/hotkeys/test_thumbnails.py` | 26 项运行期断言（取帧/同桶不复用/宽度/章节/面板/单眼裁剪/音频不启用） |
 
 ### 11.2 与调研设计的差异
 
@@ -271,7 +277,7 @@ vsr-player: ../video/mp_image.c:607: mp_image_crop: 断言 "x1 <= img->w && y1 <
 
 ### 11.5 实测（本机，发布同源构建）
 
-- 1080p h264：首次取帧 ~42 ms（引擎自报），480 宽 ~25 ms；同桶命中 0 ms。
+- 1080p h264：首次取帧 ~42 ms（引擎自报），480 宽 ~25 ms；同一目标重复请求 0 ms。
 - 4K HEVC / 8 bit：keyframe 级 ~10–60 ms，exact 精修 0.3–0.9 s（软解，后台替换）。
 - 旋转 90°/270°：+1 ms 级（QImage 旋转），输出 180×320。
 - HDR10 源：自动插 `zscale/tonemap` 链，缩略图为 SDR 正常色彩。
@@ -288,7 +294,8 @@ vsr-player: ../video/mp_image.c:607: mp_image_crop: 断言 "x1 <= img->w && y1 <
   盘菜单期间不喂。
 - **所有源都跑在预览子进程里**（§11.8）：主进程不建预览 mpv，代价是每帧一次
   unix socket 传输（本地 <1 ms）；崩溃后下一次悬停重启。
-- 预览实例软解：4K exact 精修偶发 >1 s。
+- 预览实例软解：4K exact 精修成本 = 到前一个关键帧的帧数（实测 3840×1600 HEVC：
+  85 帧中位 GOP → 放开线程 0.3 s；旧配置 `vd-lavc-threads=2` 是 0.85–1.5 s，会撞看门狗）。
 
 （补充）RPC `set-preview-thumbnails <0|1>`：等价右键菜单「界面 → 缩略图」。
 
@@ -349,7 +356,7 @@ edition，最后一条是合成的「Disc Menu」），并且 **edition-list / c
 **served 与 frame 的顺序**：`publish()` 里 served 与 imageChanged 是同一调用栈先后
 发出的。子进程如果先发 `served`，父进程会在帧字节到达前被唤醒（RPC `preview` 拿到空图
 → `save failed`）。所以子进程把 served 推到下一轮事件循环，只有"这一轮没有帧跟着来"
-（同一时间桶命中）时才真的发。
+（同一目标重复请求，没有新图）时才真的发。
 
 **进程**：`vsr-player --preview-worker <socket>`，`main()` 的**第一件事**（早于
 `QGuiApplication`，只建 `QCoreApplication`）。父进程用 `QLocalServer` 先监听
@@ -365,14 +372,14 @@ edition，最后一条是合成的「Disc Menu」），并且 **edition-list / c
          <ua><headers><path UTF-8>      （每次 updatePreviewSource 变了才发；空 path = 卸载）
          thumb <ms>\n / cancel\n / close\n（只 unload）/ quit\n
 子 → 父  frame <ms> <w> <h> <stride> <len>\n<len 字节 BGRA>
-         served\n                       （请求已满足但可能没有新图：命中同一时间桶）
+         served\n                       （请求已满足但可能没有新图：同一目标重复请求）
          state <loaded 0|1>\n / err <len>\n<msg>
 ```
 
-`served` 是为了让父进程的 `servedEpoch()`（RPC `preview` 的等待键）在"同一桶重复请求
+`served` 是为了让父进程的 `servedEpoch()`（RPC `preview` 的等待键）在"同一目标重复请求
 不出新图"时也前进——`PreviewThumbnailer::noteServed()` 是它唯一的入口，同时发 `served()`
 信号给子进程后端；它顺带把子进程的 `cacheHits` 报回来（父进程没有那份计数），
-父进程把这次请求的时延记为 0（与进程内实现的缓存命中语义一致）。
+父进程把这次请求的时延记为 0（与进程内"同一目标重复请求"的语义一致）。
 
 **网络源的停留门控（2026-11-30 用户定）**：网络源第一次悬停**不立刻拉流**——
 `requestPreview()` 起一个 500 ms 单次定时器（`kNetworkPreviewDwellMs`），指针在进度条上

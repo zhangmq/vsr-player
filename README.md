@@ -50,6 +50,26 @@ be billed ×2/×3/×4.
 
 ## What's new
 
+**0.8.2**
+
+- **The seek bar behaves like mpv's OSC, and is much easier to grab** — the clickable band is the
+  whole 14 px strip (it was 6 px) and grows to 30 px upwards on hover, so it can be grabbed from the
+  very edge of the bottom bar. Press jumps exactly, dragging scrubs with keyframe seeks (mpv
+  coalesces them), releasing lands exactly, and the wheel seeks ±10 s. A small accent-coloured caret
+  above the knob marks where the pointer maps to, and the knob now sits exactly on the progress
+  point instead of drifting up to 7 px away near the ends.
+- **Click the picture to play/pause**, as in mpv. The centre icon is a plain status indicator now —
+  no click target, no hover highlight — and clicking anywhere that is not UI toggles playback,
+  including on the glasses screen in 3D.
+- **Fixed: closing a popup also paused playback** — the click that dismisses a menu, a popup or the
+  playlist panel is consumed now, and clicking inside a popup's own blank area no longer reaches the
+  picture.
+- **Fixed: a playlist row's full-path tooltip was clipped by the playlist panel** (tooltips now sit
+  above every panel), and the OSD layers were collapsed from three near-identical ones into one.
+- **Colours are defined once**: every QML colour comes from a single `Theme` singleton by role, with
+  two visible unifications (the centre button uses the shared white control veils; the playlist
+  scrollbar is one thumb plus opacity).
+
 **0.8.1**
 
 - **Thumbnail previews now run in a separate process, for every source** — local files, network
@@ -73,45 +93,6 @@ be billed ×2/×3/×4.
 - **Also**: multi-select in Dolphin starts a single instance (`%U`); `.iso` can be opened with the
   player from "Open with" (it does not take over the default); the clock uses one format
   (`h:mm:ss` / `m:ss`); the software-only tooltip no longer claims "no CUDA".
-
-**0.8.0**
-
-- **Rebased onto mpv 0.42.0 and adopted upstream's title model for discs** — a disc is now
-  a **single** playlist entry, and the titles on it live in the menu's "Title" panel (they
-  are mpv editions), including the disc's own navigation menu. ⚠ Upgrading: playlists that
-  listed one `bd://` entry per title no longer work; just open the ISO again.
-- **Fixed: VRAM was eaten up over a long session** (measured 13.2 GB, after which the AI
-  engines could no longer load and everything silently bypassed) — TrueHDR rebuilt its
-  engine on every size change and on every seek, never returning the memory. Size changes
-  now swap images in place and seeks keep the engine: 8 fullscreen round trips stay flat at
-  4258–4262 MiB, 20 seeks go 1221→1205 MiB.
-- **Fixed: interpolation, upscaling and SDR→HDR10 were all dead** — a build change left the
-  VFX filters compiled but unregistered, so mpv dropped the whole filter chain while playback
-  looked normal. Filters register again, and a rejected chain now logs an error instead of
-  failing silently.
-- **Fixed: deinterlace "force → auto" did not switch off** — a progressive source kept being
-  delivered at the field rate after going back to auto, so a ×2 interpolation stayed above the
-  60 fps cap forever.
-- **Quality shortcuts** — `Ctrl+1/2/3/4` = upscaling off/2×/3×/4×, `Ctrl+0` = auto;
-  `Ctrl+Shift+1/2/3/4` = interpolation off/2×/3×/4×, `Ctrl+Shift+0` cycles the interpolation
-  output cap (48/60/120); `Ctrl+H` toggles SDR→HDR10. Each change shows a short toast at the
-  bottom (one per eye in 3D). ⚠ **`Ctrl+0` used to reset the subtitle delay — that moved to
-  `Ctrl+Alt+Z`.**
-- **OSD reorganised** — `Source` carries the content-side HDR state (content peak, whether
-  upconversion runs), `Output` the real output mode (`HDR10 · BT.2020/PQ · display 380nit`),
-  and a new `TrueHDR` row; the VSR/FRUC/TrueHDR status segments now always carry the cost
-  (`mode=active cost=…`) and show just `off` when the stage is off.
-- **A leaner, scrollable context menu** — Preferences → Interface gained "Show 3D menu"; a
-  menu taller than the window scrolls (▲/▼, wheel and keyboard) instead of being cropped;
-  slider knobs no longer shift under the Basic style.
-- **Explicit out-of-VRAM / driver failures** — playback stops and shows a card: the VRAM card
-  names the two likely causes (VFX settings too high / a VRAM leak in the app), the driver
-  card points at the log. No more silent bypassing.
-- **Builds without an NVIDIA GPU** — source builds accept `--no-rtx` (`-Dno_rtx=true`): the
-  CUDA/VFX part is not compiled, so the player starts on a machine without an N card (the AI
-  features are unavailable). Meant for testing and packaging checks.
-
-Earlier releases are on the [releases page](https://github.com/zhangmq/vsr-player/releases).
 
 ## Screenshots
 

@@ -154,6 +154,7 @@ Item {
         // really moved (a plain click already sought exactly on press, and seeking
         // the same target twice is pointless).
         property real pressValue: 0
+        property real pressX: 0
 
         function valueAt(x) {
             if (width <= 0 || root.duration <= 0) return 0
@@ -176,15 +177,24 @@ Item {
             // panel and its time stay at the press point while the handle follows
             // the pointer (2026-12-01).
             hoverAt(mouse.x)
-            if (pressed) {
-                var v = valueAt(mouse.x)
-                progressSlider.value = v
-                root.scrubbed(v)          // mpv: drag = keyframe seek (mpv coalesces)
-            }
+            if (!pressed)
+                return
+            // A click jitters by a pixel or two, which on a feature-length bar is
+            // seconds of video: below the threshold nothing is a drag yet, so the
+            // exact seek from onPressed stands. Once the handle has left the press
+            // value it IS a drag (derived, no extra flag) and the threshold no
+            // longer applies - otherwise scrubbing back near the press point would
+            // stop following the pointer.
+            if (progressSlider.value === pressValue && Math.abs(mouse.x - pressX) < 2)
+                return
+            var v = valueAt(mouse.x)
+            progressSlider.value = v
+            root.scrubbed(v)              // mpv: drag = keyframe seek (mpv coalesces)
         }
         onPressed: function(mouse) {
             var v = valueAt(mouse.x)
             pressValue = v
+            pressX = mouse.x
             progressSlider.value = v
             hoverAt(mouse.x)              // the press point is the hover point (a
                                           // trackpad tap may come without a move event)

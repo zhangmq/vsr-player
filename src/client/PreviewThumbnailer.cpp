@@ -47,26 +47,37 @@ constexpr const char *kTonemapChain =
 }  // namespace
 
 PreviewThumbnailer::PreviewThumbnailer(QObject *parent) : PreviewSource(parent) {
-    cache_.setMaxCost(kCacheEntries);
+    // Debounce the first seek: a pointer that is still moving (or a mouse that
+    // jitters by a pixel, which is seconds of video on a feature-length bar) must
+    // not fire a seek per event - that is what made the panel flicker through
+    // several pictures after the pointer stopped.
+    settleTimer_ = new QTimer(this);
+    settleTimer_->setSingleShot(true);
+    settleTimer_->setInterval(kSettleDelayMs);
+    connect(settleTimer_, &QTimer::timeout, this, [this] {
+        if (wantMs_ >= 0)
+            pump();
+    });
 
-    // 静止后才补精确 seek（用户快速扫过时不做无用的 4K 精确解码）。
+    // Refine only after the fast frame has been on screen for kExactDelayMs
+    // (a sweep must not pay for exact decodes it will throw away).
     exactTimer_ = new QTimer(this);
     exactTimer_->setSingleShot(true);
     exactTimer_->setInterval(kExactDelayMs);
     connect(exactTimer_, &QTimer::timeout, this, [this] {
-        if (busy_ || wantMs_ < 0)
-            return;
-        if (exactDone_.contains(wantBucket_))
+        if (wantMs_ < 0)
             return;
         startSeek(true);
     });
 
-    // 在途 seek 的看门狗：mpv 对"目标与当前位置相同"的 seek 不会产出新帧
-    // （实测：链切换后对同一时间重请求 → 永远等不到 update 回调）。超时后
-    // 清在途状态并重试（重试会因 lastSeekMs_ 相同而自动把目标挪开）。
+    // Watchdog for an in-flight seek: mpv does not emit a frame for a seek to
+    // the position it is already at (measured: re-requesting the same time after
+    // a chain rebuild never produced an update callback). On timeout drop the
+    // in-flight state and keep going; two consecutive misses for one request give
+    // up and keep the last picture.
     seekWatchdog_ = new QTimer(this);
     seekWatchdog_->setSingleShot(true);
-    seekWatchdog_->setInterval(2000);
+    seekWatchdog_->setInterval(3000);
     connect(seekWatchdog_, &QTimer::timeout, this, &PreviewThumbnailer::onSeekWatchdog);
 }
 
@@ -132,12 +143,16 @@ bool PreviewThumbnailer::ensureCreated() {
     opt("force-window", "no");
     opt("terminal", "no");
     opt("msg-level", "all=warn");
-    // 取帧只需要"跳到目标、解一帧"：读前缓存给小、跳过非参考帧。
+    // Frame grabbing only needs "jump to the target, decode one frame": keep the
+    // readahead small.
+    // WARNING: do not pin `vd-lavc-threads=2` (the old config copied thumbfast).
+    // An exact seek decodes from the previous keyframe; on 4K HEVC that measured
+    // ~10 ms/frame with 2 threads, so a median GOP (85 frames) costs 0.85 s and a
+    // long one 1.5 s - enough to trip the watchdog. Default threads: 3.2 ms/frame
+    // (0.3 s). Same for skiploopfilter/fast: speed tricks from the 2-thread era,
+    // paid for with picture quality.
     opt("demuxer-readahead-secs", "0");
     opt("demuxer-max-bytes", "128KiB");
-    opt("vd-lavc-skiploopfilter", "all");
-    opt("vd-lavc-fast", "yes");
-    opt("vd-lavc-threads", "2");
     opt("hwdec", "no");
     opt("sws-scaler", "fast-bilinear");
 
@@ -264,12 +279,9 @@ void PreviewThumbnailer::setParams(const Params &p) {
     chainHdr_.store(p.hdr);
 
     if (p.path != old.path) {
-        clearCache();
-        shownBucket_ = -1;
         wantMs_ = -1;
-        wantBucket_ = -1;
-        lastSeekMs_ = -1;
-        ++seekGen_;          // 旧文件在途 seek 的帧不能落到新文件上
+        seekMs_ = -1;
+        seekExact_ = false;   // 旧文件在途 seek 的帧不能落到新文件上
         failedAtMs_ = -1;    // 换文件 = 重新开始，冷却窗口作废
         {
             QMutexLocker l(&errMutex_);
@@ -278,6 +290,7 @@ void PreviewThumbnailer::setParams(const Params &p) {
         busy_ = false;
         awaitingFrame_ = false;
         seekWatchdog_->stop();
+        settleTimer_->stop();
         exactTimer_->stop();
         if (p.path.isEmpty()) {
             unloadSource();
@@ -307,10 +320,8 @@ void PreviewThumbnailer::setParams(const Params &p) {
     const bool rotateChanged = p.rotate != old.rotate;
     const bool sizeChanged = p.shortEdge != old.shortEdge;
 
-    if (chainChanged || rotateChanged || sizeChanged) {
-        clearCache();
-        ++seekGen_;   // 在途 seek 的帧属于旧代次 → 丢弃
-    }
+    if (chainChanged || rotateChanged || sizeChanged)
+        seekMs_ = -1;   // 在途 seek 的帧属于旧构图 → 丢弃
     if (chainChanged)
         applyChain();
     if (rotateChanged)
@@ -358,7 +369,6 @@ void PreviewThumbnailer::unloadSource() {
     haveSource_.store(false);
     outW_.store(0);
     outH_.store(0);
-    shownBucket_ = -1;
     const char *argv[] = {"stop", nullptr};
     mpv_command_async(mpv_, 0, argv);
 }
@@ -395,92 +405,75 @@ void PreviewThumbnailer::request(qint64 ms) {
     }
     MLOG_VERBOSE("thumb: request %.1fs", double(ms) / 1000.0);
     wantMs_ = ms;
-    wantBucket_ = ms / kBucketMs;
     exactTimer_->stop();
-    pump();
+    settleTimer_->start();   // 等指针停住再 seek（去抖，见 ctor）
 }
 
 void PreviewThumbnailer::cancel() {
-    wantMs_ = -1;
+    wantMs_ = -1;        // 目标不再等于已受理的 seek → 那一帧作废
+    if (settleTimer_)
+        settleTimer_->stop();
     if (exactTimer_)
         exactTimer_->stop();
 }
 
 void PreviewThumbnailer::pump() {
-    if (!mpv_ || busy_ || wantMs_ < 0)
+    if (!mpv_ || wantMs_ < 0)
         return;
     if (!haveSource_.load())
         return;   // 等 FILE_LOADED
-
-    const qint64 b = wantBucket_;
-    MLOG_VERBOSE("thumb: pump want=%.3fs bucket=%lld cached=%d exact=%d",
-                 double(wantMs_) / 1000.0, (long long)b, cache_.object(b) ? 1 : 0,
-                 exactDone_.contains(b) ? 1 : 0);
-    if (exactDone_.contains(b)) {
-        if (cache_.object(b)) {
-            cacheHits_.fetch_add(1);
-            showCached(b);
-        }
-        wantMs_ = -1;
-        return;
-    }
-    if (cache_.object(b)) {
-        // 该桶已有"关键帧图"：先显示，静止后再补精修。
-        cacheHits_.fetch_add(1);
-        showCached(b);
-        if (!exactTimer_->isActive())
-            exactTimer_->start();
-        return;
-    }
     startSeek(false);
 }
 
 void PreviewThumbnailer::startSeek(bool exact) {
-    if (!mpv_ || wantMs_ < 0 || busy_)
+    if (!mpv_ || wantMs_ < 0)
         return;
-    qint64 target = exact ? wantMs_ : wantBucket_ * kBucketMs;
-    if (target == lastSeekMs_) {
-        // 同一个目标：mpv 不会重新出帧。
-        //  - exact 与上一次 seek 目标相同 → 上一次就已经落在该时间上，
-        //    这张图本身就是精确的，不必再 seek；
-        //  - keyframe 撞上同一目标（链/宽度变了要重渲）→ 轻微挪开，
-        //    逼 mpv 真的 seek 一次（0.25 s 对 2 s 的桶无感）。
-        if (exact) {
-            exactDone_.insert(wantBucket_);
-            wantMs_ = -1;
-            noteServed();   // 上一次 seek 已落在该时间上（请求算满足，不出新图）
-            return;
-        }
-        target += 250;
+    // A seek in flight must NOT block the next target: mpv supersedes it, and waiting
+    // for its frame would show a picture for a position the pointer already left.
+    // The stale frame is dropped on arrival (its target != wantMs_ below).
+    // Both stages target the same millisecond: the fast seek lands on the
+    // keyframe at/below it (mpv semantics), the exact one decodes to the target.
+    // No buckets, no nudging.
+    const qint64 target = wantMs_;
+    if (target == seekMs_ && (!exact || seekExact_)) {
+        // The picture on screen is already this target: mpv would not emit another
+        // frame for the same seek. Re-running the *fast* pass on top of it is worse
+        // than pointless - it replaces the refined picture with the coarse keyframe
+        // one, which is why the panel changed on every repeated request for the same
+        // position (a click re-requests it, see ProgressSlider.onPressed).
+        cacheHits_.fetch_add(1);   // no new decode (keeps the cacheHits meaning)
+        if (!seekExact_ && !exactTimer_->isActive())
+            exactTimer_->start();  // fast picture only: refine it
+        noteServed();
+        return;
     }
     const double sec = double(target) / 1000.0;
     char tbuf[32];
     std::snprintf(tbuf, sizeof tbuf, "%.3f", sec);
     const char *argv[] = {"seek", tbuf, exact ? "absolute+exact" : "absolute+keyframes", nullptr};
-    int e = mpv_command_async(mpv_, 0, argv);
+    // The target travels with the command as reply_userdata; mpv echoes it back when
+    // it has taken the seek (see MPV_EVENT_COMMAND_REPLY and the frame check).
+    int e = mpv_command_async(mpv_, uint64_t(target), argv);
     if (e < 0) {
         MLOG_WARN("thumb: seek(%s) failed: %s", tbuf, mpv_error_string(e));
         busy_ = false;
         awaitingFrame_ = false;
         return;
     }
-    lastSeekMs_ = target;
+    seekMs_ = target;
+    seekExact_ = exact;
     busy_ = true;
-    busyGen_ = seekGen_;
-    busyExact_ = exact;
-    busyBucket_ = wantBucket_;
     awaitingFrame_ = true;
     requestStampMs_ = QDateTime::currentMSecsSinceEpoch();
     exactTimer_->stop();
     seekWatchdog_->start();
-    MLOG_VERBOSE("thumb: seek %.3f (%s) bucket=%lld", sec,
-                 exact ? "exact" : "keyframes", (long long)busyBucket_);
+    MLOG_VERBOSE("thumb: seek %.3f (%s)", sec, exact ? "exact" : "keyframes");
 }
 
 void PreviewThumbnailer::onSeekWatchdog() {
     if (!busy_)
         return;
-    MLOG_WARN("thumb: seek timeout (target=%.3fs, retry=%d)", double(lastSeekMs_) / 1000.0,
+    MLOG_WARN("thumb: seek timeout (target=%.3fs, retry=%d)", double(seekMs_) / 1000.0,
               seekRetries_ + 1);
     busy_ = false;
     awaitingFrame_ = false;
@@ -489,64 +482,26 @@ void PreviewThumbnailer::onSeekWatchdog() {
         wantMs_ = -1;   // 两次都没出帧：放弃这次请求，保留上一张图
         return;
     }
-    pump();
-}
-
-void PreviewThumbnailer::showCached(qint64 bucket) {
-    QImage *c = cache_.object(bucket);
-    if (!c)
-        return;
-    if (shownBucket_ == bucket) {
-        // 同一桶的重复请求：图已经在屏幕上，不重传纹理，但要让父进程知道
-        // "这次请求已有结果"（父进程的 servedEpoch 靠这条前进）。
-        noteServed();
-        return;
-    }
-    {
-        QMutexLocker l(&imageMutex_);
-        image_ = *c;
-    }
-    shownBucket_ = bucket;
-    noteServed();
-    emit imageChanged();
+    pump();   // serve the newer request if there is one, else retry this target
 }
 
 void PreviewThumbnailer::noteServed() {
     emit served();
 }
 
-void PreviewThumbnailer::publish(const QImage &img, qint64 bucket, bool exact, qint64 stampMs) {
-    if (bucket >= 0) {
-        cache_.insert(bucket, new QImage(img), 1);
-        if (exact)
-            exactDone_.insert(bucket);
-    }
+void PreviewThumbnailer::publish(const QImage &img, bool exact, qint64 stampMs) {
     {
         QMutexLocker l(&imageMutex_);
         image_ = img;
     }
-    MLOG_VERBOSE("thumb: publish bucket=%lld exact=%d %dx%d latency=%lldms",
-                 (long long)bucket, exact ? 1 : 0, img.width(), img.height(),
+    MLOG_VERBOSE("thumb: publish %s %dx%d latency=%lldms", exact ? "exact" : "keyframe",
+                 img.width(), img.height(),
                  (long long)(stampMs > 0 ? QDateTime::currentMSecsSinceEpoch() - stampMs : -1));
-    shownBucket_ = bucket;
     noteServed();
     seekRetries_ = 0;
     if (seekWatchdog_)
         seekWatchdog_->stop();
     emit imageChanged();
-
-    if (wantMs_ < 0)
-        return;
-    if (wantBucket_ != bucket) {
-        pump();   // 悬停已经移到别的时间：继续服务新目标
-        return;
-    }
-    if (exact) {
-        wantMs_ = -1;
-        return;
-    }
-    if (!exactDone_.contains(bucket) && !exactTimer_->isActive())
-        exactTimer_->start();
 }
 
 // ── 渲染（GUI 线程）──────────────────────────────────────────────────
@@ -565,6 +520,22 @@ void PreviewThumbnailer::renderFrame() {
     const uint64_t flags = mpv_render_context_update(rctx_);
     if (!(flags & MPV_RENDER_UPDATE_FRAME))
         return;
+
+    // A seek in progress means the VO still shows the *previous* picture while
+    // `time-pos` already reports the target: rendering now would publish the old
+    // frame as if it were the target (measured: the exact pass published the
+    // keyframe picture, the real frame arrived 350 ms later and was dropped).
+    // Reading the property synchronously is safe here - this is a private
+    // instance with hwdec=no, so there are no DR images for the GUI thread to
+    // serve (that is what makes synchronous reads deadlock in the main player).
+    if (awaitingFrame_) {
+        int seeking = 0;
+        if (mpv_get_property(mpv_, "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && seeking) {
+            MLOG_VERBOSE("thumb: texture not ready while seeking (target=%.3f)",
+                         double(seekMs_) / 1000.0);
+            return;
+        }
+    }
 
     int w = 0, h = 0;
     {
@@ -641,18 +612,32 @@ void PreviewThumbnailer::renderFrame() {
     if (!awaitingFrame_)
         return;   // 首帧/多余帧（例如暂停态的首帧）直接丢弃
     awaitingFrame_ = false;
-    if (busyGen_ != seekGen_) {
-        // 参数在 seek 期间变了（切换 3D 布局/旋转/宽度）：这帧是旧构图，丢掉
-        MLOG_VERBOSE("thumb: drop stale frame (gen %d != %d)", busyGen_, seekGen_);
+    // Only the current request may reach the screen: a frame for a superseded
+    // request is dropped outright. Showing it used to make the panel flicker
+    // through several pictures after the pointer stopped (each one a keyframe
+    // from an older position) - the user's "it changes several times" report.
+    if (wantMs_ < 0 || seekRepliedMs_.load() != wantMs_) {
+        // The seek mpv has taken is not the one we want any more: the pointer moved
+        // (maybe before mpv even started the newer seek, in which case the frame
+        // belongs to the previous target), or the request/source was dropped.
+        MLOG_VERBOSE("thumb: drop frame (taken %.3f, want %.3f)",
+                     double(seekRepliedMs_.load()) / 1000.0, double(wantMs_) / 1000.0);
         busy_ = false;
-        pump();
+        if (!settleTimer_->isActive() && seekMs_ != wantMs_)
+            pump();   // 停住且还没人发过这个目标 → 现在追；还在动就等去抖
         return;
     }
-    const bool exact = busyExact_;
-    const qint64 bucket = busyBucket_;
+    const bool exact = seekExact_;   // the in-flight seek's mode (see startSeek)
     const qint64 stamp = requestStampMs_;
     busy_ = false;
-    publish(img, bucket, exact, stamp);
+    publish(img, exact, stamp);
+
+    if (exact) {
+        wantMs_ = -1;      // exact picture is on screen, request complete
+        return;
+    }
+    if (!exactTimer_->isActive())
+        exactTimer_->start();   // fast frame first, refine when idle
 }
 
 // ── 事件线程 ─────────────────────────────────────────────────────────
@@ -672,6 +657,12 @@ void PreviewThumbnailer::eventLoop() {
             break;
         case MPV_EVENT_VIDEO_RECONFIG:
             onVideoReconfig();
+            break;
+        case MPV_EVENT_COMMAND_REPLY:
+            // Only our seeks carry a non-zero userdata (= their target ms); every
+            // other command uses 0.
+            if (ev->reply_userdata != 0)
+                seekRepliedMs_.store(qint64(ev->reply_userdata));
             break;
         case MPV_EVENT_END_FILE: {
             // 失败要记下来：悬停气泡据此显示"无法获取"（用户 2026-11-15 要求
@@ -818,11 +809,6 @@ QString PreviewThumbnailer::lastError() const {
 }
 
 // ── 杂项 ─────────────────────────────────────────────────────────────
-
-void PreviewThumbnailer::clearCache() {
-    cache_.clear();
-    exactDone_.clear();
-}
 
 void PreviewThumbnailer::setError(const QString &e) {
     {

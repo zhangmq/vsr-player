@@ -27,7 +27,17 @@ Item {
     property real cursorX: 0
     property int hoverMs: 0
 
+    // Closing the panel drops the picture: the next hover is at another position, so a
+    // retained frame only misleads (user 2026-12-01). cancelPreview() clears the stored
+    // image and bumps the serial, so the panel starts blank until the new position
+    // produces its frame.
+    onVisibleChanged: if (!visible) viewModel.cancelPreview()
+
+    /// "有图"必须是**真的有图**：previewReady/serial 在换源、关闭面板之后仍然成立
+    /// （序列号只会增加），只有 previewImageSize 能说明宿主手里还有没有像素。否则
+    /// 那个空档会按有图布局画一个空面板 + 章节条 + 时间条（用户 2026-12-01）。
     readonly property bool hasImage: viewModel.previewReady && viewModel.previewSerial > 0
+                                      && viewModel.previewImageSize.width > 0
     /// 面板/组件几何一律按 **Qt 逻辑像素**；实际渲染尺寸由 PlayerViewModel 按
     /// "逻辑尺寸 × DPR" 算好，QML 这边的 Image 用逻辑尺寸显示。
     /// 用户 2026-11-30：按**短边**定尺寸——横屏固定高度、竖屏固定宽度，长边随画面
@@ -54,15 +64,18 @@ Item {
     readonly property string unavailableText: qsTr("Thumbnail unavailable")
     /// 取不到图时气泡补一句"无法获取缩略图"（用户 2026-11-15：失败也要给
     /// 气泡，最多写"无法获取缩略图"；面板不隐藏、尺寸随文字走）。
-    readonly property string bubbleText: viewModel.previewUnavailable
-        ? timeText + " · " + unavailableText : timeText
+    /// 无图时的气泡：章节（如果有）+ 时间（取不到图时再补一句"无法获取"）。
+    readonly property string bubbleText: {
+        var t = viewModel.previewUnavailable ? timeText + " · " + unavailableText : timeText
+        return chapter.length > 0 ? chapter + " · " + t : t
+    }
     /// 底部黑底文字块的内边距（横向居中、贴图片底边）
     readonly property int capPadX: 6
     readonly property int capPadY: 2
 
     implicitWidth: hasImage
         ? imgW
-        : Math.max(40, bubbleLabel.implicitWidth + 16)
+        : Math.min(maxLongEdge, Math.max(40, bubbleLabel.implicitWidth + 16))
     implicitHeight: hasImage ? imgH : 22
     /// 水平：以指针为中心，左右夹在窗口内。面板宽度随画面宽高比变（…258 逻辑 px），
     /// 所以两端都要按**当前宽度**算，且窗口比面板还窄时不能变成负 x。
@@ -157,9 +170,12 @@ Item {
         Text {
             id: bubbleLabel
             anchors.centerIn: parent
+            width: Math.min(implicitWidth, root.maxLongEdge - 2 * root.capPadX)
             text: root.bubbleText
             color: Theme.text
             font.pixelSize: 13
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
         }
     }
 }

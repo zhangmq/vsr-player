@@ -126,6 +126,22 @@ void PreviewWorker::cancel() {
     pendingThumbMs_ = -1;
     if (sock_ && sock_->state() == QLocalSocket::ConnectedState)
         sendLine("cancel\n");
+    // The panel is closing: drop the picture too. Keeping it would let the next
+    // hover show a frame from the previous position (or the previous video) until
+    // the new one arrives - the whole point of closing is that nothing stale is
+    // left behind (user 2026-12-01: "clear it whenever the thumbnails are closed,
+    // not just on a video switch").
+    bool cleared = false;
+    {
+        QMutexLocker l(&mutex_);
+        if (!image_.isNull()) {
+            image_ = QImage();
+            serial_.fetch_add(1);
+            cleared = true;
+        }
+    }
+    if (cleared)
+        emit imageChanged();
 }
 
 QImage PreviewWorker::image() const {
@@ -312,14 +328,26 @@ void PreviewWorker::sendParams() {
     sock_->write(msg);
     sock_->flush();
     sentParams_ = true;
+    bool sourceChanged = false;
     {
         QMutexLocker l(&mutex_);
         if (sourcePath_ != params_.path) {
             sourcePath_ = params_.path;
             haveSource_.store(false);   // 新源：等子进程的 `state 1`
+            // The stored picture belongs to the *previous* video: drop it and bump
+            // the serial, otherwise the panel keeps showing that frame as the new
+            // video's first preview (measured: first hover after a switch showed the
+            // previous video's picture). The provider serves whatever `image()`
+            // holds, so a null image is what makes QML render nothing until the new
+            // source produces its first frame.
+            image_ = QImage();
+            serial_.fetch_add(1);
+            sourceChanged = true;
         }
         error_.clear();
     }
+    if (sourceChanged)
+        emit imageChanged();
     MLOG_VERBOSE("preview worker: params short=%d eye=%d layout=%d half=%d rot=%d hdr=%d "
                  "path=%s", params_.shortEdge, params_.eye, params_.layout,
                  params_.half ? 1 : 0, params_.rotate, params_.hdr ? 1 : 0,

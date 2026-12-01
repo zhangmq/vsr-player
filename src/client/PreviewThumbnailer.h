@@ -43,19 +43,25 @@ struct mpv_event;
 ///  - 帧就绪由渲染上下文的 update 回调驱动（VO 线程 → QueuedConnection 到
 ///    GUI 线程），不用 QTimer 轮询。
 ///
-/// 请求语义（两级 seek，用户的悬停不能等 4K 精确 seek 的 0.3–0.9 s）：
-///  1. 时间落到 `kBucketMs` 桶；先发 `absolute+keyframes`（10–20 ms 出图，
-///     偏差最多一个 GOP）；同一桶已有图直接复用。
-///  2. 悬停静止 `kExactDelayMs` 后对同一目标补 `absolute+exact` 精修，
-///     到达后替换显示（并标记该桶已精确）。
+/// Request semantics (two-stage seek: a hover cannot wait for a 4K exact seek):
+///  1. the first request of a burst is debounced by `kSettleDelayMs`, then
+///     `absolute+keyframes` is issued (10-20 ms, off by at most one GOP);
+///  2. `kExactDelayMs` after the fast frame lands, refine the same target with
+///     `absolute+exact` and replace the picture;
+///  3. a frame is accepted only when mpv has *taken* a seek to exactly `wantMs_`
+///     (the target is sent as the seek's reply_userdata and echoed back in
+///     MPV_EVENT_COMMAND_REPLY). A newer target may therefore supersede one that
+///     is still decoding, and the older seek's frame - which can still arrive -
+///     cannot be mistaken for the newer one.
+///  No time buckets, no image cache, no request counter: "is this frame still
+///  wanted" is one comparison against the current target.
 class PreviewThumbnailer : public PreviewSource {
     Q_OBJECT
 public:
     using Params = PreviewParams;
 
-    static constexpr qint64 kBucketMs = 2000;   ///< 缓存/请求的时间桶
+    static constexpr int kSettleDelayMs = 50;   ///< 指针停住多久才发第一段 seek
     static constexpr int kExactDelayMs = 80;    ///< 静止多久后补精确 seek
-    static constexpr int kCacheEntries = 64;
     /// 一次性装载失败后的冷却：这段时间内的悬停请求一律忽略（用户 2026-11-15：
     /// "失败一次忽略 3 秒内的所有重试请求"）。过冷却后**由下一次悬停**触发重试，
     /// 不做后台定时重试——每次悬停变更就是一次新机会。
@@ -92,10 +98,8 @@ private:
     void startSeek(bool exact);
     void onSeekWatchdog();
     void renderFrame();      // update 回调 → GUI 线程
-    void publish(const QImage &img, qint64 bucket, bool exact, qint64 ms);
+    void publish(const QImage &img, bool exact, qint64 ms);
     void noteServed();
-    void showCached(qint64 bucket);
-    void clearCache();
     void setError(const QString &e);
 
     // ── 事件线程 ──
@@ -128,22 +132,21 @@ private:
     std::atomic<bool> haveSource_{false};
 
     // 请求状态（GUI 线程）
-    qint64 wantMs_ = -1;
-    qint64 wantBucket_ = -1;
-    qint64 lastSeekMs_ = -1;   ///< 上次实际发出的 seek 目标（同目标 seek 不出帧）
+    qint64 wantMs_ = -1;       ///< 当前请求的目标（-1 = 无请求）
+    /// ms of the seek last issued (skip a seek mpv would not re-emit for) and its mode.
+    qint64 seekMs_ = -1;
+    bool seekExact_ = false;
+    /// Target carried as the seek command's reply_userdata: mpv echoes it back in
+    /// MPV_EVENT_COMMAND_REPLY once it has *taken* the seek. A frame may only be
+    /// accepted when the reply equals wantMs_, so a frame still in flight for an
+    /// older target cannot be mistaken for the current one (overwriting a single
+    /// "last seek" member would allow exactly that).
+    std::atomic<qint64> seekRepliedMs_{-1};
     int seekRetries_ = 0;      ///< 看门狗重试计数（防死循环）
-    /// 参数代次：链/旋转/宽度变化会 +1。在途 seek 若属于旧代次，其帧
-    /// （旧裁剪/旧尺寸）要丢弃，否则切换 3D 布局时会闪一帧错误构图。
-    int seekGen_ = 0;
-    int busyGen_ = -1;
     bool busy_ = false;
-    bool busyExact_ = false;
-    qint64 busyBucket_ = -1;
     bool awaitingFrame_ = false;
     qint64 requestStampMs_ = 0;
-    qint64 shownBucket_ = -1;
-    QCache<qint64, QImage> cache_;
-    QSet<qint64> exactDone_;
+    QTimer *settleTimer_ = nullptr;    ///< 请求去抖：指针停住才真的去 seek
     QTimer *exactTimer_ = nullptr;
     QTimer *seekWatchdog_ = nullptr;   ///< 在途 seek 超时兜底
 

@@ -3,7 +3,7 @@
 
 覆盖 PreviewThumbnailer（进程内第二个 libmpv + 软件渲染）与 QML 预览面板：
   T1 就绪状态 / 基本取帧（尺寸、非黑、时延）
-  T2 时间桶缓存（同一 2s 桶不重解，serial 不变、latency=0）
+  T2 没有桶缓存：同一 2s 桶内的新位置必须重新取帧，重复同一目标才走 0 延迟
   T3 宽度配置（set-preview-width → 输出尺寸跟着变）
   T4 章节（chapter-list → get-chapters / 面板文案数据源）
   T5 QML 悬浮面板（debug-hover 注入；抓窗口对比"有/无面板"）
@@ -139,18 +139,22 @@ def t1_basic(p: Player) -> None:
     check(0 <= lat < 1500, "引擎自报时延合理", lat)
 
 
-def t2_bucket_cache(p: Player) -> None:
-    section("T2 时间桶缓存")
+def t2_no_bucket_reuse(p: Player) -> None:
+    section("T2 同一 2s 桶内的新位置必须重新取帧（没有桶缓存）")
     rpc = p.rpc
     a = preview(rpc, "t2a", 5.0)
     check(a["ok"], "5.0s 成功")
-    b = preview(rpc, "t2b", 5.6)          # 同一 2s 桶
-    check(b["ok"], "5.6s（同桶）成功", b["err"])
-    expect_eq(b["data"].get("serial"), a["data"].get("serial"), "同桶不重解（serial 不变）")
-    expect_eq(b["data"].get("latencyMs"), 0, "同桶命中缓存（latency=0）")
-    c = preview(rpc, "t2c", 7.0)          # 下一桶
-    check(c["ok"], "7.0s（新桶）成功")
-    check(c["data"].get("serial") != a["data"].get("serial"), "新桶产生新图")
+    b = preview(rpc, "t2b", 6.6)          # 同一个 2 s 桶、不同位置
+    check(b["ok"], "6.6s（同桶另一位置）成功", b["err"])
+    check(b["data"].get("serial") != a["data"].get("serial"), "同桶换位置产生新图")
+    check(image_stats(a["path"])["mean"] != image_stats(b["path"])["mean"],
+          "两张图内容不同")
+    c = preview(rpc, "t2c", 5.0)          # 回到同一位置
+    check(c["ok"], "5.0s（重复请求）成功")
+    expect_eq(c["data"].get("latencyMs"), 0, "同一目标重复请求不重解（latency=0）")
+    check(c["data"].get("serial") == b["data"].get("serial")
+          or c["data"].get("serial") == b["data"].get("serial") + 1,
+          "重复请求不产生新图（允许精修补一张）")
 
 
 def t3_width(p: Player) -> None:
@@ -581,7 +585,7 @@ def main() -> int:
         wait_until(lambda: p.rpc.call("get-preview-state").get("data", {}).get("thumbs") is True,
                    "缩略图开关打开", timeout=10)
         t1_basic(p)
-        t2_bucket_cache(p)
+        t2_no_bucket_reuse(p)
         t3_width(p)
         t4_chapters(p)
         t5_ui(p)
