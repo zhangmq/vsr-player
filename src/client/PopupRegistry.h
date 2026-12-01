@@ -35,6 +35,11 @@ public slots:
 
 signals:
     void changed();
+    /// 有弹窗从"开着"变成"关着"。QML 用它吞掉"点外部关弹窗"的那一下点击：
+    /// Qt 在把 press 交给下面的 item **之前**就关掉了弹窗
+    ///（qquickpopup.cpp: handlePress → tryClose → blockInput），按下时已经读不到
+    /// "有弹窗开着"，所以只能靠这个同步发出的信号打一次性标记。
+    void closed();
 
 private:
     void recompute(bool notify);

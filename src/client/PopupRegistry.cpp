@@ -40,7 +40,12 @@ void PopupRegistry::recompute(bool notify)
     }
     if (n == openCount_)
         return;
+    const int previous = openCount_;
     openCount_ = n;
-    if (notify)
+    if (notify) {
+        // 先 closed 再 changed：QML 那边要靠 closed 在**本次事件派发内**打标记
+        if (n < previous)
+            emit closed();
         emit changed();
+    }
 }

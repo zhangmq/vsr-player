@@ -1212,6 +1212,8 @@ PopupBase {
     background: Rectangle {
         color: Theme.surface; radius: 8
         border { width: 1; color: Theme.divider }
+        // 菜单自己的空白（内边距、行间、滚动区外）吃掉点击：漏到下面就是画面热区
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton }
     }
 
     // ── 二级面板的一行（分组标题 / 分隔线 / 普通项 / 动作项）──────────────
@@ -1565,6 +1567,8 @@ PopupBase {
             background: Rectangle {
                 color: Theme.surface; radius: 8
                 border { width: 1; color: Theme.divider }
+                // 二级面板的空白同理
+                MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton }
             }
             contentItem: Item {
                 Item {

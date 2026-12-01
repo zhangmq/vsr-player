@@ -13,19 +13,31 @@ Popup {
     property real screenMargin: 8
 
     padding: 16
-    // 非 modal：无主窗口遮罩（mask），打开时主窗口保持可交互。
-    // 点击外部关闭由 overlay 机制处理（CloseOnPressOutside 与 modal 无关）。
+    // 非 modal（2026-12-01 复核后保留）：`modal: true` 虽然能让 overlay 吞掉
+    // "点外部"那一下（`QQuickPopupPrivate::blockInput()` 只对 modal 返回 true），
+    // 但它连 **hover 一起挡**（blockInput 对 Hover/HoverMove/HoverLeave 同样生效），
+    // 而且会让所有弹窗变成"点一下只关窗"的墙——音量弹窗开着时点画质按钮要按两次、
+    // 调参时想拖进度条对比也要按两次。
+    // "关弹窗那一下不能顺手把播放切成暂停"改用下面两条更窄的规则解决：
+    //   1) 弹窗自己的表面（背景/内边距/行间空白）吃掉点击——见 background 里的
+    //      MouseArea，点击不会漏到窗口的画面热区；
+    //   2) 点**外部**关闭弹窗的那一下，由 PopupRegistry::closed 打一次性标记，
+    //      main.qml 的 videoClickArea 吞掉本次按压（见那里的注释）。
     modal: false
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    /// **不加背景遮罩**（用户 2026-10-18 要求）：弹窗里的参数要能立刻看到画面
-    /// 效果，半透明遮罩会干扰判断。`modal: true` 的子类（TracksPopup、TrueHDR
-    /// 高级弹框）仍然保留"挡住外部点击"的语义，只是把默认的调暗层换成空 Item。
+    /// **不压暗画面**（用户 2026-10-18 要求）：弹窗里的参数要能立刻看到画面
+    /// 效果，半透明遮罩会干扰判断。`modal: true` 的子类（About/Url/TrueHDR 高级
+    /// 弹框）保留"挡住外部点击"的语义，只是把默认调暗层换成空 Item；空 Item
+    /// 仍由 overlay 铺满窗口，所以是"完全透明的遮罩"（2026-12-01 用户确认可以）。
     Overlay.modal: Item {}
 
     background: Rectangle {
         color: Theme.surface; radius: 8
         border { width: 1; color: Theme.divider }
+        // 弹窗的空白表面也是 UI：点内边距/行间空白不能漏到窗口的画面热区
+        //（否则关不掉什么、却把播放切成暂停）。内容在 contentItem 里，压在这层之上。
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton }
     }
 
     onOpened: positionToTarget()

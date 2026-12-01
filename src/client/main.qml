@@ -52,6 +52,55 @@ Item {
         }
     }
 
+    // ── Click the picture = play/pause (mpv semantics) ─────────────
+    // Declared **below** uiLayer so every button, bar, popup and the disc-menu
+    // layer keeps priority — only bare picture area reaches this. It also covers
+    // the 3D presentation window (uiLayer is hidden there, this is not); the
+    // desktop control window has no picture, so it stays disabled there.
+    // The bars consume their own clicks (TopBar/BottomBar), the popups consume
+    // theirs (background MouseArea), and the centre icon is a pure indicator
+    // (CenterPlayBtn has no MouseArea), so "click the picture" means the picture.
+    MouseArea {
+        id: videoClickArea
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton
+        enabled: !benchmarkMode && !controlMode && viewModel.hasMedia
+
+        /// 刚被"点外部"关掉的弹窗：那一下按压只用来关窗，不能再切播放。
+        /// ⚠ 只能靠一次性标记：Qt 在把 press 交给下面的 item 之前就关掉了弹窗
+        ///（qquickpopup.cpp: handlePress → tryClose → blockInput），按下时
+        /// `popups.anyOpen` 已经是 false。标记在**本次事件循环结束**时清掉
+        ///（Qt.callLater），只覆盖正在派发的这一下按压。
+        property bool swallowingDismissClick: false
+        function swallowDismissClick() {
+            swallowingDismissClick = true
+            Qt.callLater(function() { swallowingDismissClick = false })
+        }
+        onPressed: function(mouse) {
+            if (swallowingDismissClick)
+                mouse.accepted = false    // 不抢 grab → 不会合成 clicked
+        }
+        onClicked: viewModel.togglePlayPause()
+    }
+
+    Connections {
+        target: popups
+        function onClosed() { videoClickArea.swallowDismissClick() }
+    }
+    Connections {
+        // 播放列表面板是 Drawer，不在 PopupRegistry 里（它不参与"弹窗打开时
+        // 键位让位"的计数），但它的"点外部关闭"同样不能再切播放。
+        // ⚠ 必须挂 `opened` 而不是 `closed`：Drawer 的关闭是一条 **exit
+        // transition**（滑出动画），`closed()` 要等动画结束（~250 ms）才发，
+        // 那时这一下按压早就派发完了。`opened` 在 close() 起步时立即变 false
+        //（QQuickPopup::isOpened() = 无 transition 且在显示）。
+        target: playlistPanel
+        function onOpenedChanged() {
+            if (!playlistPanel.opened)
+                videoClickArea.swallowDismissClick()
+        }
+    }
+
     // ── UI 层（benchmark 模式隐藏）────────────────────────────────
     Item {
         id: uiLayer   // 信号处理器作用域不含父对象——弹窗互斥须经 uiLayer 显式调用
@@ -163,7 +212,7 @@ Item {
             overlaysVisible: viewModel.overlaysVisible
         }
 
-        // ── Center Play Button ─────────────────────────────────────
+        // ── Center play indicator ──────────────────────────────────
         CenterPlayBtn {
             anchors.fill: parent
             playing: viewModel.playing
@@ -171,12 +220,11 @@ Item {
             // Without media the IdleScreen owns the centre (its "continue last
             // playback" row is the same action), otherwise the two overlap. In a 3D
             // session the video lives on the glasses screen and the control window
-            // puts the glasses hint in the centre, so the button would overlap that.
-            // 光盘菜单播放中：整个 chrome 让位（uiLayer.discMenuPlaying），这颗
-            // 按钮也一起退出命中测试——否则它淡出后仍是画面正中的 72×72 点击区，
-            // 会把菜单中心项的点击抢成"播放/暂停"。暂停后（菜单交互结束）自动回来。
+            // puts the glasses hint in the centre, so the icon would overlap that.
+            // 光盘菜单播放中：整个 chrome 让位（uiLayer.discMenuPlaying）。
+            // 图标本身**不接受任何事件**（用户 2026-12-01）：点击画面任意非 UI
+            // 区域就是切播放/暂停（见下面的 videoClickArea），它只是状态指示。
             visible: viewModel.hasMedia && !controlMode && !uiLayer.discMenuPlaying
-            onClicked: viewModel.togglePlayPause()
         }
 
         // ── 无媒体：dropzone + 初始操作提示（用户 2026-11-15）────────
