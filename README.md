@@ -52,24 +52,27 @@ be billed ×2/×3/×4.
 
 **0.8.2**
 
-- **The seek bar behaves like mpv's OSC, and is much easier to grab** — the clickable band is the
-  whole 14 px strip (it was 6 px) and grows to 30 px upwards on hover, so it can be grabbed from the
-  very edge of the bottom bar. Press jumps exactly, dragging scrubs with keyframe seeks (mpv
-  coalesces them), releasing lands exactly, and the wheel seeks ±10 s. A small accent-coloured caret
-  above the knob marks where the pointer maps to, and the knob now sits exactly on the progress
-  point instead of drifting up to 7 px away near the ends.
+- **The seek bar is rebuilt on mpv's OSC semantics** — the clickable band is the whole 14 px strip
+  and grows upwards to 30 px on hover, so it can be grabbed from the very edge of the bottom bar
+  without stealing clicks from the button row below. Press jumps exactly to that point, dragging
+  scrubs with keyframe seeks (mpv coalesces them), releasing lands exactly once more, and the wheel
+  seeks ±10 s. A small accent-coloured caret above the knob marks where the pointer maps to.
 - **Click the picture to play/pause**, as in mpv. The centre icon is a plain status indicator now —
   no click target, no hover highlight — and clicking anywhere that is not UI toggles playback,
-  including on the glasses screen in 3D.
-- **Fixed: closing a popup also paused playback** — the click that dismisses a menu, a popup or the
-  playlist panel is consumed now, and clicking inside a popup's own blank area no longer reaches the
-  picture.
-- **Fixed: a playlist row's full-path tooltip was clipped by the playlist panel** (tooltips now sit
-  above every panel), and the OSD layers were collapsed from three near-identical ones into one.
+  including on the glasses screen in 3D. Clicking a popup or panel (including its padding and the
+  gaps between rows) is never treated as a click on the picture.
+- **Fixed: the hover thumbnail did not show the frame under the pointer** — the preview cached per
+  2 s bucket and captured the picture before its exact seek had finished, so it often showed a
+  keyframe near that bucket's start (2.4 s off on the test content) and could stay on it after the
+  pointer stopped. Each request now lands on the pointer's own time.
+- **Fixed: the first thumbnail after switching videos was still the previous video's** — a source
+  change (and closing the panel) now clears the picture, so the panel stays blank until the new
+  source delivers its frame.
+- **Fixed: a playlist row's full-path tooltip was clipped by the playlist panel** — tooltips now sit
+  above every panel.
 - **Colours are defined once**: every QML colour comes from a single `Theme` singleton by role, with
-  two visible unifications (the centre button uses the shared white control veils; the playlist
+  two visible unifications (the centre button uses the shared white control veils, the playlist
   scrollbar is one thumb plus opacity).
-
 **0.8.1**
 
 - **Thumbnail previews now run in a separate process, for every source** — local files, network
