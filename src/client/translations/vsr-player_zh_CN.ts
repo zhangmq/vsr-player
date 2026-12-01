@@ -865,7 +865,7 @@
 <context>
     <name>SeekPreview</name>
     <message>
-        <location filename="../ui/SeekPreview.qml" line="54"/>
+        <location filename="../ui/SeekPreview.qml" line="64"/>
         <source>Thumbnail unavailable</source>
         <translation>无法获取缩略图</translation>
     </message>
