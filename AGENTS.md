@@ -35,6 +35,10 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
    一个豆腐块 + E）。查图标用 `docs/icon-cheatsheet.html`（MDI v7.4.47 全表，可搜索/复制字形）。
    ⚠ **组件宽度按内容算**：`SegToggle` 内部是两个 56 宽按钮（+6 间距 = 118），调用处写
    `width: 88` 会让视觉内容**溢出到相邻控件**（实测：高级图标按钮与开关重叠）。
+   ⚠ **非矩形图形用 `Canvas` 画，不要引 `QtQuick.Shapes`**（2026-12-01）：Shapes 是**可选**
+   QML 模块（Debian 等发行版单独分包 `qml6-module-qtquick-shapes`），standard 包依赖系统 Qt，
+   引它等于给用户加一条装不上就整窗白屏的依赖；Canvas 属于 QtQuick 本体（`import QtQuick`
+   即得）。先例 = 进度条悬停的三角箭头（`ui/ProgressSlider.qml`，10×5，`antialiasing: true`）。
    ⚠ **弹窗里不写说明文案**（用户 2026-10-18）：项目其它选项也都没有解释性文字——
    只留控件标签/标题/单位；"SDK default xx"、"following panel"、状态解释句这类全部去掉，
    参数含义与默认值写在代码注释/文档里。tooltip 也保持项目风格的一句话（如 "Advanced"）。

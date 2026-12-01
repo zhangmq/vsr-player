@@ -34,6 +34,8 @@ Item {
     signal playlistClicked()
     signal loopClicked()
     signal seeked(real ms)
+    signal scrubbed(real ms)
+    signal seekRelative(int offsetMs)
 
     /// 自动隐藏保持条件：整个 UI 区域（热区 40 + 进度条 14 + bottombar 48）
     /// 视作**一个连续区域**——单个 HoverHandler 挂在 root 上（implicitHeight
@@ -69,14 +71,20 @@ Item {
         currentTime: root.currentTime
         overlaysVisible: root.overlaysVisible
         onSeeked: function(ms) { root.seeked(ms) }
+        onScrubbed: function(ms) { root.scrubbed(ms) }
+        onSeekRelative: function(ms) { root.seekRelative(ms) }
     }
 
     // ── 悬停预览（缩略图 + 时间/章节名）──────────────────────────
     // 放在进度条上方、跟随指针；没有缩略图时只显示时间气泡。
     SeekPreview {
         id: seekPreview
+        // `pressed` counts as well: while dragging the pointer may leave the seek
+        // bar's expanded band and the panel must not disappear at that moment
+        // (ProgressSlider keeps updating hoverX/hoverMs during a drag).
         visible: root.overlaysVisible &&
-                 (progress.hovered || progress.debugHoverMs >= 0) && root.duration > 0
+                 (progress.hovered || progress.pressed || progress.debugHoverMs >= 0) &&
+                 root.duration > 0
         cursorX: progress.x + progress.hoverX
         hoverMs: progress.hoverMs
         // 面板高度随画面宽高比变（108…192 逻辑 px），所以位置必须按当前高度算：

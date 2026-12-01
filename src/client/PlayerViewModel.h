@@ -637,6 +637,9 @@ public slots:
     void frameStep(int dir);
     void stop();
     void seekAbsolute(int64_t ms);
+    /// 拖动进度条用：关键帧 seek（`absolute+keyframes`），**不走 seekInFlight 门控**
+    ///（拖动要“最新目标覆盖”，mpv 自己合并；门控是给方向键的“上一步没出帧就丢弃”）。
+    void scrubTo(int64_t ms);
     void seekRelative(int64_t offsetMs);
 
     /// 3D 每眼映射（vf_vsr 的 auto 倍率按"眼视口 vs 眼源像素"算）。

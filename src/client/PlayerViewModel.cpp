@@ -1654,6 +1654,23 @@ void PlayerViewModel::seekAbsolute(int64_t ms) {
     mpv_->commandAsync({"seek", buf, "absolute", nullptr});   // async：主线程不阻塞 core-lock
 }
 
+void PlayerViewModel::scrubTo(int64_t ms) {
+    if (!mpv_) return;
+    // 与 seekAbsolute 相同的在途标记/时间回写，但**不检查** seekInFlight_：
+    // 拖动时每次指针移动都发一次，mpv 自己会合并；若被门控丢掉，拖动会一顿一顿。
+    seekInFlight_.store(true);
+    seekIssueMs_.store(steadyNowMs());
+    currentTime_.store(ms);
+    emit currentTimeChanged();
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%.3f", ms / 1000.0);
+    if (!isLiveSource())
+        mpv_->commandAsync({"vf-command", "vsr", "seek-target", buf, nullptr});
+    // mpv OSC 拖动语义：关键帧 seek（`+keyframes` 即使 hr-seek 默认也走关键帧），
+    // 比 exact 便宜；松手由调用方再补一次精确 seekAbsolute。
+    mpv_->commandAsync({"seek", buf, "absolute+keyframes", nullptr});
+}
+
 void PlayerViewModel::seekRelative(int64_t offsetMs) {
     if (!mpv_) return;
     // 连续快进/快退门控：上一次 seek 还没明确成功（mpv 尚未 restart complete，
