@@ -60,38 +60,6 @@ Item {
         visible: !benchmarkMode && (controlMode || !stereo.active)
         enabled: !benchmarkMode
 
-        // 2D→3D 占位提示（本期不启动 3D 输出）。
-        Rectangle {
-            id: stereoToast
-            z: 1000
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 96
-            width: toastText.implicitWidth + 32
-            height: 38
-            radius: 6
-            color: "#dd202020"
-            border.width: 1; border.color: "#33ffffff"
-            opacity: 0
-            visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
-            Text {
-                id: toastText
-                anchors.centerIn: parent
-                color: "#e0e0e0"; font.pixelSize: 14
-            }
-            Timer {
-                id: toastTimer
-                interval: 2000
-                onTriggered: stereoToast.opacity = 0
-            }
-            function show(msg) {
-                toastText.text = msg
-                opacity = 1
-                toastTimer.restart()
-            }
-        }
-
         // ── Auto-hide ───────────────────────────────────────────────
         // 显示 = 底部区域 hover（bottomBar.mouseInRegion：热区+进度条+
         // bottombar 一体）或顶部区域 hover（topBar.mouseInRegion：渐变条
@@ -749,7 +717,7 @@ Item {
     StereoVolume {
         id: volumeOsd
         anchors.fill: parent
-        z: 99
+        z: 90
         active: !controlMode
         volume: viewModel.volume
         muted: viewModel.muted
@@ -762,7 +730,7 @@ Item {
     Item {
         id: pipelineOsd
         anchors.fill: parent
-        z: 97
+        z: 90
         visible: !controlMode && stereo.active && viewModel.osdVisible
         Repeater {
             model: 2
@@ -814,7 +782,7 @@ Item {
     StereoMessage {
         id: messageOsd2d
         anchors.fill: parent
-        z: 98
+        z: 90
         active: !controlMode && !stereo.active
         perEye: false
     }
@@ -830,14 +798,14 @@ Item {
     Toast {
         id: toastOsd2d
         anchors.fill: parent
-        z: 99
+        z: 90
         active: !controlMode && !stereo.active
         perEye: false
     }
     Toast {
         id: toastOsd3d
         anchors.fill: parent
-        z: 99
+        z: 90
         active: !controlMode && stereo.active
         perEye: true
     }
@@ -854,7 +822,7 @@ Item {
     StereoProgress {
         id: progressOsd
         anchors.fill: parent
-        z: 99
+        z: 90
         active: !controlMode && stereo.active
         position: viewModel.currentTime
         duration: viewModel.duration
@@ -863,7 +831,7 @@ Item {
     StereoMessage {
         id: messageOsd3d
         anchors.fill: parent
-        z: 99
+        z: 90
         active: !controlMode && stereo.active
         perEye: true
     }
