@@ -106,6 +106,11 @@ Item {
         opacity: root.overlaysVisible ? 1.0 : 0.0
         Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
 
+        // The bar is UI, not picture: consume left clicks (declared first, so the
+        // button rows below stay on top) — otherwise they would fall through to
+        // main.qml's videoClickArea and toggle playback.
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton }
+
         Row {
             anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 12 }
             spacing: 4

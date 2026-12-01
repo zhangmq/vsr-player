@@ -28,7 +28,10 @@ Drawer {
     onClosed: listLoader.active = false
     topPadding: 0; bottomPadding: 0; leftPadding: 0; rightPadding: 0
     // 面板底 #d9111111（无圆角无边框——侧边栏贴边，用户确认 2026-08-06）
-    background: Rectangle { color: Theme.surface }
+    background: Rectangle { color: Theme.surface
+        // 面板空白处吃掉点击：否则会漏到画面热区，关面板的同时把播放切了
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton }
+    }
 
     Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top }
         height: 48; color: Theme.divider

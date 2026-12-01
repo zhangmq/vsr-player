@@ -30,6 +30,16 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
    项目里没有的形态**先和用户沟通**，不要自行发明；"仅调配色"就是只动颜色，不要顺手改几何/交互。
    ⚠ **弹窗一律不加背景遮罩**（用户 2026-10-18 要求）：`PopupBase` 里 `Overlay.modal: Item {}` ——
    调参弹窗必须随时能看到画面效果，半透明调暗层会干扰判断；`modal: true`（挡外部点击）保留。
+   ⚠ **弹窗的点击不能漏到窗口的"画面点击热区"**（2026-12-01，用户报"关右键菜单顺手把播放切成
+   暂停"）。两条规则：① **弹窗自己的表面**（背景/内边距/行间空白）用 background 里的 MouseArea
+   吃掉点击（`PopupBase`、`ContextMenu` 主面板与二级面板、`PlaylistPanel` 各一处）；
+   ② **点外部关窗的那一下**用一次性标记吞掉——Qt 在把 press 交给下面 item 之前就关掉了弹窗
+   （`qquickpopup.cpp: handlePress → tryClose → blockInput`），按下时 `popups.anyOpen` 已是 false，
+   所以由 `PopupRegistry::closed` 同步打标记，`videoClickArea` 在 onPressed 里拒掉本次按压。
+   ⚠ **不要为此把弹窗改成 `modal: true`**（2026-12-01 复核）：Qt 的 `blockInput()` 连 hover 一起挡，
+   而且所有弹窗会变成"点一下只关窗"的墙——音量弹窗开着时点画质按钮、调参时拖进度条都要按两次。
+   `modal: true` 只用于 About/Url/TrueHDR 高级弹框这类确实要独占输入的场景（它们靠空 Item 遮罩
+   保持"不压暗画面"）。
    ⚠ **码点写成字面字符**：`\uXXXX` 只吃 **4 位**十六进制，而 MDI 码点普遍 > 0xFFFF
    （`mdi-tune` = U+F062E）→ 写 `"\uF062E"` 会解析成 U+F062 + 字母 "E"（现象：按钮里
    一个豆腐块 + E）。查图标用 `docs/icon-cheatsheet.html`（MDI v7.4.47 全表，可搜索/复制字形）。

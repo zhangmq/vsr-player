@@ -25,6 +25,12 @@ Item {
         opacity: root.overlaysVisible ? 1.0 : 0.0
         Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
 
+        // This strip is UI, not picture: consume left clicks so they do not fall
+        // through to main.qml's videoClickArea and toggle playback. Only the
+        // gradient strip (48 px) is covered; the 40 px hover zone below it is
+        // invisible and still counts as picture.
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton }
+
         Text {
             anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
             font.pixelSize: 13; elide: Text.ElideRight
