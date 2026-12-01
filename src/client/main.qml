@@ -228,6 +228,8 @@ Item {
             aspectPopupOpen: aspectPopup.visible
             playlistOpen: playlistPanel.visible
             onSeeked: function(ms) { viewModel.seekAbsolute(ms) }
+            onScrubbed: function(ms) { viewModel.scrubTo(ms) }
+            onSeekRelative: function(ms) { viewModel.seekRelative(ms) }
             onPlayPauseClicked: viewModel.togglePlayPause()
             onPrevClicked: viewModel.playlistPrev()
             onNextClicked: viewModel.playlistNext()
