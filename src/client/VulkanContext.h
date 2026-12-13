@@ -47,6 +47,13 @@ public:
     /// 两者必须是同一张卡（详见 main.cpp 的 AI 可用性检查）。
     const uint8_t *deviceUuid() const { return uuid_; }
 
+    /// True when the device was created with the DMA-BUF extensions
+    /// (VK_EXT_external_memory_dma_buf + VK_EXT_image_drm_format_modifier).
+    /// Both libmpv's hwdec interop and our own vf_dovi_vk need them to share
+    /// images zero-copy; without them the DV reshape has to round-trip through
+    /// system memory.
+    bool dmaBufInteropEnabled() const { return dmaBufInterop_; }
+
     /// VK_EXT_swapchain_colorspace 是否已在该 instance 上启用。false = 该环境
     /// 不可能枚举 HDR 色彩空间（Qt 的 isFormatSupported 恒 false）→ HDR 上屏
     /// 直接退 SDR，不必再往下探测。
@@ -62,6 +69,7 @@ private:
 
 private:
     bool swapchainColorspaceExt_ = false;
+    bool dmaBufInterop_ = false;
     bool physicalDeviceDrmExt_ = false;
     VkInstance inst_ = VK_NULL_HANDLE;
     VkPhysicalDevice pd_ = VK_NULL_HANDLE;

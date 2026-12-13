@@ -1,6 +1,8 @@
 // src/client/DoviGpu.cpp
 #include "DoviGpu.h"
 
+#include <string>
+
 #include "Log.h"
 
 #include <dlfcn.h>
@@ -10,6 +12,11 @@
 #include <string>
 
 namespace {
+
+// Set by the app once at startup (see PlayerViewModel::initAiAvailability):
+// whether the Vulkan device can share images as DMA-BUFs. vf_dovi_vk needs
+// exactly that, and probing it again would mean creating a second Vulkan device.
+bool g_dmaBufInterop = false;
 
 // The GPU chain. `color_trc`/`color_primaries`/`colorspace` are the *output*
 // description libplacebo tags the frame with after the reshape: PQ + BT.2020,
@@ -130,6 +137,34 @@ bool probe()
 }
 
 } // namespace
+
+void dovi::initVkSupport(bool dmaBufInterop)
+{
+    g_dmaBufInterop = dmaBufInterop;
+}
+
+bool dovi::vkChainAvailable()
+{
+    // Same escape hatch as the lavfi probe: VSR_DOVI_GPU=0 forces the software
+    // reshape (useful to compare paths, or when a driver breaks DMA-BUF export).
+    if (!g_dmaBufInterop)
+        return false;
+    if (const char *env = getenv("VSR_DOVI_GPU")) {
+        if (!*env || !strcmp(env, "0") || !strcmp(env, "off") || !strcmp(env, "no"))
+            return false;
+    }
+    return true;
+}
+
+std::string dovi::vkChain(const std::string &uuidHex)
+{
+    std::string chain = "@dovi_vk:dovi_vk";
+    if (!uuidHex.empty()) {
+        chain += ":vk-uuid=";
+        chain += uuidHex;
+    }
+    return chain;
+}
 
 const char *dovi::gpuChain()
 {

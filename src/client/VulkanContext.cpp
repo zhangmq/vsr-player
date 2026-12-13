@@ -201,16 +201,21 @@ bool VulkanContext::init() {
     // PL_HANDLE_DMA_BUF 放进 import_caps，而 mpv 的 dmabuf interop 正是靠它
     // （dmabuf_interop_pl.c: "requires support for PL_HANDLE_DMA_BUF import"）。
     // 缺了这两项，mpv 的零拷贝 hwdec 全部失效 → 静默掉到 vaapi-copy。
+    // Both are needed (libplacebo only advertises PL_HANDLE_DMA_BUF when it can
+    // also query the DRM format modifier), so report the pair as one feature.
+    bool dmabuf_have = true;
     for (const char *ext : { VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME,
                              VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME }) {
         if (device_extension_available(pd_, ext)) {
             devExts_.push_back(ext);
             MLOG_INFO("device ext %s enabled (dmabuf hwdec interop)", ext);
         } else {
+            dmabuf_have = false;
             MLOG_INFO("device ext %s NOT available -> dmabuf hwdec interop "
                       "disabled (mpv falls back to *-copy)", ext);
         }
     }
+    dmaBufInterop_ = dmabuf_have;
     pl_vulkan_params vp = {};
     vp.instance = inst_; vp.get_proc_addr = vkGetInstanceProcAddr;
     vp.device = pd_; vp.features = &f2_;

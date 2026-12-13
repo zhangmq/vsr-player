@@ -1379,6 +1379,13 @@ if features['vulkan']
                      'video/out/vulkan/context.c',
                      'video/out/vulkan/utils.c',
                      'video/filter/vf_gpu_vulkan.c')
+    # Dolby Vision reshape on the GPU with a DMA-BUF output (zero copy into the
+    # VO on machines without CUDA). Unlike vf_hwup/vsr it must also exist in
+    # no-rtx builds, so it is gated on Vulkan only. vk_upload.c is the shared
+    # device/slot/export plumbing both this and vf_vkup are built on.
+    sources += files('video/filter/vf_dovi_vk.c',
+                     'video/filter/vf_vkup.c',
+                     'video/filter/vk_upload.c')
 endif
 
 if features['vulkan'] and features['android']

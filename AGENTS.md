@@ -413,18 +413,19 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 - `vsr_set_output` 已确认：输入不变仅输出尺寸变化**无需重建 VFX**（SetImage 换输出缓冲）；输入变化由 mpv filter 链重建覆盖。
 - VFX 对 TRT **零符号调用**（纯冗余，cudnn 仅 GetVersion）——只有 RIFE 需要 TRT 11。`third_party/nvvfx/lib` 无版本 TRT 软链已改名（TRT 10/11 冲突修复），`vsr_proc.c` 用版本化 `.so.10` 加载 TRT、无版本名加载 NPP/cudnn/ngx-vsr。
 
-### Dolby Vision（2026-12-13 落地：CUDA / GPU / 软件三路）
+### Dolby Vision（2026-12-13 落地：CUDA / Vulkan / GPU / 软件四路）
 
 **为什么必须在滤镜里做**：DV 的 RPU 是"逐帧元数据 + 分段多项式/MMR 重塑"，必须在**第一次 YUV→RGB 转换处**解开。
 我们的 VO 是 `vo=libmpv` 的 **vo_gpu** 后端，`video.c` 进渲染器前会
 `mp_image_params_restore_dovi_mapping()`——**vo_gpu 直接无视 DV**（按容器格式当普通 YUV 解），
 所以 VO 侧无解（只有 vo_gpu_next 才有 `pl_shader_dovi_reshape`，0.42 的 libmpv 没有该后端）。
 
-三条路径（**算法同一份，落点不同**；`pl_shader_dovi_reshape` 是参考实现，无 profile 分支）：
+四条路径（**算法同一份，落点不同**；`pl_shader_dovi_reshape` 是参考实现，无 profile 分支）：
 
 | 机器 | 落点 | 代价（1080p，实测） |
 |---|---|---|
 | 有 CUDA | `yuv_to_rgba.c` 的 NVRTC 内核（YUV→RGB 顺带 reshape，NVDEC 零下载） | ≈0（与普通解码同量级） |
+| 无 CUDA，**`vf_dovi_vk`（首选）** | 自建 Vulkan 设备 reshape，结果按 DMA-BUF 交给 VO 直接采样 | 无下载/无回传；每帧只剩解码→滤镜一次上传（软解时）或零拷贝（vaapi） |
 | 无 CUDA、FFmpeg 带 libplacebo 滤镜 | `lavfi=[libplacebo=...]`（GPU，mpv 把 hw 帧原样交给滤镜） | Z1 Extreme 6.4 ms/帧；Intel HD 515 ≈20–40 ms/帧 |
 | 其它（无滤镜/探针失败/缩略图兜底） | `vf_dovi`（纯 C，多线程 + 4096 点 PQ LUT） | Z1 Extreme 22 ms/帧；m3-6Y30 **178 ms/帧** |
 
@@ -437,8 +438,44 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 - **`vf_dovi` 无条件编译**（no-rtx 构建也要有），不能塞进 `if features['vsr']`。
 - **无 CUDA 机器的链路选择是 per-file 的**：客户端在 mpv 的 **`on_preloaded` 钩子**里读
   `track-list/N/dolby-vision-profile`（demuxer 已开文件、视频链还没建，此时换链零代价），然后
-  DV → GPU 链或 `@dovi:dovi`；非 DV → **清空链**（软件滤镜留在链上会让 mpv 把每一帧硬解帧下载下来，
+  DV → `@dovi_vk:dovi_vk`（首选）/ lavfi 链 / `@dovi:dovi`，按本机能力三选一（见下条）；非 DV → **清空链**
+  （软件滤镜留在链上会让 mpv 把每一帧硬解帧下载下来，
   吃掉零拷贝）。`on_load` 太早（demuxer 还没开，track-list 为空）。
+- **`vf_dovi_vk` = 无 CUDA 机器的零拷贝路径（2026-12-13）**：
+  - **何时被选**：`PlayerViewModel::vfChainForPreloadedFile()` → `dovi::vkChainAvailable()`，即
+    `VulkanContext::dmaBufInteropEnabled()`（`VK_EXT_external_memory_dma_buf` 与
+    `VK_EXT_image_drm_format_modifier` 都在）且 `VSR_DOVI_GPU` 未关。链路串 =
+    `@dovi_vk:dovi_vk:vk-uuid=<32 位 hex>`（UUID = VO 那张卡，dmabuf 必须同卡）。
+  - **机制**：自建 `pl_vulkan` 设备 → 输入 sw 帧按平面上传、hw 帧走 `av_hwframe_map` 得
+    `AVDRMFrameDescriptor` 后逐平面 `pl_tex_create(import_handle=PL_HANDLE_DMA_BUF)` →
+    `pl_render_image`（源 `repr.sys = PL_COLOR_SYSTEM_DOLBYVISION` + `repr.dovi` 才会走
+    `pl_shader_dovi_reshape`；目标 = `rgb10a2`、PQ/BT.2020）→ 一张 `export_handle=DMA_BUF`
+    的图像导出 dmabuf → 输出 `IMGFMT_DRMPRIME` + `hw_subfmt = IMGFMT_X2BGR10` → VO 的
+    `drmprime` hwdec 经 `dmabuf_interop_pl` 直接采样（0 拷贝）。每帧 `pl_gpu_finish()` 之后才
+    把帧交出去（跨设备同步）。
+  - ⚠ **导出的图像是驱动选的 tiled modifier，而 FFmpeg 的 DRM 映射只会按 pitch 拷行** →
+    任何软件消费者（`--vo=image`、`hwdownload`、缩略图的 `MPV_RENDER_API_TYPE_SW`）读到的都是
+    花的。验证走 `VSR_DOVI_VK_SELFTEST=<dir>`（让导出图像 `host_readable` 并把每帧 dump 成裸
+    `X2BGR10`，与 `vf_dovi` 的 `--ovc=rawvideo` 输出逐通道比）。**缩略图继续用 lavfi 链**，
+    不要把 `dovi_vk` 塞进 `PreviewThumbnailer`。
+  - ⚠ **本滤镜只解码，不要 tone map**：`pl_render_default_params` 会动态测光并把 9861 nit 压到
+    4108 nit（线性光暗约 25%，10-bit 码值差约 19）。必须 `tone_mapping_function = NULL` +
+    `peak_detect_params = NULL`，显示映射交给 VO。**同一个坑在 lavfi 链上一直存在**
+    （ffmpeg 的 `vf_libplacebo` 用默认参数，实测与 CPU 路径差约 9 码）；加 `tonemapping=clip`
+    后本滤镜与参考实现差 0.36/0.38/0.44 码（p99 4–5，10-bit 满量程 1023）。
+  - ⚠ **`hwdec_drmprime.c` 的格式清单必须加 `IMGFMT_X2BGR10`**（overlay 复制一份、加一行）：
+    上游只列 NV12/420P/NV16/P010/P210，不加则 VO 报 `unsupported DRM image format` 并回退
+    hwdownload（= 花屏）。
+  - **输入位深**：sw 帧按**容器**选纹理（8-bit `r8`/`rg8`，16-bit `r16`/`rg16`），缩放交给 mpv
+    自己算好的 `repr.bits`；但容器是 16-bit 时要把 `sample_depth` 重标成 16（planar 10-bit 是
+    `{10,10,0}` 右对齐，不上调就暗 64 倍）。hw 导入相反：必须用 plane-compatible 的
+    `rx10`/`rxgx10`（带 DRM modifier 的 dmabuf 只能这样导），采样已归一化到 10-bit →
+    `repr.bits` 清零。
+  - **帧池**：最多 8 个 slot（惰性创建），每个 slot = 一张可导出图像 + 一个描述符；输出帧经
+    `AVBufferRef` 的 free 回调把 slot 标记回空闲。`vk_ctx` 自带引用计数（同 `cuda_shared.h` 的
+    思路），帧可以活过滤镜销毁。⚠ 描述符里的 fd **属于 libplacebo**（mpv 会自己 `dup`），别 close。
+  - **失败 = 直通 + 一行 WARN**（颜色错，与 lavfi 探针要解决的是同一类静默失败），所以客户端
+    只在设备真有 dmabuf 能力时才选它；`VSR_DOVI_VK=0` 强制关掉。
 - **滤镜可用性用"配置一张 64×64 图"探针**（`DoviGpu.cpp`，dlsym 拿 libavfilter 的 5 个符号，
   不新增链接依赖）：只查名字不够——滤镜存在但建不出 GPU 设备时，mpv 只会 `Disabling filter … because
   it has failed` 然后**静默播错色**。探针成本：Mesa 24–70 ms，NVIDIA 无 CUDA 时 ~555 ms（每进程一次）。
@@ -483,6 +520,21 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   带 reason），没有报告 = 节点不在链上/未跑 → 不显示。别再用 `scale`/`denoise`/`fruc`/
   开关这类设定值当判据（denoise 档就是 scale=-1 但滤镜在跑，曾因此丢掉 cost）。
 - **⚠ 运行期切换的已知坑**：`applyMode` 里模式未变也要 `syncTargets()`（幂等），否则漏设 `target-trc`；`CompositeRenderNode` 必须在渲染阶段从 Video 读 pipeline（缓存句柄会绑定已销毁对象）；SDR↔HDR10 切换仍是同步属性写，软解 + DR 等帧时理论上仍可能死锁（彻底修法 = 异步写）。
+- **`hdr-compute-peak`（mpv VO 的逐帧测光）默认就是 `auto`，我们不动它（2026-12-13 查证）**：
+  选项定义 `video/out/gpu/video.c:489`（auto=0 / yes=1 / no=-1），`gl_video_opts_def` 没给
+  `compute_peak` 赋值 → 零初始化 = auto；auto 与 yes 走同一判据，差别只在硬件缺 compute/SSBO 时
+  auto 静默降级（yes 才 WARN）。判据（`video.c:2903`）= 内容 HDR ∧ **内容峰值 > 目标峰值**
+  （目标峰值来自显示，`target-peak=auto`）——**没有"HDR→SDR 才跑"或"DV 就跳过"的分支**：
+  HDR 内容投到亮度不足的屏（SDR 屏、或峰值低于内容的 HDR 屏）都会跑。
+  实现是**内联进 tone-map pass 的逐像素统计**（`video_shaders.c:613` `hdr_update_peak()`：每像素
+  一次 `log()` + 两次共享内存 atomic（同一 workgroup 的 64 线程争同一地址）+ barrier），按**目标
+  分辨率**算，**无 CPU 回读**（值留 SSBO 给 shader 用）。实测（Intel HD 515/ANV，同一个 DV 片）：
+  rtImage 2560×1440 → **23.7 ms/帧**（66.8 → 43.1 ms，15.0 → 23.2 fps）；rtImage 1280×720 →
+  3.7 ms/帧（30.8 → 27.1 ms）。像素 ×4 成本 ×6.4（超线性：共享 atomic 争用 + 低带宽）。
+  → 结论：**这是"弱 iGPU 的 VO 逐像素开销"的一部分，不是可优化项**；.245 上唯一有效杠杆是
+  rtImage 尺寸（同机 640×360 窗口 = 1280×720 rtImage，直方图开着也有 32.5 fps）。
+  ⚠ 不要为了 .245 的帧率按"DV"或"弱 GPU"把它关掉：那是拿画质换帧率（母版 4000 nit 静态映射
+  vs 实测逐场景峰值），用户 2026-12-13 明确**不要逃生舱**。
 - **HDR10 输出下 Qt 自己的 UI 没有色彩编码（2026-11-28 实测；Qt 侧问题，不归本项目处理）**：Qt Quick 只把
   `_qt_sg_hdr_format` 用来选交换链格式（`QSGRhiSupport::applySwapChainFormat`），**不做
   任何 sRGB→PQ 转换**（`src/quick/` 全树无相关代码；QRhi 文档明确"HDR10 = ST2084 缓冲"，

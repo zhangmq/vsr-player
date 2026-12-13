@@ -17,7 +17,29 @@
 
 #include <mpv/client.h>
 
+#include <string>
+
 namespace dovi {
+
+/// The `vf` chain for our own Vulkan reshape filter (vf_dovi_vk), or "" when it
+/// cannot be used here.
+///
+/// This is the fastest of the three paths on machines without CUDA: the filter
+/// owns a private Vulkan device, reshapes on the GPU and exports the result as
+/// a DMA-BUF, so the VO samples it directly (no download + re-upload). `uuidHex`
+/// is the 32-hex-digit UUID of the Vulkan physical device the VO renders on — the
+/// filter must allocate on the same GPU that samples the dmabuf.
+std::string vkChain(const std::string &uuidHex);
+
+/// True when vkChain() is usable on this machine: Vulkan is available and the
+/// device can share images as DMA-BUFs (`VulkanContext::dmaBufInteropEnabled()`).
+/// Unlike gpuChainAvailable() this costs nothing — it only mirrors a flag that
+/// startup already determined.
+bool vkChainAvailable();
+
+/// Called once at startup with the Vulkan device's DMA-BUF capability (see
+/// VulkanContext::dmaBufInteropEnabled()).
+void initVkSupport(bool dmaBufInterop);
 
 /// The `vf` chain for the GPU path. `x2bgr10` is what our own paths output
 /// (IMGFMT_X2BGR10, 10-bit packed RGB) so the rest of the pipeline — HDR

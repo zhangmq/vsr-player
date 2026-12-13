@@ -608,140 +608,140 @@
         <translation>120 fps</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3618"/>
-        <location filename="../PlayerViewModel.cpp" line="3626"/>
+        <location filename="../PlayerViewModel.cpp" line="3625"/>
+        <location filename="../PlayerViewModel.cpp" line="3633"/>
         <source>Source</source>
         <translation>Source</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3667"/>
+        <location filename="../PlayerViewModel.cpp" line="3674"/>
         <source>Output</source>
         <translation>Output</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3699"/>
+        <location filename="../PlayerViewModel.cpp" line="3706"/>
         <source>VSR</source>
         <translation>VSR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3721"/>
+        <location filename="../PlayerViewModel.cpp" line="3728"/>
         <source>TrueHDR</source>
         <translation>TrueHDR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3763"/>
+        <location filename="../PlayerViewModel.cpp" line="3770"/>
         <source>FRUC</source>
         <translation>FRUC</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3785"/>
-        <location filename="../PlayerViewModel.cpp" line="3790"/>
+        <location filename="../PlayerViewModel.cpp" line="3792"/>
+        <location filename="../PlayerViewModel.cpp" line="3797"/>
         <source>Decoder</source>
         <translation>Decoder</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3795"/>
+        <location filename="../PlayerViewModel.cpp" line="3802"/>
         <source>Speed</source>
         <translation>Speed</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3797"/>
+        <location filename="../PlayerViewModel.cpp" line="3804"/>
         <source>Time</source>
         <translation>Time</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3801"/>
+        <location filename="../PlayerViewModel.cpp" line="3808"/>
         <source>Frames</source>
         <translation>Frames</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3805"/>
+        <location filename="../PlayerViewModel.cpp" line="3812"/>
         <source>GPU</source>
         <translation>GPU</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3808"/>
+        <location filename="../PlayerViewModel.cpp" line="3815"/>
         <source>Audio</source>
         <translation>Audio</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3885"/>
+        <location filename="../PlayerViewModel.cpp" line="3892"/>
         <source>First run: compiling AI kernels…</source>
         <translation>First run: compiling AI kernels…</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3969"/>
+        <location filename="../PlayerViewModel.cpp" line="3976"/>
         <source>Out of video memory, playback stopped</source>
         <translation>Out of video memory, playback stopped</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3970"/>
+        <location filename="../PlayerViewModel.cpp" line="3977"/>
         <source>Playback stopped: graphics driver error</source>
         <translation>Playback stopped: graphics driver error</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3976"/>
+        <location filename="../PlayerViewModel.cpp" line="3983"/>
         <source>Possible cause: VFX settings too high / app VRAM leak</source>
         <translation>Possible cause: VFX settings too high / app VRAM leak</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3978"/>
-        <location filename="../PlayerViewModel.cpp" line="3979"/>
+        <location filename="../PlayerViewModel.cpp" line="3985"/>
+        <location filename="../PlayerViewModel.cpp" line="3986"/>
         <source>See the log for details</source>
         <translation>See the log for details</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4048"/>
+        <location filename="../PlayerViewModel.cpp" line="4055"/>
         <source>Unrecognized format</source>
         <translation>Unrecognized format</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4049"/>
+        <location filename="../PlayerViewModel.cpp" line="4056"/>
         <source>Nothing to play</source>
         <translation>Nothing to play</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4050"/>
+        <location filename="../PlayerViewModel.cpp" line="4057"/>
         <source>Could not load the file</source>
         <translation>Could not load the file</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4051"/>
+        <location filename="../PlayerViewModel.cpp" line="4058"/>
         <source>Not supported</source>
         <translation>Not supported</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4052"/>
+        <location filename="../PlayerViewModel.cpp" line="4059"/>
         <source>Audio output failed to start</source>
         <translation>Audio output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4053"/>
+        <location filename="../PlayerViewModel.cpp" line="4060"/>
         <source>Video output failed to start</source>
         <translation>Video output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4054"/>
+        <location filename="../PlayerViewModel.cpp" line="4061"/>
         <source>Invalid request</source>
         <translation>Invalid request</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4055"/>
+        <location filename="../PlayerViewModel.cpp" line="4062"/>
         <source>Not implemented</source>
         <translation>Not implemented</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4056"/>
+        <location filename="../PlayerViewModel.cpp" line="4063"/>
         <source>Out of memory</source>
         <translation>Out of memory</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4058"/>
+        <location filename="../PlayerViewModel.cpp" line="4065"/>
         <source>Could not open the stream</source>
         <translation>Could not open the stream</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4059"/>
+        <location filename="../PlayerViewModel.cpp" line="4066"/>
         <source>Could not open the file</source>
         <translation>Could not open the file</translation>
     </message>

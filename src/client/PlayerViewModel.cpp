@@ -3072,6 +3072,27 @@ std::optional<std::string> PlayerViewModel::vfChainForPreloadedFile() {
         return std::string();
     }
 
+    // Escape hatch for comparing the three paths on one machine:
+    // VSR_DOVI_CHAIN=vk|lavfi|cpu.
+    const char *chain_env = getenv("VSR_DOVI_CHAIN");
+    if (chain_env && *chain_env) {
+        if (!strcmp(chain_env, "cpu")) {
+            MLOG_INFO("dovi: software reshape (vf_dovi) forced by VSR_DOVI_CHAIN");
+            return std::string("@dovi:dovi");
+        }
+        if (!strcmp(chain_env, "lavfi") && dovi::gpuChainAvailable()) {
+            MLOG_INFO("dovi: GPU reshape (lavfi) forced by VSR_DOVI_CHAIN");
+            return std::string(dovi::gpuChain());
+        }
+    }
+
+    // Preferred: our own Vulkan filter. The frame never leaves the GPU — the
+    // reshape runs on a private Vulkan device and the result is exported as a
+    // DMA-BUF that the VO imports directly (no download + re-upload).
+    if (dovi::vkChainAvailable()) {
+        MLOG_INFO("dovi: GPU reshape (vf_dovi_vk, DMA-BUF output)");
+        return dovi::vkChain(aiCudaUuid_);
+    }
     if (dovi::gpuChainAvailable()) {
         MLOG_INFO("dovi: GPU reshape (FFmpeg libplacebo filter)");
         return std::string(dovi::gpuChain());
