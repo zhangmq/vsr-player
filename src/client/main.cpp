@@ -548,7 +548,7 @@ int main(int argc, char *argv[]) {
     if (!mpv.init(vk.instance(), vk.physicalDevice(), vk.device(),
                   vk.queueFamilyIndex(), opts.benchmark, hwdec.c_str(),
                   vf.c_str(), opts.passthrough, vk.features(),
-                  dev_exts, num_dev_exts))
+                  dev_exts, num_dev_exts, vk.drmRenderFd()))
         return 1;
     MLOG_INFO("mpv init done (num_dev_exts=%d)", num_dev_exts);
 

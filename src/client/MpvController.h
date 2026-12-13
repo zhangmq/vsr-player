@@ -33,12 +33,19 @@ public:
     ///                     hardware decoding). The caller owns the policy because
     ///                     only it knows whether a CUDA device matches the Vulkan
     ///                     device used for rendering.
+    /// @param drm_render_fd DRM render node fd of the GPU we render on (-1 when
+    ///                     unknown). Passed to mpv as
+    ///                     MPV_RENDER_PARAM_DRM_DISPLAY_V2: without it mpv's
+    ///                     vaapi interop cannot create a VA display on our GPU
+    ///                     ("Could not create a VA display.") and every hwdec
+    ///                     falls back to *-copy. The fd stays owned by the caller.
     bool init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
               uint32_t qfi, bool benchmark, const char *hwdec,
               const char *vf_opt,
               const std::vector<std::pair<std::string, std::string>> &passthrough,
               const VkPhysicalDeviceFeatures2 *features,
-              const char *const *dev_exts, int num_dev_exts);
+              const char *const *dev_exts, int num_dev_exts,
+              int drm_render_fd);
     void destroy();
 
     /// watch-later 目录（`~/.config/vsr-player/watch_later`，HOME 不可用则空）。

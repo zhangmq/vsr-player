@@ -1,4 +1,5 @@
 #include "MpvController.h"
+#include <mpv/render_gl.h>
 #include "FrucBackend.h"
 #include "Log.h"
 #include <chrono>
@@ -23,7 +24,8 @@ bool MpvController::init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
                          const char *vf_opt,
                          const std::vector<std::pair<std::string, std::string>> &passthrough,
                          const VkPhysicalDeviceFeatures2 *features,
-                         const char *const *dev_exts, int num_dev_exts) {
+                         const char *const *dev_exts, int num_dev_exts,
+                         int drm_render_fd) {
     mpv_ = mpv_create();
     if (!mpv_) { MLOG_ERR("mpv_create failed"); return false; }
     MLOG_INFO("mpv_create ok");
@@ -114,9 +116,18 @@ bool MpvController::init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
     }
 
     int advanced = 1;
+    // mpv 的 vaapi 互操作要用 DRM render node 建 VA display
+    // （hwdec_vaapi.c: create_drm_va_display() 读 "drm_params_v2"）；不给它
+    // 就只能走 vaapi-copy（GPU 解码 + 下载），即"硬解但非零拷贝"。
+    mpv_opengl_drm_params_v2 drm_params = {};
+    drm_params.fd = -1;
+    drm_params.crtc_id = -1;
+    drm_params.connector_id = -1;
+    drm_params.render_fd = drm_render_fd;
     mpv_render_param mrp[] = {
         {MPV_RENDER_PARAM_API_TYPE, (void*)MPV_RENDER_API_TYPE_VULKAN},
         {MPV_RENDER_PARAM_VULKAN_INIT_PARAMS, &vkp},
+        {MPV_RENDER_PARAM_DRM_DISPLAY_V2, &drm_params},
         {MPV_RENDER_PARAM_ADVANCED_CONTROL, &advanced},
         {MPV_RENDER_PARAM_INVALID, nullptr}
     };
