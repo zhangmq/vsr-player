@@ -413,6 +413,42 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 - `vsr_set_output` 已确认：输入不变仅输出尺寸变化**无需重建 VFX**（SetImage 换输出缓冲）；输入变化由 mpv filter 链重建覆盖。
 - VFX 对 TRT **零符号调用**（纯冗余，cudnn 仅 GetVersion）——只有 RIFE 需要 TRT 11。`third_party/nvvfx/lib` 无版本 TRT 软链已改名（TRT 10/11 冲突修复），`vsr_proc.c` 用版本化 `.so.10` 加载 TRT、无版本名加载 NPP/cudnn/ngx-vsr。
 
+### Dolby Vision（2026-12-13 落地：CUDA / GPU / 软件三路）
+
+**为什么必须在滤镜里做**：DV 的 RPU 是"逐帧元数据 + 分段多项式/MMR 重塑"，必须在**第一次 YUV→RGB 转换处**解开。
+我们的 VO 是 `vo=libmpv` 的 **vo_gpu** 后端，`video.c` 进渲染器前会
+`mp_image_params_restore_dovi_mapping()`——**vo_gpu 直接无视 DV**（按容器格式当普通 YUV 解），
+所以 VO 侧无解（只有 vo_gpu_next 才有 `pl_shader_dovi_reshape`，0.42 的 libmpv 没有该后端）。
+
+三条路径（**算法同一份，落点不同**；`pl_shader_dovi_reshape` 是参考实现，无 profile 分支）：
+
+| 机器 | 落点 | 代价（1080p，实测） |
+|---|---|---|
+| 有 CUDA | `yuv_to_rgba.c` 的 NVRTC 内核（YUV→RGB 顺带 reshape，NVDEC 零下载） | ≈0（与普通解码同量级） |
+| 无 CUDA、FFmpeg 带 libplacebo 滤镜 | `lavfi=[libplacebo=...]`（GPU，mpv 把 hw 帧原样交给滤镜） | Z1 Extreme 6.4 ms/帧；Intel HD 515 ≈20–40 ms/帧 |
+| 其它（无滤镜/探针失败/缩略图兜底） | `vf_dovi`（纯 C，多线程 + 4096 点 PQ LUT） | Z1 Extreme 22 ms/帧；m3-6Y30 **178 ms/帧** |
+
+- **不按 profile 分支**：P5/P8/P7 走同一段数学（libplacebo `src/shaders/colorspace.c` 里
+  `pl_shader_dovi_reshape` 只看 pivots/poly/MMR/矩阵，不看 profile）；`PL_COLOR_SYSTEM_DOLBYVISION`
+  的输出恒为 **PQ/BT.2020**（PQ EOTF → LMS 矩阵 → PQ 反变换，与 BL 是 PQ 还是 HLG 无关）。
+  P7 只解 BL（EL 不解码，日志 `base layer only`；mpv 的 `dovi_split` 会把 EL 拆成独立轨道）。
+- **1:1（scale=auto 落到 1 / scale=off）也必须 reshape**——否则原始 IPT 码值直接进 VO。
+- **输出必须标 PQ/BT.2020 并清掉 dovi**（`params_apply_dovi_output()`），否则下游会二次套用 RPU。
+- **`vf_dovi` 无条件编译**（no-rtx 构建也要有），不能塞进 `if features['vsr']`。
+- **无 CUDA 机器的链路选择是 per-file 的**：客户端在 mpv 的 **`on_preloaded` 钩子**里读
+  `track-list/N/dolby-vision-profile`（demuxer 已开文件、视频链还没建，此时换链零代价），然后
+  DV → GPU 链或 `@dovi:dovi`；非 DV → **清空链**（软件滤镜留在链上会让 mpv 把每一帧硬解帧下载下来，
+  吃掉零拷贝）。`on_load` 太早（demuxer 还没开，track-list 为空）。
+- **滤镜可用性用"配置一张 64×64 图"探针**（`DoviGpu.cpp`，dlsym 拿 libavfilter 的 5 个符号，
+  不新增链接依赖）：只查名字不够——滤镜存在但建不出 GPU 设备时，mpv 只会 `Disabling filter … because
+  it has failed` 然后**静默播错色**。探针成本：Mesa 24–70 ms，NVIDIA 无 CUDA 时 ~555 ms（每进程一次）。
+  `VSR_DOVI_GPU=0` 强制走软件路径（对比/逃生舱）。
+- ⚠ **输出格式要 `x2bgr10`**：`format=rgb48le`/`rgb24` 在 Intel HD 515（Mesa ANV）上会让滤镜
+  `Query format failed` 直接失败；`x2bgr10`（=我们的 IMGFMT_X2BGR10）和 `p010le` 正常。
+- 缩略图同样吃这条链（`PreviewThumbnailer::buildChain()`，DV 且探针通过时用 GPU 链）：
+  worker 的 seek 是"从关键帧解到目标"，`vf_dovi` 会对**途中每一帧**做完整重塑（m3-6Y30 上 178 ms/帧
+  → 触发 3 s seek 看门狗、缩略图要重试才出来）；换 GPU 链后同一请求 ~1 s 出图。
+
 ### 10-bit（HDR）通路（2026-10-17）
 
 **要点**：VFX 1.3 起支持 RGB10A2，10-bit 源不再被压成 8-bit 再进 AI；**typemap 全链 10-bit，末端仍由 mpv tonemap 到 8-bit SDR 输出**（HDR 上屏是另一件事）。完整实测（位序、探针、逐通道对账、limited-range 修正）见 `docs/hdr-pipeline-investigation.md` §17-§19。
