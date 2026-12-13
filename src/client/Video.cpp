@@ -95,15 +95,34 @@ public:
         vkCmdSetViewport(cb, 0, 1, &vp);
         vkCmdSetScissor(cb, 0, 1, &sc);
 
+        // Transition into SHADER_READ_ONLY_OPTIMAL for sampling and back to
+        // GENERAL afterwards: mpv's contract is "you get it in GENERAL and the
+        // next frame takes it back in GENERAL" (libmpv_vk.c: hold_ex(GENERAL) on
+        // submit, release_ex(GENERAL) on the next vk_start_frame).
+        // ⚠ This used to read oldLayout = UNDEFINED with srcAccessMask = 0,
+        // i.e. "throw the current contents away and skip the write→read cache
+        // dependency". NVIDIA and RADV happen to tolerate that (the pixels are
+        // already in memory, so the sample comes out right); Intel ANV takes it
+        // literally and samples whatever is left in the render target cache —
+        // the video layer turns into "structure visible, rest noise/black"
+        // while the UI stays clean (reading rtImage back is fine, see
+        // dumpRenderTarget()). UNDEFINED is not allowed on a path that reads
+        // the contents.
+        constexpr VkAccessFlags kRtWrites =
+            VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+            VK_ACCESS_TRANSFER_WRITE_BIT;
+        constexpr VkPipelineStageFlags kRtWriteStages =
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+            VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
         VkImageMemoryBarrier b = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
-        b.srcAccessMask = 0;
+        b.srcAccessMask = kRtWrites;
         b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        b.oldLayout     = VK_IMAGE_LAYOUT_UNDEFINED;
+        b.oldLayout     = VK_IMAGE_LAYOUT_GENERAL;
         b.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         b.image         = srcImage;
         b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         b.subresourceRange.levelCount = b.subresourceRange.layerCount = 1;
-        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        vkCmdPipelineBarrier(cb, kRtWriteStages,
                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
                              0, nullptr, 0, nullptr, 1, &b);
 
@@ -121,6 +140,17 @@ public:
         vkCmdPushConstants(cb, layoutNow, VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(sp), &sp);
         vkCmdDraw(cb, 3, 1, 0, 0);
+
+        // Hand it back in GENERAL — the next frame's mpv render takes it over
+        // in that layout and rewrites the whole frame anyway.
+        VkImageMemoryBarrier b2 = b;
+        b2.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        b2.dstAccessMask = kRtWrites;
+        b2.oldLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        b2.newLayout     = VK_IMAGE_LAYOUT_GENERAL;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                             kRtWriteStages, 0,
+                             0, nullptr, 0, nullptr, 1, &b2);
     }
 
     RenderingFlags flags() const override { return {}; }
@@ -132,6 +162,18 @@ public:
 Video::Video(QQuickItem *parent) : QQuickItem(parent) {
     setFlag(ItemHasContents);
     blackProbe_ = getenv("VSR_LOG_BLACK") != nullptr;
+    // Full render-target dump (see dumpRenderTarget()): VSR_DUMP_RT=<dir>
+    // writes the first VSR_DUMP_RT_MAX (default 3) rendered frames.
+    if (const char *dir = getenv("VSR_DUMP_RT")) {
+        if (*dir) {
+            dumpRt_ = true;
+            dumpDir_ = dir;
+            if (const char *n = getenv("VSR_DUMP_RT_MAX")) {
+                const int v = atoi(n);
+                if (v > 0) dumpMax_ = v;
+            }
+        }
+    }
 }
 
 // ── 临时诊断：帧级黑帧探测 ────────────────────────────────────────────
@@ -249,6 +291,132 @@ void Video::probeFrameBlack() {
               blank_.load() ? 1 : 0, w_, h_);
 }
 
+// ── Diagnostic: full render-target dump (VSR_DUMP_RT=<dir>) ─────────────
+// The video layer is sampled out of rtImage by our 2D composite shader and then
+// handed to the Qt scene graph, so a compositor screen grab only shows the end
+// of that chain. This copies the *whole* image to host memory immediately after
+// mpv finished a frame and writes it out, which splits the chain in two:
+//   · dump clean   → rtImage is right, the corruption happens when we sample it
+//   · dump corrupt → mpv's rendering into our wrapped VkImage is already wrong
+// Raw layout = tightly packed 32-bit words in the render target's own format
+// (R8G8B8A8_UNORM for SDR, A2B10G10R10_UNORM_PACK32 for HDR10), row pitch =
+// width * 4 (vkCmdCopyImageToBuffer detiles for us). Off by default, and the
+// host readback costs a vkQueueWaitIdle per dumped frame — diagnostics only.
+void Video::dumpRenderTarget() {
+    if (!dumpRt_ || dumpIdx_ >= dumpMax_ || !rtImage_ || w_ <= 0 || h_ <= 0)
+        return;
+    const VkDeviceSize need = VkDeviceSize(w_) * VkDeviceSize(h_) * 4;
+
+    if (dumpBuf_ && dumpBufSize_ < need)
+        destroyDumpResources();
+    if (!dumpBuf_) {
+        VkBufferCreateInfo bci = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+        bci.size = need;
+        bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        if (vkCreateBuffer(dev_, &bci, nullptr, &dumpBuf_) != VK_SUCCESS) {
+            MLOG_WARN("rt dump: vkCreateBuffer failed, dumping disabled");
+            dumpRt_ = false;
+            return;
+        }
+        VkMemoryRequirements mr;
+        vkGetBufferMemoryRequirements(dev_, dumpBuf_, &mr);
+        VkPhysicalDeviceMemoryProperties mp;
+        vkGetPhysicalDeviceMemoryProperties(pd_, &mp);
+        uint32_t idx = UINT32_MAX;
+        for (uint32_t i = 0; i < mp.memoryTypeCount; i++) {
+            if ((mr.memoryTypeBits & (1u << i)) &&
+                (mp.memoryTypes[i].propertyFlags &
+                 (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                    (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx == UINT32_MAX) {
+            MLOG_WARN("rt dump: no host-visible coherent memory type, dumping disabled");
+            destroyDumpResources();
+            dumpRt_ = false;
+            return;
+        }
+        VkMemoryAllocateInfo mai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
+        mai.allocationSize = mr.size;
+        mai.memoryTypeIndex = idx;
+        if (vkAllocateMemory(dev_, &mai, nullptr, &dumpMem_) != VK_SUCCESS ||
+            vkBindBufferMemory(dev_, dumpBuf_, dumpMem_, 0) != VK_SUCCESS ||
+            vkMapMemory(dev_, dumpMem_, 0, need, 0, &dumpMap_) != VK_SUCCESS) {
+            MLOG_WARN("rt dump: allocation/map failed, dumping disabled");
+            destroyDumpResources();
+            dumpRt_ = false;
+            return;
+        }
+        dumpBufSize_ = need;
+    }
+
+    VkCommandBufferAllocateInfo cbai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
+    cbai.commandPool = cmdPool_;
+    cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cbai.commandBufferCount = 1;
+    VkCommandBuffer cb;
+    if (vkAllocateCommandBuffers(dev_, &cbai, &cb) != VK_SUCCESS)
+        return;
+    VkCommandBufferBeginInfo cbbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    if (vkBeginCommandBuffer(cb, &cbbi) != VK_SUCCESS) {
+        vkFreeCommandBuffers(dev_, cmdPool_, 1, &cb);
+        return;
+    }
+    // mpv hands the image over in GENERAL (pl_vulkan_hold_ex(.layout=GENERAL))
+    // and the next frame assumes it is still there — go back afterwards.
+    VkImageMemoryBarrier b = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+    b.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+    b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    b.image = rtImage_;
+    b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    b.subresourceRange.levelCount = b.subresourceRange.layerCount = 1;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    VkBufferImageCopy region = {};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent = { (uint32_t)w_, (uint32_t)h_, 1 };
+    vkCmdCopyImageToBuffer(cb, rtImage_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           dumpBuf_, 1, &region);
+    VkImageMemoryBarrier b2 = b;
+    b2.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    b2.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b2);
+    vkEndCommandBuffer(cb);
+    VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO };
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cb;
+    vkQueueSubmit(queue_, 1, &si, VK_NULL_HANDLE);
+    vkQueueWaitIdle(queue_);
+    vkFreeCommandBuffers(dev_, cmdPool_, 1, &cb);
+
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/rt_%02d_%dx%d_fmt%d.raw",
+             dumpDir_.c_str(), dumpIdx_, w_, h_, int(fmt_));
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        MLOG_WARN("rt dump: cannot write %s", path);
+        dumpIdx_++;
+        return;
+    }
+    const size_t wrote = fwrite(dumpMap_, 1, (size_t)need, f);
+    fclose(f);
+    dumpIdx_++;
+    MLOG_INFO("rt dump: %s (%zu/%llu bytes, %dx%d fmt=%d)",
+              path, wrote, (unsigned long long)need, w_, h_, int(fmt_));
+}
+
+void Video::destroyDumpResources() {
+    if (!dev_) return;
+    if (dumpMap_) { vkUnmapMemory(dev_, dumpMem_); dumpMap_ = nullptr; }
+    if (dumpBuf_) { vkDestroyBuffer(dev_, dumpBuf_, nullptr); dumpBuf_ = VK_NULL_HANDLE; }
+    if (dumpMem_) { vkFreeMemory(dev_, dumpMem_, nullptr); dumpMem_ = VK_NULL_HANDLE; }
+    dumpBufSize_ = 0;
+}
+
 void Video::setBlank(bool on) {
     if (blank_.exchange(on) == on)
         return;
@@ -289,6 +457,7 @@ void Video::requestRender() {
 Video::~Video() {
     // Device outlives the QML object (view destroyed before mpv/pl_vulkan teardown).
     if (!dev_) return;
+    destroyDumpResources();
     if (rtView_)   vkDestroyImageView(dev_, rtView_, nullptr);
     if (rtImage_)  vkDestroyImage(dev_, rtImage_, nullptr);
     if (rtMem_)    vkFreeMemory(dev_, rtMem_, nullptr);
@@ -367,7 +536,12 @@ bool Video::ensureRenderTarget(int w, int h) {
     ici.mipLevels     = 1; ici.arrayLayers = 1;
     ici.samples       = VK_SAMPLE_COUNT_1_BIT;
     ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
-    ici.usage         = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    // COLOR_ATTACHMENT: mpv renders the frame into this image (libmpv_vk.c
+    // wraps it with COLOR_ATTACHMENT usage). Declaring only SAMPLED|TRANSFER_DST
+    // makes the image's usage flags a lie, which a driver may answer with a
+    // layout that is not write-friendly for a render target.
+    ici.usage         = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     vkCreateImage(dev_, &ici, nullptr, &rtImage_);
 
@@ -416,11 +590,13 @@ bool Video::ensureRenderTarget(int w, int h) {
                                  &cc, 1, &range);
             VkImageMemoryBarrier b2 = b1;
             b2.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            b2.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            // Hand the image over in GENERAL, the layout mpv/libplacebo expects
+            // to receive it in (libmpv_vk.c: pl_vulkan_release_ex(.layout=GENERAL)).
+            b2.newLayout = VK_IMAGE_LAYOUT_GENERAL;
             b2.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            b2.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            b2.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
             vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
                                  0, nullptr, 0, nullptr, 1, &b2);
             vkEndCommandBuffer(cb);
             VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO };
@@ -631,6 +807,8 @@ QSGNode *Video::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
             if (blackProbe_) {
                 probeFrameBlack();
             }
+            if (dumpRt_)
+                dumpRenderTarget();
             VLOG("#%-5d upn up=%.0fus rnd=%.0fus wait=%.0fus tot=%.0fus",
                  fc, (t_upd1 - t_upd0) * 1e6, (t_rnd1 - t_rnd0) * 1e6,
                  (t_wait1 - t_wait0) * 1e6, (t_wait1 - t_upn) * 1e6);

@@ -555,6 +555,38 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   8-bit 读，整窗噪声；屏幕本身正常）→ 验 HDR 窗口一律用 `spectacle -b -n -a -o x.png`
   抓屏；定位缩略图面板靠"有/无 `debug-hover` 两张抓屏的差"。
 
+#### 渲染目标的布局契约（video layer 花屏的根因，2026-12-14）
+
+`rtImage`（VO 渲染目标）在 mpv 与我们之间有一次"交接"，两边的布局约定必须对上：
+
+- **mpv 侧**：`libmpv_vk.c` 每帧 `pl_vulkan_hold_ex(.layout = GENERAL)` 把图交给我们，
+  下一帧 `vk_start_frame` 再 `pl_vulkan_release_ex(.layout = GENERAL)` **按 GENERAL 接管**。
+  → 我们采样完必须把图**还原成 GENERAL**。
+- **我们侧**：`CompositeRenderNode::render()` 把它转进 `SHADER_READ_ONLY_OPTIMAL` 采样
+  （descriptor 里的 `imageLayout` 就是这个），画完再转回 GENERAL。
+
+⚠ **这里曾经写成 `oldLayout = VK_IMAGE_LAYOUT_UNDEFINED` + `srcAccessMask = 0`**（= 让驱动
+"丢弃旧内容、跳过写→读的缓存依赖"）。语义上不允许用在"内容要读"的路径上，但 NVIDIA 与
+RADV 恰好容忍（数据已落显存，采样照样对）——**Intel ANV 会真的按"内容未定义"处理**：
+静默播出一幅"结构可见、整片噪声/黑块"的画面。现象特征（2026-12-13 用户报 zmq-cachyos
+`.245` 上"视频层花屏"）：**UI chrome 干净、只有视频层花；8-bit 640×480 SDR 也花**（与
+DV/10-bit/搬运无关）；同机 `--vo=image`/`mpv screenshot-to-file` 都干净（那些不走我们的
+合成节点）。
+
+- 判据（二分用的工具，保留在代码里）：**`VSR_DUMP_RT=<dir>`**（+`VSR_DUMP_RT_MAX`，默认 3）
+  在 `mpv_->render()` 之后、合成之前把**整张 rtImage** 读回落盘成裸 32-bit 字
+  （`rt_NN_WxH_fmtF.raw`，行距 = width×4；SDR=RGBA8、HDR10=A2B10G10R10 小端打包）。
+  dump 干净 ⇒ 问题在采样/合成侧；dump 也花 ⇒ mpv 写进我们这张 VkImage 的路径有问题。
+  实测结论：花屏时 **dump 是干净的**，所以只需盯合成节点。
+- 隔离实验（别省这一步）：只把 `ici.usage` 补上 `COLOR_ATTACHMENT`（mpv 确实把它当颜色附件
+  用，少了就是 usage 说谎）**不能**修好（仍 43% 近黑像素）；改 barrier 才是根因。
+  `COLOR_ATTACHMENT` 位仍然保留（规范要求），但它不是这次花屏的原因。
+- 另外两处布局不动：`ensureRenderTarget()` 的建图清黑**以 GENERAL 收尾**（给 mpv 的状态），
+  建图时的 `UNDEFINED → TRANSFER_DST` 是合法的（新图，无内容可保）。
+- 回归面：三台都要看（**NVIDIA / RADV / ANV 行为不同**）。2026-12-14 实测：`.245`（ANV/Intel
+  HD 515）修复后 SDR 与 DV(`drm_prime[x2bgr10]`) 都干净；ally（RADV）无回归；本机
+  （NVIDIA）SDR 与 `VSR_HDR=hdr10` 强制的 HDR10（`fmt=64` = A2B10G10R10）都干净。
+
 ### SDR→HDR10 上变换（VFX TrueHDR，2026-10-18 落地，**默认关**）
 
 **位置**：链上恒在 `vf_vsr` 之后（`hwup → vsr → truehdr → vfg`；`--fruc-order pre` **不插** → 记日志）。链串恒带占位 `@truehdr:truehdr:enable=no`（⚠ 不能写 `enable=0`，`OPT_BOOL` 只认 yes/no，写错整条 vf 解析失败）。开关 = 内容 SDR ∧ opt-in（`VSR_UPHDR=on` 或 UI）∧ 策略≠off ∧ 链上有滤镜；过滤器另有按帧 transfer 自守卫。细节见 `docs/vfx-truehdr-investigation.md` §8。
