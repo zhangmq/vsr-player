@@ -413,6 +413,16 @@ static void f_process(struct mp_filter *f)
     out->params.color = mpi->params.color;   // HDR metadata 保留
     out->params.repr  = mpi->params.repr;    // 源 levels 保留——NV12 未转
                                              // range，下游按 levels 转换
+    // Dolby Vision: `params.repr.dovi` is a pointer into `mpi->dovi`, so the
+    // buffer has to be referenced by the frame we hand downstream and the
+    // pointer re-based on our own reference (the decoder frame is gone after
+    // this call). The reshape itself happens later, in the CUDA YUV→RGB pass
+    // (vf_vsr / vf_vfg / vf_truehdr / vf_rife), which reads this buffer.
+    // av_buffer_ref() in current FFmpeg does not accept NULL.
+    out->dovi = mpi->dovi ? av_buffer_ref(mpi->dovi) : NULL;
+    out->params.repr.dovi = out->dovi
+        ? (const struct pl_dovi_metadata *)out->dovi->data
+        : NULL;
     out->params.p_w = mpi->params.p_w;
     out->params.p_h = mpi->params.p_h;
     out->w = mpi->w; out->h = mpi->h;

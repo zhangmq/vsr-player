@@ -434,6 +434,14 @@ static struct mp_image *rife_make_output(struct mp_filter *f, struct priv *p,
     mp_image_sethwfmt(out, IMGFMT_CUDA, IMGFMT_RGBA);
     mp_image_params_guess_csp(&out->params);
     out->params.color = src->params.color;
+    // Dolby Vision frames are reshaped by the staging conversion; the output
+    // must not be DV-mapped again (repr.dovi belongs to the input frame).
+    if (dovi_from_image(src)) {
+        out->params.repr.sys    = PL_COLOR_SYSTEM_RGB;
+        out->params.repr.levels = PL_COLOR_LEVELS_FULL;
+        out->params.repr.dovi   = NULL;
+        out->params.no_dovi     = true;
+    }
     out->params.p_w = src->params.p_w;
     out->params.p_h = src->params.p_h;
     out->w = w;
@@ -567,7 +575,7 @@ static bool process_pair(struct mp_filter *f, struct priv *p,
                              cur->planes[1], cur->stride[1],
                              p->video_w, p->video_h,
                              (void *)p->eng.rgba_b, p->eng.rgba_pitch,
-                             p->cuda_stream)) {
+                             p->cuda_stream, dovi_from_image(cur))) {
         MP_ERR(f, "rife: yuv_to_rgba_convert failed\n");
         return false;
     }
@@ -961,7 +969,7 @@ static void f_process(struct mp_filter *f)
                                      cur->planes[1], cur->stride[1],
                                      p->video_w, p->video_h,
                                      (void *)p->eng.rgba_a, p->eng.rgba_pitch,
-                                     p->cuda_stream))
+                                     p->cuda_stream, dovi_from_image(cur)))
                 MP_WARN(f, "rife: first-frame staging convert failed\n");
             cuCtxPopCurrent(NULL);
         }

@@ -2911,11 +2911,16 @@ void PlayerViewModel::screenshot() {
 // ── vf string ────────────────────────────────────────────────────────
 
 std::string PlayerViewModel::vfOption() const {
-    // AI 不可用（Vulkan 设备没有匹配的 CUDA 设备）→ **不插任何滤镜**。
+    // AI 不可用（Vulkan 设备没有匹配的 CUDA 设备）→ 不插任何 VFX 滤镜。
     // 注意连 hwup 也不能留：它会在"另一张卡"上建 CUDA 上下文并输出 CUDA 帧，
     // 交给本卡的 VO 导入只会黑屏（这正是 issue #25 / 笔记本核显场景的形态）。
+    //
+    // 例外：Dolby Vision 的 reshape 是**纯色彩处理**，与 AI 无关。没有 CUDA
+    // 时用 vf_dovi（软件实现，非 DV 帧直通）补上，否则 vo_gpu 收到 IPT 原始
+    // 码值会整体偏色。它是 sw-only 滤镜，mpv 会自动把硬解帧下载下来——硬解
+    // 保留，只是多一次显存→内存拷贝。
     if (!aiAvailable_.load())
-        return std::string();
+        return std::string("@dovi:dovi");
     // 链序（编译期后端分支，见 FrucBackend.h）：
     //   VFG：decode → hwup（SW→HW 一致化）→ vsr（超分）→ vfg（插帧）→ VO
     //        为默认（--fruc-order post）；pre 时 vfg 在 vsr 之前处理。

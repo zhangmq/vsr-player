@@ -215,6 +215,10 @@ QString PreviewThumbnailer::buildChain() const {
     const bool half = chainHalf_.load();
 
     QStringList parts;
+    // Dolby Vision: the SW renderer has no DV support, so reshape to PQ/BT.2020
+    // first (no-op for every other frame). Must run before the eye/crop and the
+    // HDR tonemap chain below.
+    parts << QStringLiteral("dovi");
     if (eye >= 0) {
         // SBS：左/右半；TAB：上/下半。half（源里每眼已被压扁一半）裁完
         // 要按 split 轴拉回 2 倍，否则缩略图是"宽扁"的。

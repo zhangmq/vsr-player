@@ -527,6 +527,14 @@ static struct mp_image *make_output(struct mp_filter *f, struct priv *p,
     // max-luma 同为绝对 nit，供下游 tone mapping 判定内容峰值）。
     out->params.color = pl_color_space_hdr10;
     out->params.color.hdr.max_luma = p->e_luminance;
+    // A Dolby Vision input was already reshaped into PQ RGB by the input
+    // conversion; the output must not go through the DV mapping again.
+    if (dovi_from_image(src)) {
+        out->params.repr.sys    = PL_COLOR_SYSTEM_RGB;
+        out->params.repr.levels = PL_COLOR_LEVELS_FULL;
+        out->params.repr.dovi   = NULL;
+        out->params.no_dovi     = true;
+    }
     out->params.p_w = src->params.p_w;
     out->params.p_h = src->params.p_h;
     out->w = w;
@@ -736,13 +744,14 @@ static void f_process(struct mp_filter *f)
         int bd = desc.bpp[0];
         enum yuv_matrix mx = matrix_from_repr(&mpi->params);
         enum yuv_range  rn = range_from_levels(mpi->params.repr.levels);
+        const struct pl_dovi_metadata *dovi = dovi_from_image(mpi);
         if (!ensure_yuv_converter(f, p, bd, mx, rn)) {
             in_ok = false;
         } else if (!yuv_to_rgba_convert(&p->yuv_conv,
                                         mpi->planes[0], mpi->stride[0],
                                         mpi->planes[1], mpi->stride[1],
                                         w, h, p->in_img.pixels, p->in_img.pitch,
-                                        p->cuda_stream)) {
+                                        p->cuda_stream, dovi)) {
             MP_ERR(f, "truehdr: yuv_to_rgba_convert failed\n");
             in_ok = false;
         }

@@ -39,6 +39,7 @@ extern const struct mp_user_filter_entry vf_d3d11vpp;
 extern const struct mp_user_filter_entry vf_amf_frc;
 extern const struct mp_user_filter_entry vf_fingerprint;
 extern const struct mp_user_filter_entry vf_gpu;
+extern const struct mp_user_filter_entry vf_dovi;
 extern const struct mp_user_filter_entry vf_hwup;
 // CUDA 零拷贝 90/180/270° 旋转（放在 hwup 之后、vsr/vfg 之前）
 extern const struct mp_user_filter_entry vf_rot;

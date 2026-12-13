@@ -3,6 +3,7 @@
 
 #include <cuda.h>
 #include <stdbool.h>
+#include "video/filter/dovi_meta.h"
 #include "video/img_format.h"  // mp_get_regular_imgfmt / IMGFMT_*
 #include "video/mp_image.h"    // struct mp_image_params
 #include "video/csputils.h"    // pl_color_system / pl_color_levels / mp_csp_guess_colorspace
@@ -35,7 +36,12 @@ static inline enum yuv_matrix matrix_from_repr(struct mp_image_params *p)
     case PL_COLOR_SYSTEM_BT_2020_NC:
     case PL_COLOR_SYSTEM_BT_2020_C:
     case PL_COLOR_SYSTEM_BT_2100_PQ:
-    case PL_COLOR_SYSTEM_BT_2100_HLG: return YUV_MATRIX_BT2020;
+    case PL_COLOR_SYSTEM_BT_2100_HLG:
+    // Dolby Vision is ICtCp-like and never a BT.601 signal. The actual
+    // conversion goes through the DV kernel (see yuv_to_rgba_convert), which
+    // ignores the matrix enum; returning BT.2020 here only keeps the logged
+    // value sane and avoids the historical silent BT.601 fallback.
+    case PL_COLOR_SYSTEM_DOLBYVISION: return YUV_MATRIX_BT2020;
     default:                          return YUV_MATRIX_BT601;
     }
 }
@@ -94,6 +100,7 @@ static inline bool vfx_imgfmt_is_rgb(int imgfmt)
 struct yuv_to_rgba {
     CUmodule   module;
     CUfunction kernel;
+    CUfunction kernel_dovi;   // Dolby Vision reshape variant (may be NULL)
     bool       ready;
 };
 
@@ -108,5 +115,6 @@ bool yuv_to_rgba_convert(struct yuv_to_rgba *c,
                           void *uv_plane,  int uv_pitch,
                           int width, int height,
                           void *rgba_output, int rgba_pitch,
-                          CUstream stream);
+                          CUstream stream,
+                          const struct pl_dovi_metadata *dovi);
 void yuv_to_rgba_destroy(struct yuv_to_rgba *c);
