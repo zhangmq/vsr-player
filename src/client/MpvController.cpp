@@ -141,6 +141,17 @@ bool MpvController::init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
     // 供 OSD；其余模块被 all=no 过滤，转发量仅该状态行）
     mpv_request_log_messages(mpv_, "status");
 
+    // Per-file vf chain selection (Dolby Vision) — see
+    // PlayerViewModel::vfChainForPreloadedFile(). `on_preloaded` is the only
+    // point where the demuxer has opened the file (so track-list, and with it
+    // the DV profile, is available) while the video chain does not exist yet,
+    // which is what makes a chain swap here free of a mid-playback rebuild.
+    {
+        const int hr = mpv_hook_add(mpv_, 0, "on_preloaded", 1);
+        if (hr < 0)
+            MLOG_WARN("mpv_hook_add(on_preloaded) failed: %s", mpv_error_string(hr));
+    }
+
     return true;
 }
 
@@ -214,6 +225,24 @@ void MpvController::eventLoop() {
             for (const auto &o : propObs_) {
                 if (o.name == pc->name) o.cb();
             }
+            continue;
+        }
+        if (ev->event_id == MPV_EVENT_HOOK) {
+            auto *hk = (mpv_event_hook *)ev->data;
+            // mpv's playback is blocked until this hook is continued, so the
+            // continue must happen on every path (no callback, rejected chain,
+            // ...). The property set below is synchronous and the core services
+            // it while waiting for the hook (it is idling in the play loop).
+            if (preloadChainCb_ && hk->name && !strcmp(hk->name, "on_preloaded")) {
+                std::optional<std::string> chain = preloadChainCb_();
+                if (chain) {
+                    const int r = mpv_set_property_string(mpv_, "vf", chain->c_str());
+                    if (r < 0)
+                        MLOG_ERR("vf chain rejected (%s): %s", mpv_error_string(r),
+                                 chain->c_str());
+                }
+            }
+            mpv_hook_continue(mpv_, hk->id);
             continue;
         }
         if (eventHandler_)

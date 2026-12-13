@@ -5,6 +5,7 @@
 #include <QProcess>
 #include "MpvController.h"
 #include "PreviewWorker.h"
+#include "DoviGpu.h"          // GPU DV reshape chain (no-CUDA machines)
 #include "FrucBackend.h"
 #include "HdrOutput.h"        // hdr::setUpconvertOptIn / setUpconvertLuminanceOverride
 #include "TrueHdrParams.h"    // TrueHDR 参数区间/默认值（客户端单一来源）
@@ -231,6 +232,9 @@ void PlayerViewModel::attach(MpvController *mpv) {
     // benchmark 与正常播放共用同一机制（osdVisible 控制）；主线程调 mpv
     // API 更新 osd-msg1 会与 untimed 渲染死锁（实测卡死），故推送在事件线程。
     mpv->setIdlePollCallback([this] { osdPoll(); });
+    // Per-file vf chain (Dolby Vision). Registered before startEvents so the
+    // event thread never sees a half-configured callback.
+    mpv->setPreloadChainCallback([this] { return vfChainForPreloadedFile(); });
     auto post = [this](auto fn) {
         QMetaObject::invokeMethod(this, fn, Qt::QueuedConnection);
     };
@@ -3049,6 +3053,33 @@ std::string PlayerViewModel::denoiseStr() const {
     }
 }
 
+// ── per-file vf chain: Dolby Vision ──────────────────────────────────
+
+std::optional<std::string> PlayerViewModel::vfChainForPreloadedFile() {
+    if (!mpv_) return std::nullopt;
+    // With CUDA the chain is content-independent: the DV reshape is part of the
+    // YUV->RGB pass in vf_vsr (and hwup handles software-decoded frames), so the
+    // chain configured at startup stays.
+    if (aiAvailable_.load()) return std::nullopt;
+
+    // on_preloaded runs after the tracks are added (so the container's DV config
+    // is parsed) and before the first frame.
+    if (dovi::profileFromMpv(mpv_->handle()) <= 0) {
+        // Nothing to reshape. Clearing the chain is not cosmetic: a software
+        // filter in the chain makes mpv download every hardware-decoded frame,
+        // which would cost the zero-copy path on machines that do have hwdec.
+        MLOG_VERBOSE("dovi: no Dolby Vision metadata, vf chain cleared");
+        return std::string();
+    }
+
+    if (dovi::gpuChainAvailable()) {
+        MLOG_INFO("dovi: GPU reshape (FFmpeg libplacebo filter)");
+        return std::string(dovi::gpuChain());
+    }
+    MLOG_INFO("dovi: software reshape (vf_dovi)");
+    return std::string("@dovi:dovi");
+}
+
 void PlayerViewModel::pushVf(const char *filter, const char *param,
                              const std::string &value) {
     if (!mpv_) return;
@@ -4428,4 +4459,3 @@ void PlayerViewModel::setMenuHideInvalid(bool on) {
     emit menuHideInvalidChanged();
     saveSettings("menuHideInvalid", on);
 }
-

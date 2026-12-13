@@ -128,6 +128,9 @@ private:
     // 源信息（事件线程写）
     std::atomic<int> srcW_{0}, srcH_{0};
     std::atomic<int> srcRotate_{0};
+    /// Dolby Vision profile of the loaded file (0 = not DV): selects the GPU
+    /// reshape for the preview chain (see buildChain()).
+    std::atomic<int> srcDvProfile_{0};
     std::atomic<int> outW_{0}, outH_{0};   // video-out-params dw/dh（含裁剪/旋转后）
     std::atomic<bool> haveSource_{false};
 

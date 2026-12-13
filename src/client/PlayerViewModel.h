@@ -15,6 +15,7 @@
 #include <atomic>
 #include <mutex>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "PlaylistModel.h"
@@ -609,6 +610,19 @@ public:
     /// mpv `vf` 选项串（viewModel 单一来源，替代 Options::vfOption）。
     /// scale 为 OPT_FLOAT：auto→"0"、off→"-1"、4/3→"1.3333"（strtod 解析）。
     std::string vfOption() const;
+
+    /// `vf` chain for the file mpv is about to play (driven by the
+    /// `on_preloaded` hook, see MpvController::setPreloadChainCallback).
+    /// Empty chain = no filters at all; std::nullopt = leave the chain that was
+    /// configured at startup alone. Runs on the event thread.
+    ///
+    /// This exists because Dolby Vision is the one thing in the chain that
+    /// depends on the *content*: the reshape must only run for DV files (for
+    /// everything else the GPU path would convert SDR to PQ/BT.2020), and on a
+    /// machine without CUDA a software filter in the chain also costs the
+    /// zero-copy hardware-decode path (mpv downloads every hw frame for it).
+    std::optional<std::string> vfChainForPreloadedFile();
+
     /// 线程安全的字符串化（只读 atomic，RPC 线程可调）：
     /// scale→"off"/"auto"/"4/3"/"1.5"/"2"/"3"/"4"；quality/denoise→枚举名。
     std::string scaleString() const;
