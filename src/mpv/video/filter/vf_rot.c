@@ -475,6 +475,14 @@ static void f_process(struct mp_filter *f)
     mp_image_params_guess_csp(&out->params);
     out->params.color = mpi->params.color;      // HDR 元数据
     out->params.repr  = mpi->params.repr;       // 源 levels/matrix
+    // Dolby Vision: `params.repr.dovi` points into `mpi->dovi`; keep our own
+    // reference and re-base the pointer (same as vf_hwup.c), otherwise the
+    // buffer dies with the input frame and the downstream reshape (vf_vsr /
+    // vf_dovi_vk) silently skips the RPU.
+    out->dovi = mpi->dovi ? av_buffer_ref(mpi->dovi) : NULL;
+    out->params.repr.dovi = out->dovi
+        ? (const struct pl_dovi_metadata *)out->dovi->data
+        : NULL;
     out->params.chroma_location = mpi->params.chroma_location;
     out->params.rotate = mpi->params.rotate;    // 文件 rotate 元数据（叠加）
     // 90/270 交换像素宽高比，保持显示形状（p_w/p_h 是 PAR）

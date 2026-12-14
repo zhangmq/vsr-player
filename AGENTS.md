@@ -435,6 +435,11 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   P7 只解 BL（EL 不解码，日志 `base layer only`；mpv 的 `dovi_split` 会把 EL 拆成独立轨道）。
 - **1:1（scale=auto 落到 1 / scale=off）也必须 reshape**——否则原始 IPT 码值直接进 VO。
 - **输出必须标 PQ/BT.2020 并清掉 dovi**（`params_apply_dovi_output()`），否则下游会二次套用 RPU。
+- ⚠ **任何自建输出帧的滤镜都要 ref `mpi->dovi` 并重设 `params.repr.dovi`**（照
+  `vf_hwup.c`）：`mpi->dovi` 是 `AVBufferRef`，`params.repr.dovi` 只是指进它的指针；
+  输出帧若只复制 `params` 不 `av_buffer_ref`，输入帧释放后 RPU 缓冲就没了，下游
+  `dovi_from_image()`（`vf_vsr` / `vf_dovi_vk`）拿不到元数据 → **静默跳过 reshape**
+  （现象 = 旋转/单眼后颜色修正失效）。`vf_rot.c`/`vf_eye.c` 的 2026-12-15 修复即此坑。
 - **`vf_dovi` 无条件编译**（no-rtx 构建也要有），不能塞进 `if features['vsr']`。
 - **无 CUDA 机器的链路选择是 per-file 的**：客户端在 mpv 的 **`on_preloaded` 钩子**里读
   `track-list/N/dolby-vision-profile`（demuxer 已开文件、视频链还没建，此时换链零代价），然后
