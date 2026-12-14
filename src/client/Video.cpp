@@ -448,10 +448,6 @@ void Video::requestRender() {
     if (!need)
         return;
     update();  // 标记 dirty → sync 时 updatePaintNode 被调用
-    // 兜底投递：QWindow::requestUpdate 在 Wayland QPA 有 frame-callback
-    // 等待时静默丢弃（qwaylandwindow.cpp），postEvent 直接入队绕过。
-    if (auto *w = window())
-        QCoreApplication::postEvent(w, new QEvent(QEvent::UpdateRequest));
 }
 
 Video::~Video() {
