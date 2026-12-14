@@ -569,9 +569,49 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   auto 静默降级（yes 才 WARN）。判据（`video.c:2903`）= 内容 HDR ∧ **内容峰值 > 目标峰值**
   （目标峰值来自显示，`target-peak=auto`）——**没有"HDR→SDR 才跑"或"DV 就跳过"的分支**：
   HDR 内容投到亮度不足的屏（SDR 屏、或峰值低于内容的 HDR 屏）都会跑。
-  实现是**内联进 tone-map pass 的逐像素统计**（`video_shaders.c:613` `hdr_update_peak()`：每像素
-  一次 `log()` + 两次共享内存 atomic（同一 workgroup 的 64 线程争同一地址）+ barrier），按**目标
-  分辨率**算，**无 CPU 回读**（值留 SSBO 给 shader 用）。实测（Intel HD 515/ANV，同一个 DV 片）：
+  实现是**tone-map pass 内的逐像素统计**（`video_shaders.c:613` `hdr_update_peak()`：每像素
+  一次 `log()` + 两次共享内存 atomic（同一 workgroup 的所有线程争同一地址）+ barrier），按**目标
+  分辨率**算，**无 CPU 回读**（值留 SSBO 给 shader 用）。
+  2026-12-14 把这段单独抠出来测过（探针在 `build/scratch/gpu_hist/`，**实验代码已全部删除、
+  overlay 已恢复成上游**；下面是留给下一次评估的事实）：
+
+  - **上游的形状**：`pass_is_compute(p, 8, 8, true)` 把**整趟色彩转换 pass** 标成 compute
+    （8×8 = 64 线程），直方图代码就长在这趟 shader 里，所以它和"缩放第二趟 + 色彩转换"焊死；
+    每次 dispatch 有 7.4M 次 shared atomic（每像素 2 次）+ 3 次 barrier。
+  - **孤立探针（3.69 Mpix / 2560×1440，一次 dispatch）**：纯遍历 0.36 ms；每像素 1 次原子
+    （256 线程组）2.85 ms；**8 像素/线程 + 寄存器累加 + 每线程 1 次原子 0.92 ms**；
+    64 线程组 10.2 ms（比 256 线程组慢 3.6 倍）；树归约/单 barrier 串行折叠反而更慢
+    （9.1 / 7.6 ms）。→ 成本是 **shared atomic 的发射率**（Gen9 ≈1 原子/拍/slice），
+    不是 `log()`（`log` 实测免费），也不是同地址冲突（分 16 槽无改善）。
+  - **真实管线（`vo-passes`，`.245`，1920×1080 窗口，`--vo=gpu`）**：
+    peak off 整帧 18.5 ms（末尾 `lanczos second pass + output to screen` 6.8 ms）；
+    peak on（上游 8×8）该趟 **29.6 ms**、整帧 43 ms；**把块改成 16×16 该趟 13.5 ms、
+    整帧 27.3 ms，客户端 benchmark 15.5 → 20.7 fps**（ally 上三档无差别）。
+    → 同一个直方图在真实 pass 里比孤立探针贵 4 倍，差距来自"长 shader 里 barrier 等最慢 wave"，
+    这一项**没有单独测过**。
+  - **"拆成独立统计 pass"试过、结论是不成立**（代码已删）：把色彩转换入口切开、先物化缩放后的
+    线性图（`finish_pass_tex` + `pass_read_tex`）**本身要 ~5 ms**（4.64 + 7.06 = 11.7 ms，
+    对比融合时的 12.8 + 1.8 = 14.7 ms），统计再便宜也要 ~1 ms → 合计约 26 ms，和融合持平。
+    所以除非能找到"不额外物化"的入口（例如直接读 scaler 的 `sep_fbo`），拆 pass 没有收益。
+  - **"8 像素/invocation 融进同一趟"也试过、收益很小**（代码已删）：给 compute pass 加
+    pixel-stride 后 `.245` 整帧 26.3 → 24.3 ms（stride 4），stride 8 反而更慢——这条 pass 是
+    内存延迟受限的，砍线程数会把省下的原子时间吃回去（5060 Ti 上同一改动 1.0 → 8.3 ms）。
+  - ⚠ 以上三项**都没有留在代码里**（用户 2026-12-14 决定删除后重新评估方向）。要复现实验，
+    探针源在 `build/scratch/gpu_hist/`（`gpu_hist_probe.c` / `img_probe.c` + 各变体 .spv），
+    记得先核对 dispatch 网格和 shader 的 `local_size` 一致（我第一版就是错在这里，
+    所有数字虚高 4 倍）。
+  - **64 槽分槽（每 workgroup 只打自己的槽、两级折叠）实现过、实测有效但已撤回**（2026-12-14）：
+    `.245` 客户端 15.0 → 21.0/21.1 fps（该趟 pass 29.6 → 11.2 ms，直方图边际 24.5 → 5.8 ms）。
+    撤回原因 = **不等价**：`frame_max` 精确，但平均值是 float 求和，分槽后累加顺序变了，
+    末位不再与上游逐位一致，而它直接驱动 tone mapping；用户明确不接受不确定项，
+    Intel HD 515 也不值得为它背这个代价。代码归档在 `build/scratch/peak-shard-reverted/`，
+    要重新启用必须先做"上游 vs 分槽"的逐帧对账（并接受 ≤1 码差异的判据）。
+
+  ⚠ 探针只复现了播放器里实测 delta 的一部分（`.245` 10.6 vs 23.7 ms；ally 0.58 vs 0.15 ms）：
+  快机上是"富余算力把它藏进帧里"，`.245` 上是"更大的真实 shader（tone map + 采样 + 写图）
+  里加原子后占用/寄存器压力更差"。**这 13 ms 的差额没有单独测过**，别当结论引用。
+
+  实测（Intel HD 515/ANV，同一个 DV 片，播放器内 peak on/off 吞吐差）：
   rtImage 2560×1440 → **23.7 ms/帧**（66.8 → 43.1 ms，15.0 → 23.2 fps）；rtImage 1280×720 →
   3.7 ms/帧（30.8 → 27.1 ms）。像素 ×4 成本 ×6.4（超线性：共享 atomic 争用 + 低带宽）。
   → 结论：**这是"弱 iGPU 的 VO 逐像素开销"的一部分，不是可优化项**；.245 上唯一有效杠杆是
@@ -2064,6 +2104,13 @@ popupOk, allowRepeat, helpKey}`：
 - RPC 热切换：`{"command":["command","vf-command","rife","fps","X"]}`、seek（socket `/tmp/vsr-player.sock`）
 - VSR 帧对截图（正式调试命令）：`vf-command @vsr dump-both <in.png>|<out.png>`——同一处理帧的 VSR 输入/输出双侧 PNG（mpv 自带 screenshot 只截 filter 后帧，不能截 VSR 输入）
 - 渲染节拍：`VSR_LOG_VIDEO=1` + stderr 时间戳；帧序列提取：untimed benchmark + each-frame 截图（暂停+截图不可靠，retained 旧帧）
+- ⚠ **`get-render-stats` / OSD 的 `rendered` 暂停后必为 0**（2026-12-14 自己踩了一次，误判成 bug）：
+  `pause` 属性观察器只要值翻转（暂停或恢复）就 `resetSegmentCounters()` → `renderedFrames_.store(0)`；
+  且 `notifyFrameRendered()` 在 `!playing_` 时**故意不计数**（暂停时 mpv 的 OSD 重绘/重复帧也
+  产生 `uf>0`，计数会与 `osd-msg1` 推送自激，实测每秒虚增 10 帧）。**要读计数必须播放中读**
+  （.245 实测：播放 6s→23、8s→42、一暂停→0）。`paint`/`updates`/`swaps` 不受影响。
+  另：`mpv_render_context_update()`（`vo_libmpv.c:472`）只读 `ctx->next_frame`、**不消费**，
+  所以 `requestRender()` 与 `updatePaintNode()` 各调一次不会互相偷帧 flag（曾经误以为会）。
 - **读回真实 OSD 文本**（无需截图/目检）：`--benchmark` 启动会调 `showOsd()` → OSD 文本被推给 mpv 的
   `osd-msg1`（普通模式只在 OSD 可见时推）→ `{"command":["get_property","osd-msg1"]}` 经 RPC 读回。
   2026-10-18 用它验证 OSD 标签 i18n（中文/英文标签一眼可见）
