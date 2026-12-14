@@ -612,6 +612,8 @@ void PlayerViewModel::attach(MpvController *mpv) {
                     emit osdDataChanged();
                     guessSourceFormat(w, h);
                     updatePreviewSource();   // 知道有视频轨才允许预览
+                    applyEyeCrop();           // crop rectangle depends on W/H
+                    applyAspect();
                 }
                 if (decoderPixelFormat_ != QString::fromStdString(pix)) {
                     decoderPixelFormat_ = QString::fromStdString(pix);
@@ -1287,6 +1289,8 @@ void PlayerViewModel::applyPlaybackSettings() {
         setAspect(a);
     }
     applyDeinterlace();   // mpv 选项（非 vf）——链重建后也由 FILE_LOADED 重放
+    applyVideoRotate();
+    applyEyeCrop();
 
     // 解码偏好初值 = mpv 当前的 `hwdec` 选项（含 `-- --hwdec=no` 透传）。
     // 之后由 toggleHwaccel() 翻转；**实际**状态另走 hwdec-current 观察器。
@@ -1968,11 +1972,16 @@ void PlayerViewModel::setRotMode(int deg) {
         rotMode_.store(deg);
         emit rotModeChanged();
     }
-    // 链上恒有 @rot（angle=init）→ 运行期只改 filter 实例选项，不重建链；
-    // 下一帧即按新角度转（光栅在显存里做，无下载/上传）。
-    if (mpv_)
-        mpv_->commandAsync({"vf-command", "rot", "angle",
-                            std::to_string(deg).c_str(), nullptr});
+    if (mpv_) {
+        if (aiAvailable_.load()) {
+            // 链上恒有 @rot（angle=init）→ 运行期只改 filter 实例选项，不重建链；
+            // 下一帧即按新角度转（光栅在显存里做，无下载/上传）。
+            mpv_->commandAsync({"vf-command", "rot", "angle",
+                                std::to_string(deg).c_str(), nullptr});
+        } else {
+            applyVideoRotate();
+        }
+    }
     saveSettings("rotMode", deg);
     updatePreviewSource();   // 缩略图也要按菜单角度转（与画面一致）
 }
@@ -2104,27 +2113,98 @@ void PlayerViewModel::applyAspect() {
     if (!mpv_) return;
     QString out = aspect_;
     const int layout = stereoLayout_.load();   // -1 = 非 3D
-    if (layout >= 0 && out != QLatin1String("no")) {
-        const QStringList parts = out.split(':');
+    const int eyeMode = eyeMode_.load();
+    auto parse = [](const QString &s, double *v) {
+        const QStringList parts = s.split(':');
         bool ok = false;
+        if (parts.size() == 2) *v = parts[0].toDouble(&ok) / parts[1].toDouble(&ok);
+        else                   *v = s.toDouble(&ok);
+        return ok && *v > 0.01;
+    };
+    if (layout >= 0) {
+        // 3D glasses: the composite maps each eye, so the whole-frame override
+        // is the per-eye aspect converted by the layout/size factors.
         double v = 0;
-        if (parts.size() == 2) v = parts[0].toDouble(&ok) / parts[1].toDouble(&ok);
-        else                   v = out.toDouble(&ok);
-        if (ok && v > 0.01) {
+        if (out != QLatin1String("no") && parse(out, &v)) {
             const bool half = stereoHalf_.load() != 0;
             double f = 1.0;
             if (!half) f = (layout == 0) ? 2.0 : 0.5;
             out = QString::number(v * f, 'f', 4);
+        }
+    } else if (eyeMode != 0) {
+        // Single-eye output. CUDA (vf_eye) resizes the frame — half mode
+        // physically stretches it — before the VO sees it. Without CUDA the
+        // frame stays whole and the eye is selected by video-crop at the VO,
+        // so the whole-frame override needed for a given per-eye aspect
+        // differs between the two paths.
+        const int elayout = eyeLayout_.load();
+        const bool half = eyeHalf_.load() != 0;
+        double v = 0;
+        if (out != QLatin1String("no")) {
+            if (parse(out, &v)) {
+                const double f = (aiAvailable_.load() && half)
+                                     ? 1.0
+                                     : (elayout == 0 ? 2.0 : 0.5);
+                out = QString::number(v * f, 'f', 4);
+            }
+        } else if (!aiAvailable_.load() && half) {
+            // "no" still means the eye's natural aspect; a squeezed half-width
+            // / half-height source needs the whole frame stretched to get it.
+            const int w = videoWidth_.load(), h = videoHeight_.load();
+            if (w > 0 && h > 0) {
+                const double n = double(w) / double(h);
+                const double f = (elayout == 0) ? 2.0 : 0.5;
+                out = QString::number(n * f, 'f', 4);
+            }
         }
     }
     if (out != aspectApplied_) {
         aspectApplied_ = out;
         MLOG_INFO("aspect: %s -> %s%s", aspect_.toStdString().c_str(),
                   out.toStdString().c_str(),
-                  layout >= 0 ? " (per-eye)" : "");
+                  (layout >= 0 || eyeMode != 0) ? " (per-eye)" : "");
     }
     // async（主线程 UI 操作——同步 set 死锁风险同 FILE_LOADED 根因）
     mpv_->setPropertyStringAsync("video-aspect-override", out.toStdString());
+}
+
+void PlayerViewModel::applyVideoRotate(bool force) {
+    if (!mpv_) return;
+    // With CUDA the rotation goes through vf_rot inside the filter chain (so
+    // VSR/VFG see the rotated frame). Without CUDA there is no equivalent
+    // filter for hardware frames, so use mpv's display-level rotation — the
+    // same option PreviewThumbnailer already sets for thumbnails. video-rotate
+    // is a watch_later option, hence the forced re-apply on every file load.
+    const std::string want = aiAvailable_.load()
+        ? std::string("no")
+        : std::to_string(rotMode_.load());
+    if (!force && want == videoRotateApplied_)
+        return;
+    videoRotateApplied_ = want;
+    mpv_->setPropertyStringAsync("video-rotate", want);
+}
+
+void PlayerViewModel::applyEyeCrop(bool force) {
+    if (!mpv_) return;
+    std::string want;
+    const int em = eyeMode_.load();
+    if (!aiAvailable_.load() && em != 0) {
+        const int w = videoWidth_.load(), h = videoHeight_.load();
+        const bool sbs = eyeLayout_.load() == 0;
+        if (w > 0 && h > 0) {
+            const int cw = sbs ? std::max(1, w / 2) : w;
+            const int ch = sbs ? h : std::max(1, h / 2);
+            const int cx = (sbs && em == 2) ? w / 2 : 0;
+            const int cy = (!sbs && em == 2) ? h / 2 : 0;
+            char buf[64];
+            snprintf(buf, sizeof buf, "%dx%d+%d+%d", cw, ch, cx, cy);
+            want = buf;
+        }
+    }
+    if (!force && want == eyeCropApplied_)
+        return;
+    eyeCropApplied_ = want;
+    mpv_->setPropertyStringAsync("video-crop", want);
 }
 
 void PlayerViewModel::setSpeed(double speed) {
@@ -3319,12 +3399,12 @@ void PlayerViewModel::setStereoMap(bool active, int layout, int half) {
     // 两个早退（无 mpv / 无 AI）之前。
     updatePreviewSource();
     if (!mpv_) return;
+    applyAspect();   // 3D 的每眼比例换算因子随 layout/half/active 变化
     if (!aiAvailable_.load()) return;   // 链上没插 vsr，vf-command 无处可发
     // 3D：auto 倍率按"单眼视口 vs 单眼源像素"算（见 vf_vsr compute_adaptive_scale）
     pushVf("vsr", "stereo",
            nl < 0 ? "off"
                   : std::string(nl ? "tab " : "sbs ") + (nh ? "half" : "full"));
-    applyAspect();   // 3D 的每眼比例换算因子随 layout/half/active 变化
 }
 
 void PlayerViewModel::setEyeState(int mode, int layout, int half) {
@@ -3342,17 +3422,20 @@ void PlayerViewModel::setEyeState(int mode, int layout, int half) {
     updatePreviewSource();   // 单眼看片时缩略图也只取那只眼
     if (!mpv_)
         return;
+    // Per-eye aspect / crop state is independent of AI availability; the
+    // non-CUDA path applies it at the VO instead of with vf_eye.
+    applyAspect();
+    applyEyeCrop();
+    static const char *kNames[] = {"off", "left", "right"};
+    MLOG_INFO("eye: mode=%s layout=%s size=%s", kNames[nm],
+              nl ? "tab" : "sbs", nh ? "half" : "full");
     // 链上没插 eye 时（AI 不可用 → 只有 hwup+rot）vf-command 无处可发；
     // 链重建后由 syncVfOptions() 重放。
     if (!aiAvailable_.load())
         return;
-    static const char *kNames[] = {"off", "left", "right"};
     pushVf("eye", "eye", kNames[nm]);
     pushVf("eye", "eye",
            std::string("stereo ") + (nl ? "tab " : "sbs ") + (nh ? "half" : "full"));
-    applyAspect();   // 同上：源格式变化会影响 3D 下的每眼换算
-    MLOG_INFO("eye: mode=%s layout=%s size=%s", kNames[nm],
-              nl ? "tab" : "sbs", nh ? "half" : "full");
 }
 
 void PlayerViewModel::setEyePref(int pref) {
@@ -3599,6 +3682,10 @@ void PlayerViewModel::onFileLoadedFromEventThread() {
         //  「不覆盖」才恢复）。不重放的话，旧会话存下的比例（含 3D 每眼换算出的
         //  4.7 之类）会盖住当前设置，表现为"偶尔拉伸"。
         applyAspect();
+        // video-rotate / video-crop are watch_later options too; force our
+        // option-level state back after mpv restored the per-file values.
+        applyVideoRotate(true);
+        applyEyeCrop(true);
                                        //（mpv 把它列在 watch_later_options → 换片时会
                                        //  用该文件上次的值复位，全局开关必须盖回去）
     }, Qt::QueuedConnection);
@@ -4272,8 +4359,10 @@ void PlayerViewModel::updatePreviewSource() {
         p.eye = 0;
         p.layout = layout;
         p.half = stereoHalf_.load() != 0;
-    } else if (aiAvailable_.load() && (eyeMode_.load() == 1 || eyeMode_.load() == 2)) {
+    } else if (eyeMode_.load() == 1 || eyeMode_.load() == 2) {
         // 单眼看片（vf_eye 已把画面裁成一只眼）：缩略图跟随同一只眼。
+        // The thumbnailer crops with its own lavfi chain, so this does not
+        // depend on the CUDA-only vf_eye filter.
         p.eye = eyeMode_.load() - 1;
         p.layout = eyeLayout_.load();
         p.half = eyeHalf_.load() != 0;

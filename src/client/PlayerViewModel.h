@@ -1058,6 +1058,13 @@ private:
     double savedVolume_ = 0.5;   // 静音前音量（toggle mute 恢复用；未静音过则 0.5）
     std::atomic<double> speed_{1.0};
     void applyAspect();                          // 按 2D/3D 语义下发比例
+    /// Non-CUDA path only: mpv's display-level rotation (video-rotate).
+    /// CUDA rotates inside the filter chain (vf_rot) so the AI nodes see the
+    /// rotated frame; without CUDA the VO option is the mpv-native equivalent.
+    void applyVideoRotate(bool force = false);
+    /// Non-CUDA path only: select one eye at the VO (video-crop). CUDA uses
+    /// vf_eye, which resizes the frame before the VO.
+    void applyEyeCrop(bool force = false);
     void guessSourceFormat(int w, int h);        // 按原生像素尺寸猜片源格式
     int sourceFormatLayout_ = -1;                // 上次判定结果（-1 = 未判定）
     int sourceFormatHalf_ = 0;
@@ -1065,6 +1072,8 @@ private:
     std::atomic<int> eyePref_{0};                // 单眼偏好：0=左 1=右
     QString aspectApplied_ = QStringLiteral("no");  // 上次下发给 mpv 的值
     QString aspect_ = QStringLiteral("no");    // no=容器比例（mpv 0.41 -1 已弃用，no 等价无警告）
+    std::string videoRotateApplied_;   // last video-rotate value sent (watch-later reapply tracker)
+    std::string eyeCropApplied_;       // last video-crop value sent (watch-later reapply tracker)
     std::atomic<bool> hwDecoding_{false};      // 实际（hwdec-current != no）
     bool networkSource_ = false;   // 当前路径带 "://"（右键菜单"网络流"的显示条件之一）
     bool discSource_ = false;      // file-format == "disc"（光盘内容：title 不是码流）

@@ -977,6 +977,12 @@ OSD 以前是 `00:03:12 / 01:18:30`，现在与其它处一致（`3:12 / 1:18:30
   面板机制，`subIndex` 区分展开项）；RPC `set-rotate 0|90|270` / `get-rotate`。
 - ⚠ 旋转在 VFG **之前** → 横转竖会让 VFG 输入变成竖屏（如 720x1280）走慢路径
   （见插帧一节的竖屏实测），竖转横则相反。这是"VFX 之前旋转"的固有代价。
+- **非 CUDA 路径的旋转走 mpv `video-rotate`**（没有 CUDA 时链上没有 `vf_rot`）：
+  `PlayerViewModel::setRotMode()` 在 `!aiAvailable` 时设 `video-rotate`（不改滤镜链；
+  VO 采样时旋转，软/硬解帧都零拷贝，语义 = 菜单角度叠加文件 rotate 元数据）。
+  `video-rotate` 是 watch_later 选项 → `FILE_LOADED` 后强制重放
+  （`applyVideoRotate(true)`）；CUDA 路径在 `FILE_LOADED` 把它重置回 `no`，避免
+  watch_later 残留与 `vf_rot` 双重旋转。缩略图本来就使用同一选项。
 
 ### 3D 下的 VSR auto 倍率（2026-10-26，**按每眼算**）
 
@@ -2194,6 +2200,18 @@ popupOk, allowRepeat, helpKey}`：
 - **客户端**：`PlayerViewModel::setEyeState(mode, layout, half)`（layout/half < 0 =
   保持当前值）；链串带 `@eye:eye:mode=…:layout=…:half=…` 初值；
   `syncVfOptions()` 与 `replayStereoMap()` 都会重放（**链重建抹运行期 vf-command**）。
+- **非 CUDA 路径的单眼输出**：没有 `vf_eye`，改用 mpv VO 的 `video-crop`（裁出左/右
+  或上/下半幅；官方文档明确支持 hwdec）＋ `video-aspect-override` 换算
+  （`PlayerViewModel::applyEyeCrop()` / `applyAspect()` 的 `eyeMode` 分支）：
+  - `full`：裁出的半幅就是源眼。`aspect=no` 不覆盖；用户选每眼比例 R 时整帧覆盖值
+    用 `R*2`（sbs）/`R*0.5`（tab），使裁后眼按 R 显示；
+  - `half`：源眼被压扁，整帧覆盖值用 `N*2`/`N*0.5`（N = 源整帧宽高比）；连 `no`
+    也要合成这个值才能还原眼画幅（CUDA 路径因 `vf_eye` 真拉伸，`no` 保持 `no`）；
+  - `applyEyeCrop()` 同样在 `FILE_LOADED` 强制重放（watch_later 会按文件存
+    `video-crop`）；`applyAspect()` 在 `setEyeState`/`setStereoMap` 里与 AI 可用性
+    无关地调用（非 CUDA 也需要 3D/单眼的每眼比例换算）；
+  - 缩略图单眼裁剪不再用 `aiAvailable_` 把关（`PreviewThumbnailer` 自己的 lavfi crop
+    与 AI 无关；之前非 CUDA 的缩略图不会跟随单眼）。
 - **UI**：右键菜单一级的「3D」小块 = 三条入口
   **输出方式**（关闭 / 眼镜 3D / 单眼 2D）、**片源格式**（左右·全/半、上下·全/半）、
   **输出选项**（左眼 / 右眼）；输出方式里第三项文案 = **2D 输出**（不是"单眼 2D"）。
