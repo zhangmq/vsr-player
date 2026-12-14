@@ -20,6 +20,7 @@ Item {
     // OSD 整体字号 = 正常 UI（13）+ 2。
     readonly property int helpFontSize: 18
     readonly property int parallax: 12
+    // Height baseline (Theme.osdScale) lives in the Theme singleton.
 
     Repeater {
         model: 2
@@ -35,13 +36,22 @@ Item {
                 560,
                 titleText.implicitWidth,
                 leftColumn.implicitWidth + 40 + rightColumn.implicitWidth)
+            readonly property real baseWidth: contentWidth + 48
+            readonly property real baseHeight: body.implicitHeight + 48
+            // Scale from window height only. Real 3D glasses are much wider
+            // per eye than the 16:9 monitors used to test functionality, so
+            // no per-eye width clamp is applied (user 2026-12-15). The layout
+            // itself is unchanged (two columns, same proportions).
+            readonly property real heightScale: Theme.osdScale(root.height)
 
             Rectangle {
                 id: panel
                 anchors.centerIn: parent
-                anchors.horizontalCenterOffset: (index === 0 ? 1 : -1) * root.parallax
-                width: Math.min(parent.width - 60, contentWidth + 48)
-                height: Math.min(parent.height - 60, body.implicitHeight + 48)
+                anchors.horizontalCenterOffset: (index === 0 ? 1 : -1)
+                                                * root.parallax * heightScale
+                width: baseWidth
+                height: baseHeight
+                scale: heightScale
                 color: Theme.surfaceOsd
                 radius: 14
                 border.width: 1

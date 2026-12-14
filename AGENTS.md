@@ -1194,6 +1194,18 @@ GPU 占用：1080p 每眼 SBS（VSR 直通）+ VFG×2 @60fps = **13%**（RTX 506
   `↑`/`↓`（音量 ±）、`Ctrl+←: Previous`、`Ctrl+→: Next`（中文“上一个/下一个”）。
   OSD panel 宽高按内容（`contentWidth` 在 Repeater delegate 内，不能放 root），
   左下/右眼两份 + 交叉视差不变。
+- **面板缩放基准 = 窗口高度（720p 设计基准，2026-12-15 用户定）**：3D 眼镜是**每眼全高**、
+  整窗常为 32:9，不能按普通 16:9 显示器的半屏宽度来排版。`StereoHotkeyHelp.qml` 用
+  `heightScale = root.height / 720`（QML 逻辑高度；QML 自动乘 DPR，因此物理面板尺寸
+  正比于物理窗口高度：1080p-tall 输出 = 720p 设计的 1.5× = 1080/720）。**不做宽度钳制**
+  （用户 2026-12-15 定：实际眼镜每眼宽度比测试用 16:9 显示器大得多，显示器只用来验证功能；
+  早期试过的 `fitScale` 已删）。
+  ⚠ **不要为此改两列布局、键列宽或选项间距**（用户明确反对；面板本来按 720p 两列设计）。
+  其它 3D OSD 面板（StereoMessage/StereoProgress/StereoVolume/Toast）已套用同一规则
+  （2026-12-15）：口径集中在 `Theme.osdScale(windowHeight)`（`Theme.osdDesignHeight = 720`），
+  每个 per-eye delegate 用 `Item { anchors.fill: parent; scale: Theme.osdScale(root.height);
+  transformOrigin: Item.Bottom }` 包住整块面板（面板/文字/底边距/±12 视差一起缩放）；
+  这些小面板（300×56 等）也不做宽度钳制。help 面板的视差也乘 `heightScale` 保持一致。
 - ⚠ **3D 快捷键帮助面板的 i18n 输入**：`StereoHotkeyHelp.qml` 不在 client 根目录的 `ui/*.qml`
   glob 里，`scripts/update-translations.sh` 已显式加入；否则 OSD 全部回退
   英文（2026-10-25 修）。当前 zh_CN OSD：热键/左右并排/上下/正常眼序/

@@ -42,55 +42,63 @@ Item {
             width: stereo.active ? root.width / 2 : root.width
             height: root.height
 
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.horizontalCenterOffset: stereo.active ? (index === 0 ? 1 : -1) * 12 : 0
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 96
-                width: 300
-                height: 56
-                radius: 10
-                color: Theme.surfaceOsd
-                border.width: 1
-                border.color: Theme.controlHover
+            // Scale the whole OSD (panel, text, margin and parallax offset)
+            // from the window height; see Theme.osdScale.
+            Item {
+                anchors.fill: parent
+                scale: Theme.osdScale(root.height)
+                transformOrigin: Item.Bottom
 
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 14
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.horizontalCenterOffset: stereo.active ? (index === 0 ? 1 : -1) * 12 : 0
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 96
+                    width: 300
+                    height: 56
+                    radius: 10
+                    color: Theme.surfaceOsd
+                    border.width: 1
+                    border.color: Theme.controlHover
 
-                    Text {
-                        text: root.muted ? "󰖁" : "󰕾"
-                        color: Theme.text
-                        font.family: iconFont
-                        font.pixelSize: 26
-                        // 固定宽度：两个字形推进宽度不一定相同，否则整行会左右跳
-                        width: 28
-                        horizontalAlignment: Text.AlignHCenter
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Rectangle {
-                        width: 170
-                        height: 6
-                        radius: 3
-                        color: Theme.track
-                        anchors.verticalCenter: parent.verticalCenter
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 14
 
+                        Text {
+                            text: root.muted ? "󰖁" : "󰕾"
+                            color: Theme.text
+                            font.family: iconFont
+                            font.pixelSize: 26
+                            // 固定宽度：两个字形推进宽度不一定相同，否则整行会左右跳
+                            width: 28
+                            horizontalAlignment: Text.AlignHCenter
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                         Rectangle {
-                            width: parent.width * Math.max(0, Math.min(1, root.volume))
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 170
                             height: 6
                             radius: 3
-                            color: Theme.text
+                            color: Theme.track
+
+                            Rectangle {
+                                width: parent.width * Math.max(0, Math.min(1, root.volume))
+                                height: 6
+                                radius: 3
+                                color: Theme.text
+                            }
                         }
-                    }
-                    Text {
-                        text: Math.round(root.volume * 100) + "%"
-                        color: Theme.text
-                        font.pixelSize: 13
-                        // 固定宽度 + 右对齐："5%" → "100%" 时 Row 宽度不变，
-                        // 图标与进度条不会跟着百分比位数左右移动（用户 2026-11-24 报）。
-                        width: 40
-                        horizontalAlignment: Text.AlignRight
-                        anchors.verticalCenter: parent.verticalCenter
+                        Text {
+                            text: Math.round(root.volume * 100) + "%"
+                            color: Theme.text
+                            font.pixelSize: 13
+                            // 固定宽度 + 右对齐："5%" → "100%" 时 Row 宽度不变，
+                            // 图标与进度条不会跟着百分比位数左右移动（用户 2026-11-24 报）。
+                            width: 40
+                            horizontalAlignment: Text.AlignRight
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                     }
                 }
             }

@@ -55,24 +55,32 @@ Item {
             width: root.perEye ? root.width / 2 : root.width
             height: root.height
 
-            Rectangle {
-                id: panel
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.horizontalCenterOffset: root.perEye ? (index === 0 ? 1 : -1) * 12 : 0
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 96
-                width: msg.implicitWidth + 32
-                height: 56
-                radius: 6
-                color: Theme.surfaceRaised
-                border.width: 1
-                border.color: Theme.controlHover
-                Text {
-                    id: msg
-                    anchors.centerIn: parent
-                    text: root.text
-                    color: Theme.text
-                    font.pixelSize: 18
+            // Scale the whole OSD (panel, text, margin and parallax offset)
+            // from the window height; see Theme.osdScale.
+            Item {
+                anchors.fill: parent
+                scale: Theme.osdScale(root.height)
+                transformOrigin: Item.Bottom
+
+                Rectangle {
+                    id: panel
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.horizontalCenterOffset: root.perEye ? (index === 0 ? 1 : -1) * 12 : 0
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 96
+                    width: msg.implicitWidth + 32
+                    height: 56
+                    radius: 6
+                    color: Theme.surfaceRaised
+                    border.width: 1
+                    border.color: Theme.controlHover
+                    Text {
+                        id: msg
+                        anchors.centerIn: parent
+                        text: root.text
+                        color: Theme.text
+                        font.pixelSize: 18
+                    }
                 }
             }
         }

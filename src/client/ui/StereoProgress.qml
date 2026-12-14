@@ -48,42 +48,50 @@ Item {
             width: stereo.active ? root.width / 2 : root.width
             height: root.height
 
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.horizontalCenterOffset: stereo.active ? (index === 0 ? 1 : -1) * 12 : 0
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 96
-                width: 300
-                height: 56
-                radius: 10
-                color: Theme.surfaceOsd
-                border.width: 1
-                border.color: Theme.controlHover
+            // Scale the whole OSD (panel, text, margin and parallax offset)
+            // from the window height; see Theme.osdScale.
+            Item {
+                anchors.fill: parent
+                scale: Theme.osdScale(root.height)
+                transformOrigin: Item.Bottom
 
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 14
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.horizontalCenterOffset: stereo.active ? (index === 0 ? 1 : -1) * 12 : 0
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 96
+                    width: 300
+                    height: 56
+                    radius: 10
+                    color: Theme.surfaceOsd
+                    border.width: 1
+                    border.color: Theme.controlHover
 
-                    Rectangle {
-                        width: 150
-                        height: 6
-                        radius: 3
-                        color: Theme.track
-                        anchors.verticalCenter: parent.verticalCenter
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 14
 
                         Rectangle {
-                            width: parent.width * (root.duration > 0
-                                ? Math.max(0, Math.min(1, root.position / root.duration)) : 0)
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 150
                             height: 6
                             radius: 3
-                            color: Theme.text
+                            color: Theme.track
+
+                            Rectangle {
+                                width: parent.width * (root.duration > 0
+                                    ? Math.max(0, Math.min(1, root.position / root.duration)) : 0)
+                                height: 6
+                                radius: 3
+                                color: Theme.text
+                            }
                         }
-                    }
-                    Text {
-                        text: root.fmt(root.position) + " / " + root.fmt(root.duration)
-                        color: Theme.text
-                        font.pixelSize: 13
-                        anchors.verticalCenter: parent.verticalCenter
+                        Text {
+                            text: root.fmt(root.position) + " / " + root.fmt(root.duration)
+                            color: Theme.text
+                            font.pixelSize: 13
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                     }
                 }
             }

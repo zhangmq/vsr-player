@@ -39,4 +39,15 @@ QtObject {
     readonly property color thumb: "#ffffff"           // 滚动条滑块（不透明度表达状态）
     readonly property color borderSelected: "#55ffffff" // 选中框
     // The seek bar's hover marker (triangle) uses `accent` directly — no separate token.
+
+    // ── OSD scaling ─────────────────────────────────────────────────
+    // Transient 3D OSD panels are designed for a 720p-tall window. Scaling
+    // by window height in QML logical pixels makes the rendered physical
+    // size proportional to the physical window height (1080p-tall output
+    // = 1.5x the 720p design). 3D glasses are full height per eye (usually
+    // a 32:9 window), so height — not the per-eye width — is the baseline.
+    readonly property real osdDesignHeight: 720
+    function osdScale(windowHeight) {
+        return Math.max(0.05, windowHeight / osdDesignHeight)
+    }
 }
