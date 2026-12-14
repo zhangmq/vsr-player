@@ -29,7 +29,26 @@ namespace dovi {
 /// a DMA-BUF, so the VO samples it directly (no download + re-upload). `uuidHex`
 /// is the 32-hex-digit UUID of the Vulkan physical device the VO renders on — the
 /// filter must allocate on the same GPU that samples the dmabuf.
-std::string vkChain(const std::string &uuidHex);
+std::string vkChain(const std::string &uuidHex, int profile);
+
+/// The `vf` chain node that uploads software-decoded frames onto the VO's GPU
+/// as DMA-BUFs (vf_vkup), with the trailing comma that joins it to the next
+/// filter. Enabled by default (`VSR_VKUP_CHAIN=0` disables it): the upload is
+/// the entry point of the GPU pipeline — the reshape now, AMD upscaling and
+/// interpolation later — and every downstream GPU consumer wants a published
+/// DMA-BUF regardless of how the file was decoded. Frames that are already
+/// DMA-BUFs pass through untouched; software frames are written on the CPU
+/// into LINEAR host-visible exportable images (zero GPU copy, RADV and ANV),
+/// with a direct-upload or staging + blit fallback where those are not
+/// available.
+///
+/// Why the chain needs it as a separate node: every downstream consumer
+/// branches on the frame it receives, and that branch must not depend on how
+/// the file happened to be decoded. vf_vkup guarantees that either the frame
+/// is a published DMA-BUF (import branch) or it is still a software frame
+/// (upload branch, i.e. the consumer gets exactly what it would have got
+/// without this node).
+std::string vkUpChain(const std::string &uuidHex);
 
 /// True when vkChain() is usable on this machine: Vulkan is available and the
 /// device can share images as DMA-BUFs (`VulkanContext::dmaBufInteropEnabled()`).

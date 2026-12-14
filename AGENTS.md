@@ -455,27 +455,70 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
     把帧交出去（跨设备同步）。
   - ⚠ **导出的图像是驱动选的 tiled modifier，而 FFmpeg 的 DRM 映射只会按 pitch 拷行** →
     任何软件消费者（`--vo=image`、`hwdownload`、缩略图的 `MPV_RENDER_API_TYPE_SW`）读到的都是
-    花的。验证走 `VSR_DOVI_VK_SELFTEST=<dir>`（让导出图像 `host_readable` 并把每帧 dump 成裸
-    `X2BGR10`，与 `vf_dovi` 的 `--ovc=rawvideo` 输出逐通道比）。**缩略图继续用 lavfi 链**，
-    不要把 `dovi_vk` 塞进 `PreviewThumbnailer`。
+    花的。验证走 `VSR_DOVI_VK_SELFTEST=<dir>`（把每帧 blit 到一张 host_readable 的副本再 dump
+    成裸 `X2BGR10`，与 `vf_dovi` 的 `--ovc=rawvideo` 输出逐通道比；导出图像本身**不能**要 host
+    标志，见下条）。**缩略图继续用 lavfi 链**，不要把 `dovi_vk` 塞进 `PreviewThumbnailer`。
   - ⚠ **本滤镜只解码，不要 tone map**：`pl_render_default_params` 会动态测光并把 9861 nit 压到
     4108 nit（线性光暗约 25%，10-bit 码值差约 19）。必须 `tone_mapping_function = NULL` +
     `peak_detect_params = NULL`，显示映射交给 VO。**同一个坑在 lavfi 链上一直存在**
-    （ffmpeg 的 `vf_libplacebo` 用默认参数，实测与 CPU 路径差约 9 码）；加 `tonemapping=clip`
-    后本滤镜与参考实现差 0.36/0.38/0.44 码（p99 4–5，10-bit 满量程 1023）。
+    （ffmpeg 的 `vf_libplacebo` 用默认参数）：但它与 CPU 路径的差**主要不是 tone map**，而是
+    `vf_libplacebo` 的输出帧丢 HDR 静态元数据（`video-out-params` 里 `sig-peak=0`），VO 在
+    `--hdr-compute-peak=no` 时按 PQ 名义 10000 nit 压 → 偏暗、降饱和；开峰值检测（默认，或
+    `--hdr-peak-decay-rate=0` 固定）后 P8.4 上 vk vs lavfi 0.46/0.21/0.35、cpu vs lavfi
+    1.03/0.79/1.43（8-bit 截图均值），但 P8 SDR base（p82）即便开峰值检测仍有 G≈7 残差（两台
+    一致）。加 `tonemapping=clip` 后本滤镜与参考实现差 0.36/0.38/0.44 码（p99 4–5，10-bit
+    满量程 1023）。
   - ⚠ **`hwdec_drmprime.c` 的格式清单必须加 `IMGFMT_X2BGR10`**（overlay 复制一份、加一行）：
     上游只列 NV12/420P/NV16/P010/P210，不加则 VO 报 `unsupported DRM image format` 并回退
     hwdownload（= 花屏）。
   - **输入位深**：sw 帧按**容器**选纹理（8-bit `r8`/`rg8`，16-bit `r16`/`rg16`），缩放交给 mpv
     自己算好的 `repr.bits`；但容器是 16-bit 时要把 `sample_depth` 重标成 16（planar 10-bit 是
-    `{10,10,0}` 右对齐，不上调就暗 64 倍）。hw 导入相反：必须用 plane-compatible 的
-    `rx10`/`rxgx10`（带 DRM modifier 的 dmabuf 只能这样导），采样已归一化到 10-bit →
+    `{10,10,0}` 右对齐，不上调就暗 64 倍）。hw 导入相反：用 plane-compatible 的
+    `rx10`/`rxgx10`（Vulkan 里 10-bit 在**高位**，P010 码 `<<6` 正合适；实测 Intel ANV 与 AMD
+    RADV 上从 R16/RG16 导出的 dmabuf 按 rx10 采样，只差 ±1 取整），采样已归一化到 10-bit →
     `repr.bits` 清零。
   - **帧池**：最多 8 个 slot（惰性创建），每个 slot = 一张可导出图像 + 一个描述符；输出帧经
     `AVBufferRef` 的 free 回调把 slot 标记回空闲。`vk_ctx` 自带引用计数（同 `cuda_shared.h` 的
     思路），帧可以活过滤镜销毁。⚠ 描述符里的 fd **属于 libplacebo**（mpv 会自己 `dup`），别 close。
   - **失败 = 直通 + 一行 WARN**（颜色错，与 lavfi 探针要解决的是同一类静默失败），所以客户端
     只在设备真有 dmabuf 能力时才选它；`VSR_DOVI_VK=0` 强制关掉。
+- **`vf_vkup` 把软件帧上传成发布的 DMA-BUF（默认开，`VSR_VKUP_CHAIN=0` 关）**：
+  - 目的：这是 GPU 管线的**入口**，不是优化项：下游（`dovi_vk` / VO，以及后续 AMD 超分/插帧）
+    只处理一种帧（已发布的 dmabuf），不依赖文件是软解还是硬解。硬帧（vaapi/drmprime）直通；
+    软帧写成 NV12/P010，**不改色彩/元数据**。软解帧的上传是硬件管线固有成本，
+    不能拿"没有吞吐增益"当默认关的理由。
+  - **首选路径 = 自己建 LINEAR（modifier 0）导出图 + host-visible 内存，CPU 直接 memcpy 进
+    dmabuf（零 GPU 拷贝）**（2026-12-15，RADV 与 ANV 都实测通过）：
+    - 显式 `VkImageDrmFormatModifierExplicitCreateInfoEXT`（modifier 0），
+      **`VkSubresourceLayout.rowPitch` 必须非 0 且 256 字节对齐**（RADV：0/128/192 都
+      `vkCreateImage` FAIL，256 起 OK；此前说"RADV 不支持 LINEAR"是探针传了 rowPitch=0 的误判）。
+    - 从 `HOST_VISIBLE`（优先 `HOST_COHERENT`）的兼容内存类型分配（带 DMA_BUF 导出 + dedicated），
+      `vkMapMemory` 一次，逐帧 memcpy 行，`vkFlushMappedMemoryRanges`（非 coherent 时），导出 fd。
+      无 GPU 命令、无 staging、无 blit。usage 只要 `TRANSFER_SRC|SAMPLED`，**不要 HOST_TRANSFER**。
+    - 下游按 `rx10`/`rxgx10` + modifier 0 导入（`dovi_vk`/VO 现有代码即可），`VSR_VKUP_DUMP` 的
+      src vs tex vs desc 逐字节一致；linear dmabuf 还能被 FFmpeg 的 DRM 软件映射读（tiled 不行）。
+    - 进程退出/换尺寸清槽时由 `vkf` 原始函数 Unmap/Free/DestroyImage + close(fd)。
+  - **为什么 libplacebo 的 host 路径不行**（根因，2026-12-15 查证）：Mesa 26.2 起 RADV 默认暴露
+    `VK_EXT_host_image_copy`；libplacebo 创建 `host_writable` 纹理时会顺手加
+    `VK_IMAGE_USAGE_HOST_TRANSFER_BIT`（只检查了内存类型，没按实际 modifier 校验）；而
+    `radv_get_modifier_flags()` 里写着 "Unconditionally disable HOST_TRANSFER support for
+    modifiers for now" → 格式属性查询 `FORMAT_NOT_SUPPORTED`。修法是照 FFmpeg
+    `hwcontext_vulkan`（commit cc50be6d0d）按格式×modifier 探测后再保留该 usage；上游 libplacebo
+    master 还没有这个修复（报 bug 待议）。
+  - **回退路径**（LINEAR 探测失败时）：`vku_ctx_create` 的 host_writable 探针决定 Intel/NVIDIA
+    直接 `pl_tex_upload`，否则 staging 纹理 + `pl_tex_blit`（RADV 旧路径）。⚠ 不要把 Intel 也
+    统一成 staging+blit：ANV 上该路径产出的 dmabuf 被 `dovi_vk` 采样颜色错（导出图 dump 正确、
+    跨设备小探针也正确），根因未定位；现在 LINEAR 路径已绕过它。
+  - 验证（两块卡，linear 路径）：`VSR_VKUP_DUMP` 源/tex/desc 逐字节 0 差异、modifier=0x0、
+    pitch 3840；`--vf=vkup,dovi_vk` raw dump vs `--vf=dovi_vk` 差 0.73/0.14/0.75（10-bit 码均值）；
+    客户端默认链 A/B（对比 `VSR_DOVI_CHAIN=cpu`）与软件 reshape 差约 1 码。
+    开销（120 帧 1080p P8.4，软解，`--untimed`）：vkup 节点从 ~3.4→**~1.8 ms/帧**（HD515）、
+    ~1.1→**~0.5 ms/帧**（Z1 Extreme），硬解帧直通。
+  - ⚠ 测试用 `mpv` 可执行文件**不链接** `libmpv.so`（各自编进同一批对象）：换构建后要同时拷
+    `mpv` 和 `libmpv.so.2.6.0`，只拷 libmpv 时命令行测试仍跑旧代码（客户端才加载 libmpv）。
+  - 测试素材：真实 DV 文件都带 `dvcC`/`dvvC`；mpv 只从 `AV_PKT_DATA_DOVI_CONF` 取 profile，
+    裸流/无该 box 的样本不会进 DV 链（P8 SDR base 的 `dvvC` 里 `compat=2`）。P7 目前只解 base
+    layer（EL=FEL/MEL 支持是独立功能，不在 reshape 路径里）。
 - **滤镜可用性用"配置一张 64×64 图"探针**（`DoviGpu.cpp`，dlsym 拿 libavfilter 的 5 个符号，
   不新增链接依赖）：只查名字不够——滤镜存在但建不出 GPU 设备时，mpv 只会 `Disabling filter … because
   it has failed` 然后**静默播错色**。探针成本：Mesa 24–70 ms，NVIDIA 无 CUDA 时 ~555 ms（每进程一次）。

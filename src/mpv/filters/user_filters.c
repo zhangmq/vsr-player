@@ -110,6 +110,7 @@ const struct mp_user_filter_entry *vf_list[] = {
     &vf_dovi,
 #if HAVE_VULKAN
     &vf_dovi_vk,
+    &vf_vkup,
 #endif
 #if HAVE_VSR
     &vf_hwup,

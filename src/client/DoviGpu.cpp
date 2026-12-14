@@ -156,14 +156,40 @@ bool dovi::vkChainAvailable()
     return true;
 }
 
-std::string dovi::vkChain(const std::string &uuidHex)
+std::string dovi::vkChain(const std::string &uuidHex, int profile)
 {
     std::string chain = "@dovi_vk:dovi_vk";
     if (!uuidHex.empty()) {
         chain += ":vk-uuid=";
         chain += uuidHex;
     }
+    // The filter decides from this plus the frame's own transfer whether the
+    // RPU has to be applied: profiles 7 and 8 with an HDR10 base layer are
+    // playable as-is, profile 5 (IPT) never is.
+    chain += ":profile=";
+    chain += std::to_string(profile);
     return chain;
+}
+
+std::string dovi::vkUpChain(const std::string &uuidHex)
+{
+    if (!vkChainAvailable())
+        return std::string();
+    // On by default: the upload is the entry point of the GPU pipeline, not an
+    // optimisation — the reshape consumes a published DMA-BUF now, and AMD
+    // upscaling/interpolation will later build on the same frame. Hardware
+    // frames pass through untouched; software frames are written directly into
+    // LINEAR host-visible exportable images (zero GPU copy). VSR_VKUP_CHAIN=0
+    // turns the node off (diagnostics / driver workarounds).
+    const char *env = getenv("VSR_VKUP_CHAIN");
+    if (env && (!strcmp(env, "0") || !strcmp(env, "off") || !strcmp(env, "no")))
+        return std::string();
+    std::string chain = "@vkup:vkup";
+    if (!uuidHex.empty()) {
+        chain += ":vk-uuid=";
+        chain += uuidHex;
+    }
+    return chain + ",";
 }
 
 const char *dovi::gpuChain()

@@ -3064,7 +3064,8 @@ std::optional<std::string> PlayerViewModel::vfChainForPreloadedFile() {
 
     // on_preloaded runs after the tracks are added (so the container's DV config
     // is parsed) and before the first frame.
-    if (dovi::profileFromMpv(mpv_->handle()) <= 0) {
+    const int dvProfile = dovi::profileFromMpv(mpv_->handle());
+    if (dvProfile <= 0) {
         // Nothing to reshape. Clearing the chain is not cosmetic: a software
         // filter in the chain makes mpv download every hardware-decoded frame,
         // which would cost the zero-copy path on machines that do have hwdec.
@@ -3090,8 +3091,12 @@ std::optional<std::string> PlayerViewModel::vfChainForPreloadedFile() {
     // reshape runs on a private Vulkan device and the result is exported as a
     // DMA-BUF that the VO imports directly (no download + re-upload).
     if (dovi::vkChainAvailable()) {
-        MLOG_INFO("dovi: GPU reshape (vf_dovi_vk, DMA-BUF output)");
-        return dovi::vkChain(aiCudaUuid_);
+        MLOG_INFO("dovi: GPU reshape (vf_dovi_vk, DMA-BUF output, profile %d)",
+                  dvProfile);
+        // Upload first so the reshape always sees the same kind of frame
+        // (published DMA-BUF) whether the file was decoded in software or by
+        // the hardware decoder.
+        return dovi::vkUpChain(aiCudaUuid_) + dovi::vkChain(aiCudaUuid_, dvProfile);
     }
     if (dovi::gpuChainAvailable()) {
         MLOG_INFO("dovi: GPU reshape (FFmpeg libplacebo filter)");

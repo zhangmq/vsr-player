@@ -60,6 +60,12 @@ struct vk_ctx;
 struct slot {
     struct vk_ctx *ctx;
     pl_tex tex;
+    // Host-readable copy target for the diagnostic dump (VSR_DOVI_VK_SELFTEST).
+    // The exported image itself must not ask for host access: RADV only
+    // exposes DRM modifiers whose images are not host readable/writable, so
+    // libplacebo cannot create an exportable texture with host flags there.
+    // The dump is made through a blit instead.
+    pl_tex dump;
     int fd;
     size_t size;
     size_t offset;
@@ -82,6 +88,35 @@ struct stage_tex {
     int w, h;
 };
 
+// Zero-copy export plane: a LINEAR-modifier VkImage backed by host-visible,
+// exportable memory. The CPU writes the frame through `map`; nothing is
+// submitted on the GPU, only the exported dmabuf is shared.
+struct vkup_linear {
+    VkImage image;
+    VkDeviceMemory mem;
+    int fd;
+    size_t size, offset, pitch;
+    void *map;
+    bool coherent;
+};
+
+// Raw device entry points used only by the zero-copy export path (see
+// vkup_linear_create). Loaded once from the device libplacebo created.
+struct vkup_raw_fns {
+    PFN_vkCreateImage CreateImage;
+    PFN_vkDestroyImage DestroyImage;
+    PFN_vkGetImageMemoryRequirements GetImageMemoryRequirements;
+    PFN_vkAllocateMemory AllocateMemory;
+    PFN_vkFreeMemory FreeMemory;
+    PFN_vkBindImageMemory BindImageMemory;
+    PFN_vkGetImageSubresourceLayout GetImageSubresourceLayout;
+    PFN_vkGetMemoryFdKHR GetMemoryFdKHR;
+    PFN_vkMapMemory MapMemory;
+    PFN_vkUnmapMemory UnmapMemory;
+    PFN_vkFlushMappedMemoryRanges FlushMappedMemoryRanges;
+    PFN_vkGetPhysicalDeviceMemoryProperties GetPhysicalDeviceMemoryProperties;
+};
+
 // Refcounted GPU side: output frames outlive the filter (pin teardown happens
 // after f_destroy), so device, renderer and pools are reference counted like
 // the CUDA context in vf_hwup (see cuda_shared.h).
@@ -90,6 +125,15 @@ struct stage_tex {
 struct yuv_slot {
     struct vk_ctx *ctx;
     pl_tex tex[2];
+    // Same as `slot.dump`: host-readable copy target for VSR_VKUP_DUMP.
+    pl_tex dump[2];
+    // Zero-copy plane export (see `struct vkup_linear`): `tex`, `dump` and
+    // `sem` stay unused when `linear` is set.
+    bool linear;
+    VkImage image[2];
+    VkDeviceMemory vkmem[2];
+    uint8_t *map[2], *host[2];
+    bool coherent[2];
     int fd[2];
     size_t size[2], offset[2], pitch[2];
     uint64_t modifier[2];
@@ -122,13 +166,22 @@ struct vk_ctx {
     struct slot slots[OUT_SLOTS];
     int num_yslots;
     struct yuv_slot yslots[OUT_SLOTS];
+    // Fallback upload paths when the zero-copy LINEAR export is unavailable:
+    // can an exported plane image also be host-writable (direct pl_tex_upload),
+    // or does the frame need a staging texture + blit?
+    bool yuv_direct;
+    // Zero-copy export path: exportable LINEAR-modifier images backed by
+    // host-visible memory (works on RADV and ANV; the CPU writes the dmabuf
+    // directly). The capability check runs once.
+    bool yuv_linear, yuv_linear_probed, yuv_linear_logged;
+    struct vkup_raw_fns vkf;
+    bool vkf_ok;
     struct stage_tex stage[MP_MAX_PLANES];
     AVBufferRef *frames;   // AVHWFramesContext(DRM), for downloads
     AVBufferRef *frames_yuv; int frames_yuv_fmt;   // vf_vkup output
-    // Per bit depth: this device cannot export single-plane YUV images (RADV
-    // reports no DRM modifiers for R16_UNORM/RG16_UNORM, and libplacebo
-    // refuses to export a format without modifiers). Remembered so the filter
-    // stops retrying on every frame and falls back once.
+    // Per bit depth: this device cannot export the plane images at all
+    // (driver/format limitation). Remembered so the filter stops retrying on
+    // every frame and falls back once.
     bool yuv_export_failed[2];
     bool yuv_fallback_logged;
     AVBufferRef *drm_dev;  // AVHWDeviceContext(DRM), render node
@@ -136,6 +189,258 @@ struct vk_ctx {
     const void *derived_src;
     int frame_num;
 };
+
+// ── Zero-copy plane export (raw Vulkan helpers) ───────────────────────────
+//
+// vf_vkup's exported planes normally go through libplacebo textures. That
+// fails on RADV when the export image asks for host access: libplacebo adds
+// VK_IMAGE_USAGE_HOST_TRANSFER_BIT (Mesa 26.2+ exposes VK_EXT_host_image_copy
+// on RADV) and RADV's DRM-modifier formats do not support that usage, so
+// pl_tex_create fails (and with it the direct upload). RADV and ANV do allow
+// exportable LINEAR-modifier images backed by host-visible memory, so this
+// path creates those VkImages directly, maps them once and lets the CPU write
+// the frame into the dmabuf with plain memcpy: no GPU commands, no staging
+// texture, no blit.
+
+static bool vkup_load_fns(struct vk_ctx *c)
+{
+    if (c->vkf_ok)
+        return true;
+    PFN_vkGetInstanceProcAddr gipa = c->vk->get_proc_addr;
+    if (!gipa)
+        return false;
+    PFN_vkGetDeviceProcAddr gdpa =
+        (PFN_vkGetDeviceProcAddr)gipa(c->vk->instance, "vkGetDeviceProcAddr");
+    if (!gdpa)
+        return false;
+#define VKUP_LOAD(field, name)                                             \
+    do {                                                                   \
+        c->vkf.field = (PFN_##name)gdpa(c->vk->device, #name);             \
+        if (!c->vkf.field)                                                 \
+            return false;                                                  \
+    } while (0)
+    VKUP_LOAD(CreateImage, vkCreateImage);
+    VKUP_LOAD(DestroyImage, vkDestroyImage);
+    VKUP_LOAD(GetImageMemoryRequirements, vkGetImageMemoryRequirements);
+    VKUP_LOAD(AllocateMemory, vkAllocateMemory);
+    VKUP_LOAD(FreeMemory, vkFreeMemory);
+    VKUP_LOAD(BindImageMemory, vkBindImageMemory);
+    VKUP_LOAD(GetImageSubresourceLayout, vkGetImageSubresourceLayout);
+    VKUP_LOAD(GetMemoryFdKHR, vkGetMemoryFdKHR);
+    VKUP_LOAD(MapMemory, vkMapMemory);
+    VKUP_LOAD(UnmapMemory, vkUnmapMemory);
+    VKUP_LOAD(FlushMappedMemoryRanges, vkFlushMappedMemoryRanges);
+#undef VKUP_LOAD
+    c->vkf.GetPhysicalDeviceMemoryProperties =
+        (PFN_vkGetPhysicalDeviceMemoryProperties)
+            gipa(c->vk->instance, "vkGetPhysicalDeviceMemoryProperties");
+    if (!c->vkf.GetPhysicalDeviceMemoryProperties)
+        return false;
+    c->vkf_ok = true;
+    return true;
+}
+
+static VkFormat vkup_vkfmt(struct vk_ctx *c, pl_fmt fmt)
+{
+    if (fmt == c->fmt_r8)
+        return VK_FORMAT_R8_UNORM;
+    if (fmt == c->fmt_rg8)
+        return VK_FORMAT_R8G8_UNORM;
+    if (fmt == c->fmt_r16)
+        return VK_FORMAT_R16_UNORM;
+    if (fmt == c->fmt_rg16)
+        return VK_FORMAT_R16G16_UNORM;
+    return VK_FORMAT_UNDEFINED;
+}
+
+static void vkup_linear_destroy(struct vk_ctx *c, struct vkup_linear *l)
+{
+    if (l->map && l->mem != VK_NULL_HANDLE)
+        c->vkf.UnmapMemory(c->vk->device, l->mem);
+    if (l->mem != VK_NULL_HANDLE)
+        c->vkf.FreeMemory(c->vk->device, l->mem, NULL);
+    if (l->image != VK_NULL_HANDLE)
+        c->vkf.DestroyImage(c->vk->device, l->image, NULL);
+    if (l->fd >= 0)
+        close(l->fd);
+    memset(l, 0, sizeof(*l));
+    l->fd = -1;
+}
+
+static bool vkup_linear_create(struct vk_ctx *c, pl_fmt fmt, int w, int h,
+                               struct vkup_linear *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->fd = -1;
+    if (!c->vkf_ok)
+        return false;
+    VkFormat vkf = vkup_vkfmt(c, fmt);
+    if (vkf == VK_FORMAT_UNDEFINED || fmt->texel_size <= 0)
+        return false;
+
+    uint32_t qfs[4];
+    int nqf = 0;
+    const uint32_t cand[3] = {
+        c->vk->queue_graphics.index,
+        c->vk->queue_compute.index,
+        c->vk->queue_transfer.index,
+    };
+    for (int i = 0; i < 3; i++) {
+        bool dup = false;
+        for (int j = 0; j < nqf; j++)
+            dup |= qfs[j] == cand[i];
+        if (!dup)
+            qfs[nqf++] = cand[i];
+    }
+
+    // Explicit LINEAR layout: RADV requires a non-zero rowPitch that is a
+    // multiple of 256 bytes here (a zero, 128 or 192 rowPitch makes
+    // vkCreateImage fail on RADV), so pad the plane rows to 256 bytes and
+    // keep the final pitch from the driver's subresource layout.
+    const VkDeviceSize rowbytes = (VkDeviceSize)w * fmt->texel_size;
+    const VkDeviceSize padded = (rowbytes + 255) & ~(VkDeviceSize)255;
+    VkSubresourceLayout plane_layout = {
+        .rowPitch = padded,
+        .offset = 0,
+    };
+    VkImageDrmFormatModifierExplicitCreateInfoEXT mod_info = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT,
+        .drmFormatModifier = 0, // DRM_FORMAT_MOD_LINEAR
+        .drmFormatModifierPlaneCount = 1,
+        .pPlaneLayouts = &plane_layout,
+    };
+    VkExternalMemoryImageCreateInfo ext_info = {
+        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
+        .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+        .pNext = &mod_info,
+    };
+    VkImageCreateInfo ici = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .pNext = &ext_info,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = vkf,
+        .extent = { w, h, 1 },
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+        // The image is written on the CPU and sampled by the importer; no
+        // host-transfer usage (that is what RADV rejects on modifiers).
+        .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        .sharingMode = nqf > 1 ? VK_SHARING_MODE_CONCURRENT
+                               : VK_SHARING_MODE_EXCLUSIVE,
+        .queueFamilyIndexCount = (uint32_t)nqf,
+        .pQueueFamilyIndices = qfs,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    VkDevice dev = c->vk->device;
+    if (c->vkf.CreateImage(dev, &ici, NULL, &out->image) != VK_SUCCESS)
+        goto fail;
+
+    VkMemoryRequirements req;
+    c->vkf.GetImageMemoryRequirements(dev, out->image, &req);
+    VkPhysicalDeviceMemoryProperties mp;
+    c->vkf.GetPhysicalDeviceMemoryProperties(c->vk->phys_device, &mp);
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    bool coherent = false;
+    // Prefer host-coherent memory so the CPU writes need no explicit flush;
+    // fall back to any host-visible type and flush when needed.
+    for (int pass = 0; pass < 2 && mem == VK_NULL_HANDLE; pass++) {
+        for (uint32_t i = 0; i < mp.memoryTypeCount; i++) {
+            if (!(req.memoryTypeBits & (1u << i)))
+                continue;
+            const VkMemoryPropertyFlags pf =
+                mp.memoryTypes[i].propertyFlags;
+            if (!(pf & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT))
+                continue;
+            if (pass == 0 && !(pf & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+                continue;
+            VkExportMemoryAllocateInfo emi = {
+                .sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO,
+                .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+            };
+            VkMemoryDedicatedAllocateInfo ded = {
+                .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+                .image = out->image,
+            };
+            emi.pNext = &ded;
+            VkMemoryAllocateInfo mai = {
+                .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                .pNext = &emi,
+                .allocationSize = req.size,
+                .memoryTypeIndex = i,
+            };
+            if (c->vkf.AllocateMemory(dev, &mai, NULL, &mem) == VK_SUCCESS) {
+                coherent = (pf & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
+                break;
+            }
+        }
+    }
+    if (mem == VK_NULL_HANDLE)
+        goto fail;
+    out->mem = mem;
+    if (c->vkf.BindImageMemory(dev, out->image, mem, 0) != VK_SUCCESS)
+        goto fail;
+
+    VkSubresourceLayout layout = {0};
+    VkImageSubresource sub = {
+        .aspectMask = VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT,
+    };
+    c->vkf.GetImageSubresourceLayout(dev, out->image, &sub, &layout);
+    if (layout.rowPitch < rowbytes)
+        goto fail;
+
+    void *map = NULL;
+    if (c->vkf.MapMemory(dev, mem, 0, VK_WHOLE_SIZE, 0, &map) != VK_SUCCESS)
+        goto fail;
+    out->map = map;
+    VkMemoryGetFdInfoKHR fd_info = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR,
+        .memory = mem,
+        .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+    };
+    int fd = -1;
+    if (c->vkf.GetMemoryFdKHR(dev, &fd_info, &fd) != VK_SUCCESS || fd < 0)
+        goto fail;
+    out->fd = fd;
+    out->size = (size_t)req.size;
+    out->offset = (size_t)layout.offset;
+    out->pitch = (size_t)layout.rowPitch;
+    out->coherent = coherent;
+    return true;
+
+fail:
+    vkup_linear_destroy(c, out);
+    return false;
+}
+
+static void vkup_slot_linear_clear(struct vk_ctx *c, struct yuv_slot *s)
+{
+    for (int p = 0; p < 2; p++) {
+        if (s->map[p])
+            c->vkf.UnmapMemory(c->vk->device, s->vkmem[p]);
+        if (s->vkmem[p] != VK_NULL_HANDLE)
+            c->vkf.FreeMemory(c->vk->device, s->vkmem[p], NULL);
+        if (s->image[p] != VK_NULL_HANDLE)
+            c->vkf.DestroyImage(c->vk->device, s->image[p], NULL);
+        if (s->fd[p] >= 0)
+            close(s->fd[p]);
+        s->map[p] = s->host[p] = NULL;
+        s->vkmem[p] = VK_NULL_HANDLE;
+        s->image[p] = VK_NULL_HANDLE;
+        s->fd[p] = -1;
+    }
+    s->linear = false;
+}
+
+static bool vkup_linear_probe(struct vk_ctx *c)
+{
+    struct vkup_linear probe;
+    if (!vkup_linear_create(c, c->fmt_r16, 64, 64, &probe))
+        return false;
+    vkup_linear_destroy(c, &probe);
+    return true;
+}
 
 static struct vk_ctx *ctx_ref(struct vk_ctx *c)
 {
@@ -151,13 +456,19 @@ static void ctx_destroy(struct vk_ctx *c)
         // owned by libplacebo (the AVDRMFrameDescriptor only borrows it).
         if (s->tex)
             pl_tex_destroy(c->gpu, &s->tex);
+        if (s->dump)
+            pl_tex_destroy(c->gpu, &s->dump);
         if (s->sem)
             pl_vulkan_sem_destroy(c->gpu, &s->sem);
     }
     for (int i = 0; i < c->num_yslots; i++) {
+        if (c->yslots[i].linear)
+            vkup_slot_linear_clear(c, &c->yslots[i]);
         for (int p = 0; p < 2; p++) {
             if (c->yslots[i].tex[p])
                 pl_tex_destroy(c->gpu, &c->yslots[i].tex[p]);
+            if (c->yslots[i].dump[p])
+                pl_tex_destroy(c->gpu, &c->yslots[i].dump[p]);
         }
         if (c->yslots[i].sem)
             pl_vulkan_sem_destroy(c->gpu, &c->yslots[i].sem);
@@ -364,12 +675,34 @@ static void selftest_dump(struct vk_ctx *c, struct slot *s)
     const char *dir = selftest_dir();
     if (!dir)
         return;
+    // The exported texture has no host access (see struct slot): blit it into
+    // a host-readable copy first. This also works on RADV, where an
+    // exportable+host-readable texture cannot be created at all.
+    if (!s->dump) {
+        s->dump = pl_tex_create(c->gpu, pl_tex_params(
+            .w = s->w,
+            .h = s->h,
+            .format = s->tex->params.format,
+            .host_readable = true,
+            .blit_dst = true,
+            .debug_tag = "dovi_vk dump"));
+        if (!s->dump) {
+            mp_warn(c->log, "dovi_vk: cannot create the selftest dump texture\n");
+            return;
+        }
+    }
+    pl_tex_blit(c->gpu, pl_tex_blit_params(
+        .src = s->tex,
+        .dst = s->dump,
+        .src_rc = { 0, 0, 0, s->w, s->h, 1 },
+        .dst_rc = { 0, 0, 0, s->w, s->h, 1 }));
+    pl_gpu_finish(c->gpu);
     size_t size = (size_t)s->w * s->h * 4;
     uint32_t *buf = malloc(size);
     if (!buf)
         return;
     bool ok = pl_tex_download(c->gpu, pl_tex_transfer_params(
-        .tex = s->tex,
+        .tex = s->dump,
         .ptr = buf,
         .row_pitch = (size_t)s->w * 4,
         .rc = {0, 0, 0, s->w, s->h, 1}));
@@ -398,7 +731,9 @@ static bool create_slot(struct mp_filter *f, struct vk_ctx *c, struct slot *s)
         .format = c->fmt_out,
         .renderable = true,
         .sampleable = true,
-        .host_readable = selftest_dir() != NULL,
+        // No host flags on the exportable image: RADV cannot satisfy
+        // export+host access for a DRM-modifier image (see struct slot).
+        .blit_src = true,
         .export_handle = PL_HANDLE_DMA_BUF,
         .debug_tag = "dovi_vk out"));
     if (!s->tex) {
@@ -522,6 +857,7 @@ struct vk_ctx *vku_ctx_create(struct mp_filter *f, const char *name,
         return NULL;
     }
     c->gpu = c->vk->gpu;
+    c->vkf_ok = vkup_load_fns(c);
 
     if (!(c->gpu->export_caps.tex & PL_HANDLE_DMA_BUF) ||
         !(c->gpu->import_caps.tex & PL_HANDLE_DMA_BUF)) {
@@ -550,6 +886,24 @@ struct vk_ctx *vku_ctx_create(struct mp_filter *f, const char *name,
         MP_WARN(f, "dovi_vk: rgb10a2 is not renderable\n");
         vku_ctx_release(c);
         return NULL;
+    }
+
+    // Fallback probe: can an exported plane image also be host-writable?
+    // Intel/NVIDIA allow it; RADV fails pl_tex_create when host flags are
+    // added (libplacebo adds VK_IMAGE_USAGE_HOST_TRANSFER_BIT because Mesa
+    // 26.2+ exposes VK_EXT_host_image_copy on RADV, and RADV clears the
+    // HOST_IMAGE_TRANSFER feature for DRM modifiers). The LINEAR host-visible
+    // path above is tried first; this probe only decides the fallback.
+    {
+        pl_tex probe = pl_tex_create(c->gpu, pl_tex_params(
+            .w = 64, .h = 64, .format = c->fmt_r8,
+            .sampleable = true,
+            .host_writable = true,
+            .export_handle = PL_HANDLE_DMA_BUF,
+            .debug_tag = "vkup host-export probe"));
+        c->yuv_direct = probe != NULL;
+        if (probe)
+            pl_tex_destroy(c->gpu, &probe);
     }
 
     c->rr = pl_renderer_create(c->plog, c->gpu);
@@ -648,6 +1002,8 @@ static bool upload_plane(struct mp_filter *f, struct vk_ctx *c, int idx,
             .format = fmt,
             .sampleable = true,
             .host_writable = true,
+            // Needed to blit the uploaded plane into an exportable image.
+            .blit_src = !!(fmt->caps & PL_FMT_CAP_BLITTABLE),
             .debug_tag = "dovi_vk stage"));
         if (!st->tex) {
             MP_WARN(f, "dovi_vk: cannot create a %dx%d staging texture (%s)\n",
@@ -1064,6 +1420,7 @@ static bool create_yuv_slot(struct mp_filter *f, struct vk_ctx *c,
     s->imgfmt = imgfmt;
     s->w = w;
     s->h = h;
+    s->dump[0] = s->dump[1] = NULL;
     // DRM fourcc of the whole frame: 'NV12' / 'P010'.
     s->fourcc = ten ? 0x30313050u : 0x3231564eu;
     atomic_init(&s->busy, false);
@@ -1072,57 +1429,113 @@ static bool create_yuv_slot(struct mp_filter *f, struct vk_ctx *c,
     const int ph[2] = { h, ch };
     const pl_fmt pf[2] = { fy, fc };
     for (int i = 0; i < 2; i++) {
-        s->tex[i] = pl_tex_create(c->gpu, pl_tex_params(
-            .w = pw[i],
-            .h = ph[i],
-            .format = pf[i],
-            .sampleable = true,
-            .host_writable = true,
-            // Readback is only needed by the diagnostic dump below.
-            .host_readable = getenv("VSR_VKUP_DUMP") != NULL,
-            .export_handle = PL_HANDLE_DMA_BUF,
-            .debug_tag = "vkup plane"));
-        if (!s->tex[i]) {
-            MP_WARN(f, "vkup: cannot create an exportable %dx%d %s plane\n",
-                    pw[i], ph[i], pf[i] ? pf[i]->name : "?");
-            // No DRM modifier for this format on this device (RADV: none for
-            // R8/R16/RG16), so this whole bit depth cannot be exported here.
-            // Stop trying: every frame would hit the same wall.
-            c->yuv_export_failed[ten] = true;
-            for (int j = 0; j < i; j++)
-                pl_tex_destroy(c->gpu, &s->tex[j]);
-            return false;
-        }
-        const struct pl_shared_mem *sm = &s->tex[i]->shared_mem;
-        if (sm->handle.fd < 0 || !sm->stride_w) {
-            MP_WARN(f, "vkup: plane %d has no usable dmabuf (fd=%d pitch=%zu)\n",
-                    i, sm->handle.fd, sm->stride_w);
-            for (int j = 0; j <= i; j++)
-                pl_tex_destroy(c->gpu, &s->tex[j]);
-            return false;
-        }
-        s->fd[i] = sm->handle.fd;
-        s->size[i] = sm->size;
-        s->offset[i] = sm->offset;
-        s->pitch[i] = sm->stride_w;
-        s->modifier[i] = sm->drm_format_mod;
+        s->tex[i] = NULL;
+        s->fd[i] = -1;
+        s->image[i] = VK_NULL_HANDLE;
+        s->vkmem[i] = VK_NULL_HANDLE;
+        s->map[i] = s->host[i] = NULL;
     }
-
-    // Timeline semaphore: pl_vulkan_hold requires one, and it is what marks
-    // the upload as complete for an external reader. Its values are only
-    // informational here, because the hand-off below also finishes the queue.
-    s->sem = pl_vulkan_sem_create(c->gpu, pl_vulkan_sem_params(
-        .type = VK_SEMAPHORE_TYPE_TIMELINE,
-        .initial_value = 0,
-        .debug_tag = "vkup export"));
-    if (!s->sem) {
-        MP_WARN(f, "vkup: cannot create the export semaphore\n");
-        for (int i = 0; i < 2; i++)
-            pl_tex_destroy(c->gpu, &s->tex[i]);
-        return false;
-    }
+    s->linear = false;
+    s->sem = NULL;
     s->sem_value = 0;
     s->held = false;
+
+    // Prefer the zero-copy export: exportable LINEAR-modifier images backed
+    // by host-visible memory, written on the CPU. Probe once per device.
+    if (!c->yuv_linear_probed) {
+        c->yuv_linear_probed = true;
+        c->yuv_linear = vkup_linear_probe(c);
+        if (c->yuv_linear && !c->yuv_linear_logged) {
+            c->yuv_linear_logged = true;
+            mp_info(c->log, "%s: exporting DMA-BUFs through LINEAR "
+                            "host-visible images (CPU writes them directly)\n",
+                    c->name ? c->name : "vkup");
+        }
+    }
+    if (c->yuv_linear) {
+        bool ok = true;
+        for (int i = 0; i < 2 && ok; i++) {
+            struct vkup_linear l;
+            if (!vkup_linear_create(c, pf[i], pw[i], ph[i], &l)) {
+                ok = false;
+                break;
+            }
+            s->image[i] = l.image;
+            s->vkmem[i] = l.mem;
+            s->map[i] = l.map;
+            s->host[i] = (uint8_t *)l.map + l.offset;
+            s->coherent[i] = l.coherent;
+            s->fd[i] = l.fd;
+            s->size[i] = l.size;
+            s->offset[i] = l.offset;
+            s->pitch[i] = l.pitch;
+            s->modifier[i] = 0;
+        }
+        if (ok) {
+            s->linear = true;
+        } else {
+            vkup_slot_linear_clear(c, s);
+            MP_WARN(f, "vkup: LINEAR export failed, using the texture "
+                        "upload path\n");
+        }
+    }
+    if (!s->linear) {
+        for (int i = 0; i < 2; i++) {
+            s->tex[i] = pl_tex_create(c->gpu, pl_tex_params(
+                .w = pw[i],
+                .h = ph[i],
+                .format = pf[i],
+                .sampleable = true,
+                // Direct upload only where the driver allows host access on an
+                // exported image (Intel/NVIDIA when the LINEAR path is not
+                // available). On RADV an exportable texture with host_writable
+                // fails to create, so the frame goes through a staging texture
+                // + blit instead (see vku_upload_export).
+                .host_writable = c->yuv_direct,
+                .blit_src = !!(pf[i]->caps & PL_FMT_CAP_BLITTABLE),
+                .blit_dst = !!(pf[i]->caps & PL_FMT_CAP_BLITTABLE),
+                .export_handle = PL_HANDLE_DMA_BUF,
+                .debug_tag = "vkup plane"));
+            if (!s->tex[i]) {
+                MP_WARN(f, "vkup: cannot create an exportable %dx%d %s plane\n",
+                        pw[i], ph[i], pf[i] ? pf[i]->name : "?");
+                // This whole bit depth cannot be exported here (driver/format
+                // combination). Stop trying: every frame hits the same wall.
+                c->yuv_export_failed[ten] = true;
+                for (int j = 0; j < i; j++)
+                    pl_tex_destroy(c->gpu, &s->tex[j]);
+                return false;
+            }
+            const struct pl_shared_mem *sm = &s->tex[i]->shared_mem;
+            if (sm->handle.fd < 0 || !sm->stride_w) {
+                MP_WARN(f, "vkup: plane %d has no usable dmabuf (fd=%d pitch=%zu)\n",
+                        i, sm->handle.fd, sm->stride_w);
+                for (int j = 0; j <= i; j++)
+                    pl_tex_destroy(c->gpu, &s->tex[j]);
+                return false;
+            }
+            s->fd[i] = sm->handle.fd;
+            s->size[i] = sm->size;
+            s->offset[i] = sm->offset;
+            s->pitch[i] = sm->stride_w;
+            s->modifier[i] = sm->drm_format_mod;
+        }
+
+        // Timeline semaphore: pl_vulkan_hold requires one, and it is what
+        // marks the upload as complete for an external reader. Its values are
+        // only informational here, because the hand-off below also finishes
+        // the queue.
+        s->sem = pl_vulkan_sem_create(c->gpu, pl_vulkan_sem_params(
+            .type = VK_SEMAPHORE_TYPE_TIMELINE,
+            .initial_value = 0,
+            .debug_tag = "vkup export"));
+        if (!s->sem) {
+            MP_WARN(f, "vkup: cannot create the export semaphore\n");
+            for (int i = 0; i < 2; i++)
+                pl_tex_destroy(c->gpu, &s->tex[i]);
+            return false;
+        }
+    }
 
     s->desc = (AVDRMFrameDescriptor){
         .nb_layers = 1,
@@ -1203,7 +1616,8 @@ static void vkup_dump_plane(struct vk_ctx *c, struct yuv_slot *s, int plane,
     const int n = c->frame_num++;
     const int pw = mp_image_plane_w(mpi, plane);
     const int ph = mp_image_plane_h(mpi, plane);
-    const size_t bpp = s->pitch[plane] / (size_t)pw;
+    const size_t bpp = mpi->imgfmt == IMGFMT_P010 ? (plane == 0 ? 2 : 4)
+                                                  : (plane == 0 ? 1 : 2);
     const size_t row = (size_t)s->pitch[plane];
     char path[512];
     FILE *fp;
@@ -1216,17 +1630,43 @@ static void vkup_dump_plane(struct vk_ctx *c, struct yuv_slot *s, int plane,
         fclose(fp);
     }
 
-    uint8_t *buf = malloc(row * ph);
-    if (buf && pl_tex_download(c->gpu, pl_tex_transfer_params(
-            .tex = s->tex[plane], .ptr = buf, .row_pitch = row,
-            .rc = {0, 0, 0, pw, ph, 1}))) {
+    if (s->linear) {
+        // Zero-copy planes are already in host memory: dump them directly.
         snprintf(path, sizeof(path), "%s/n%04d_p%d_tex.raw", dir, n, plane);
         if ((fp = fopen(path, "wb"))) {
-            fwrite(buf, 1, row * ph, fp);
+            fwrite(s->host[plane], 1, row * ph, fp);
             fclose(fp);
         }
+    } else {
+        uint8_t *buf = malloc(row * ph);
+        if (!s->dump[plane]) {
+            s->dump[plane] = pl_tex_create(c->gpu, pl_tex_params(
+                .w = pw,
+                .h = ph,
+                .format = s->tex[plane]->params.format,
+                .host_readable = true,
+                .blit_dst = true,
+                .debug_tag = "vkup dump"));
+        }
+        if (buf && s->dump[plane]) {
+            pl_tex_blit(c->gpu, pl_tex_blit_params(
+                .src = s->tex[plane],
+                .dst = s->dump[plane],
+                .src_rc = { 0, 0, 0, pw, ph, 1 },
+                .dst_rc = { 0, 0, 0, pw, ph, 1 }));
+            pl_gpu_finish(c->gpu);
+        }
+        if (buf && s->dump[plane] && pl_tex_download(c->gpu, pl_tex_transfer_params(
+                .tex = s->dump[plane], .ptr = buf, .row_pitch = row,
+                .rc = {0, 0, 0, pw, ph, 1}))) {
+            snprintf(path, sizeof(path), "%s/n%04d_p%d_tex.raw", dir, n, plane);
+            if ((fp = fopen(path, "wb"))) {
+                fwrite(buf, 1, row * ph, fp);
+                fclose(fp);
+            }
+        }
+        free(buf);
     }
-    free(buf);
 
     snprintf(path, sizeof(path), "%s/n%04d_p%d_desc.raw", dir, n, plane);
     if ((fp = fopen(path, "wb"))) {
@@ -1283,7 +1723,7 @@ struct mp_image *vku_upload_export(struct mp_filter *f, struct vk_ctx *c,
         return NULL;
     }
 
-    if (s->held) {
+    if (!s->linear && s->held) {
         // Take the images back from the external reader. Their contents are
         // irrelevant (both planes are rewritten below), so the layout is
         // discarded instead of being preserved.
@@ -1298,42 +1738,85 @@ struct mp_image *vku_upload_export(struct mp_filter *f, struct vk_ctx *c,
 
     for (int i = 0; i < 2; i++) {
         const int pw = mp_image_plane_w(mpi, i), ph = mp_image_plane_h(mpi, i);
-        if (!pl_tex_upload(c->gpu, pl_tex_transfer_params(
-                .tex = s->tex[i],
-                .ptr = mpi->planes[i],
-                .row_pitch = (size_t)mpi->stride[i],
-                .rc = { 0, 0, 0, pw, ph, 1 }))) {
-            MP_WARN(f, "vkup: plane %d upload failed\n", i);
-            talloc_free(own);
-            return NULL;
+        const bool ten = mpi->imgfmt == IMGFMT_P010;
+        pl_fmt fmt = plane_fmt(c, false, ten ? 16 : 8, i == 0 ? 1 : 2);
+        if (s->linear) {
+            // Zero-copy: the plane lives in host-visible memory, so the
+            // frame is copied straight into the exported dmabuf.
+            const size_t bpp = i == 0 ? (ten ? 2 : 1) : (ten ? 4 : 2);
+            const size_t row = (size_t)pw * bpp;
+            if ((size_t)mpi->stride[i] < row) {
+                MP_WARN(f, "vkup: plane %d stride %d is too small for %zu bytes\n",
+                        i, mpi->stride[i], row);
+                talloc_free(own);
+                return NULL;
+            }
+            for (int y = 0; y < ph; y++)
+                memcpy(s->host[i] + (size_t)y * s->pitch[i],
+                       mpi->planes[i] + (size_t)y * mpi->stride[i], row);
+            if (!s->coherent[i]) {
+                VkMappedMemoryRange mr = {
+                    .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+                    .memory = s->vkmem[i],
+                    .offset = 0,
+                    .size = VK_WHOLE_SIZE,
+                };
+                c->vkf.FlushMappedMemoryRanges(c->vk->device, 1, &mr);
+            }
+        } else if (c->yuv_direct) {
+            if (!pl_tex_upload(c->gpu, pl_tex_transfer_params(
+                    .tex = s->tex[i],
+                    .ptr = mpi->planes[i],
+                    .row_pitch = (size_t)mpi->stride[i],
+                    .rc = { 0, 0, 0, pw, ph, 1 }))) {
+                MP_WARN(f, "vkup: plane %d upload failed\n", i);
+                talloc_free(own);
+                return NULL;
+            }
+        } else {
+            if (!fmt || !upload_plane(f, c, i, fmt, pw, ph, mpi->planes[i],
+                                      mpi->stride[i])) {
+                MP_WARN(f, "vkup: plane %d upload failed\n", i);
+                talloc_free(own);
+                return NULL;
+            }
+            // The exportable image has no host access (see create_yuv_slot):
+            // copy the uploaded staging plane into it.
+            pl_tex_blit(c->gpu, pl_tex_blit_params(
+                .src = c->stage[i].tex,
+                .dst = s->tex[i],
+                .src_rc = { 0, 0, 0, pw, ph, 1 },
+                .dst_rc = { 0, 0, 0, pw, ph, 1 }));
         }
     }
     for (int i = 0; i < 2; i++)
         vkup_dump_plane(c, s, i, mpi);
 
-    // Publish both images to whoever imports the dmabuf. Two things are
-    // mandatory here and were both missing at first (the picture was noise):
-    //
-    //  - `pl_vulkan_hold`: libplacebo documents an exported texture's memory
-    //    as undefined until the texture is exported; the hold is what runs the
-    //    layout transition into a layout a foreign device may read.
-    //  - `pl_gpu_finish`: a DRM_PRIME descriptor carries no fence, so mpv's
-    //    drmprime mapper (the VO, or vf_dovi_vk importing these planes) reads
-    //    the memory as soon as it gets the frame. The upload must therefore be
-    //    complete before the frame leaves this filter.
-    for (int i = 0; i < 2; i++) {
-        if (!pl_vulkan_hold_ex(c->gpu, pl_vulkan_hold_params(
-                .tex = s->tex[i],
-                .layout = VK_IMAGE_LAYOUT_GENERAL,
-                .qf = VK_QUEUE_FAMILY_IGNORED,
-                .semaphore = { .sem = s->sem, .value = ++s->sem_value }))) {
-            MP_WARN(f, "vkup: cannot export plane %d\n", i);
-            talloc_free(own);
-            return NULL;
+    if (!s->linear) {
+        // Publish both images to whoever imports the dmabuf. Two things are
+        // mandatory here and were both missing at first (the picture was noise):
+        //
+        //  - `pl_vulkan_hold`: libplacebo documents an exported texture's memory
+        //    as undefined until the texture is exported; the hold is what runs
+        //    the layout transition into a layout a foreign device may read.
+        //  - `pl_gpu_finish`: a DRM_PRIME descriptor carries no fence, so mpv's
+        //    drmprime mapper (the VO, or vf_dovi_vk importing these planes)
+        //    reads the memory as soon as it gets the frame. The upload must
+        //    therefore be complete before the frame leaves this filter.
+        for (int i = 0; i < 2; i++) {
+            if (!pl_vulkan_hold_ex(c->gpu, pl_vulkan_hold_params(
+                    .tex = s->tex[i],
+                    .layout = VK_IMAGE_LAYOUT_GENERAL,
+                    .qf = VK_QUEUE_FAMILY_IGNORED,
+                    .semaphore = { .sem = s->sem, .value = ++s->sem_value }))) {
+                MP_WARN(f, "vkup: cannot export plane %d\n", i);
+                talloc_free(own);
+                return NULL;
+            }
+            s->held = true;
         }
-        s->held = true;
+        pl_gpu_finish(c->gpu);
     }
-    pl_gpu_finish(c->gpu);
 
     ensure_yuv_frames_ref(c, mpi->w, mpi->h, imgfmt2pixfmt(mpi->imgfmt));
 
