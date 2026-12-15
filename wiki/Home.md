@@ -18,12 +18,46 @@ shared with mpv.
 - **AI super-resolution + denoise** — real-time 2×/3×/4× (`vf_vsr`), denoise also works at scale=1
 - **AI frame interpolation** — VFX `VideoFrameGeneration` ×2/×3/×4 with hot-switchable quality (`vf_vfg`)
 - **10-bit / HDR end to end** — RGB10A2 through the whole chain, automatic HDR10 output for HDR content, opt-in SDR→HDR10 upconversion (`vf_truehdr`)
+- **Dolby Vision** — reshape to PQ/BT.2020 on CUDA, Vulkan or software paths; works with rotation, single-eye output and thumbnails
+- **Network video** — yt-dlp streams pick a resolution up to the primary display's physical short edge, prefer the best codec the GPU can decode in hardware, and can step down automatically when playback falls behind
 - **3D on XR glasses** — play 3D videos (side-by-side or top-and-bottom) on XR glasses in 3D mode: fullscreen picture on the glasses, controls stay on the desktop. Everything else (Blu-ray ISO, 2D output, rotation, playlist naming) is supporting work around it
 - **2D output** — watch one eye of a 3D source as a normal full-frame picture, with VSR applied per eye (`vf_eye`)
 - **Blu-ray ISO** — `.iso` behaves like a folder/m3u: mpv expands it into titles, the player shows them with names and durations
-- **Everyday player** — NVDEC decode, Vulkan rendering, auto-hide QML UI, playlist, loop modes, speed, screenshots, JSON IPC, standalone `mpv-vsr` CLI
+- **Everyday player** — NVDEC decode, Vulkan rendering, auto-hide QML UI, playlist, loop modes, speed presets and 0.1× steps, screenshots, JSON IPC, standalone `mpv-vsr` CLI
 
 ## Recent additions
+
+### 0.8.3
+
+- **Dolby Vision** — Dolby Vision videos (profiles 5 and 8, plus the base layer of profile 7)
+  now get the correct colors instead of shifted ones. The reshape runs in the CUDA YUV→RGB
+  pass, in a zero-copy Vulkan path on AMD/Intel, or as a software fallback; hover thumbnails
+  use the same reshape, and colors stay correct after rotation and single-eye output.
+  Profile 7's enhancement layer is still not decoded.
+- **Network videos choose a stream automatically** — yt-dlp-resolved videos prefer a
+  resolution no higher than the primary display's physical short edge, then the best codec
+  the GPU can decode in hardware, then bitrate. **Preferences → Network video** holds
+  **Auto-match network streams** and the opt-in **Automatic quality downgrade**, which steps
+  down one resolution after sustained low rendered fps or cache stalls. **Tracks → Video →
+  Network stream** can still pin a stream for the current file or return to **Automatic
+  stream**.
+- **The speed menu is simplified** — it keeps 0.5×, 1× and 2× presets and adds **Faster** /
+  **Slower** rows that change the current speed by 0.1× per click (additive, 0.1×–4×). The
+  header shows the current speed; a preset closes the popup, while Faster/Slower keep it
+  open for repeated clicks.
+- **Rotation and single-eye output now work without CUDA** — on AMD/Intel machines they use
+  mpv's display-level options. Single-eye aspect handling is now consistent on both the
+  CUDA and non-CUDA paths, and the 3D OSD panels scale with the window height.
+- **Fixed: video could be corrupted on Intel GPUs (Mesa ANV)** — a Vulkan image transition
+  told the driver that the previous contents did not matter, which showed up as noise and
+  black blocks. Ordinary 8-bit SDR content was affected too.
+- **Fixed: VAAPI hardware decoding silently used a copying path on AMD/Intel** — the client
+  now gives mpv the DRM render node and DMABUF device extensions it needs, so hardware
+  frames stay zero-copy and CPU usage drops.
+- **Fixed: the full package could not find its bundled `libmujs.so`** — libmujs has no
+  SONAME, so the linker recorded the build machine's absolute `/usr/lib/libmujs.so`; both
+  variants now rewrite that to a plain filename, so the full package uses its bundled copy
+  on systems with a different library layout.
 
 ### 0.8.2
 
@@ -48,29 +82,6 @@ shared with mpv.
 - **Colours are defined once**: every QML colour comes from a single `Theme` singleton by role, with
   two visible unifications (the centre button uses the shared white control veils, the playlist
   scrollbar is one thumb plus opacity).
-### 0.8.1
-
-- **Thumbnail previews run in a separate process now, for every source** — local files, network
-  streams, Blu-ray (ISO/BDMV) and DVD. If the preview instance dies, only the thumbnails are lost,
-  never the player. The first network hover waits 0.5 s before opening a second connection, so
-  sweeping the bar does not open a pile of connections, and the resolved URL is reused. Sizes come
-  from the short edge (108 logical px), so 4:3 and portrait content is no longer squeezed into a
-  sliver; the chapter-name bar is 30% opaque.
-- **Fixed: discs were classified as live streams** — liveness used `partially-seekable`, which mpv
-  reports for every disc demuxer; only `seekable == false` counts now.
-- **Fixed: a Blu-ray backwards seek jumped the clock by 26.5 hours** — libavformat sets its 33-bit
-  wrap reference once, from the first packet, and a seek does not reset it; a Blu-ray seek now
-  reopens the slave demuxer. Disc-free reproduction:
-  <https://gist.github.com/zhangmq/f85a7f91dc2f110df4f3be25f3c06111>
-- **Fixed: the standard package would not start without an NVIDIA driver** (`libcuda.so.1`) — both
-  libraries are loaded at runtime now, so AMD/Intel machines can install and play (the VFX panels
-  are disabled automatically).
-- **Fixed: DVD menus were unclickable / highlights offset** — click coordinates are mapped through
-  the real picture rect, menu button highlights are selected automatically, and the hidden play
-  button and progress bar no longer swallow menu clicks.
-- **Also**: multi-select in Dolphin starts a single instance (`%U`); `.iso` can be opened with the
-  player from "Open with" (no default takeover); one clock format (`h:mm:ss` / `m:ss`); the
-  software-only tooltip no longer claims "no CUDA".
 
 ## Screenshots
 

@@ -717,6 +717,8 @@ public slots:
     void toggleMute();
     void toggleHwaccel();
     void setSpeed(double speed);
+    /// Additive playback-speed step: direction > 0 is faster, direction < 0 is slower.
+    Q_INVOKABLE void stepSpeed(int direction);
     Q_INVOKABLE void setAspect(const QString &v);
     /// 触发一次瞬态提示（3D 与 2D 都会显示）。
     Q_INVOKABLE void flashMessage(const QString &value) { emit messageFlashed(value); }

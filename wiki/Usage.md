@@ -44,7 +44,9 @@ plus a margin below it) and hides again when it leaves.
 - **Right-click menu** (`Menu`, `Shift+F10` or `F10`) — groups, in this order: **File**
   (open file / folder / URL, delete the current file), **Playlist** (add file / folder,
   remove the current entry), **Preferences → Interface** (thumbnails, hide unavailable menu
-  items, show the 3D menu block), **Tracks** (video track and network stream, audio, subtitles including loading an
+  items, show the 3D menu block), **Preferences → Disc** (boot into disc menu),
+  **Preferences → Network video** (**Auto-match network streams**, and **Automatic quality
+  downgrade** when matching is on), **Tracks** (video track and network stream, audio, subtitles including loading an
   external file, subtitle delay and audio delay), **Picture processing** (deinterlace,
   rotation), **3D**, **About**, **Quit**. The 3D block is described on
   [3D and Single-Eye](3D-and-Single-Eye); **About** shows the icon, program name, version,
@@ -65,6 +67,24 @@ plus a margin below it) and hides again when it leaves.
 - **Aspect ratio** (`A` / `Shift+A`, or the bottom-bar popup) — cycles the same list mpv
   ships with: `16:9` → `4:3` → `2.35:1` → `no`. Use it when a source has a wrong or missing
   display aspect; in 3D mode the value is interpreted as **per-eye** aspect.
+- **Speed** (bottom-bar popup) — the header shows the current speed. `0.5×`, `1×` and `2×`
+  are presets; selecting one closes the popup. **Faster** and **Slower** change the current
+  speed by `0.1×` per click (additive, from `0.1×` to `4×`) and keep the popup open for
+  repeated clicks.
+
+## Network video
+
+Videos resolved through yt-dlp prefer a resolution no higher than the primary display's
+physical short edge, then a codec the GPU can decode in hardware, then bitrate.
+**Preferences → Network video** contains **Auto-match network streams** (on by default) and
+**Automatic quality downgrade** (off by default), which steps down one resolution after
+sustained low rendered fps or cache stalls; a source that does not report a container frame
+rate only uses the cache-stall trigger.
+
+**Tracks → Video → Network stream** can pin a stream for the current file. Loading another
+file returns to automatic selection, and the menu's **Automatic stream** row restores it
+immediately. A user-supplied yt-dlp `ytdl-format`/`format-sort` is left untouched and hides
+the automatic-matching controls.
 
 ## Keyboard shortcuts
 

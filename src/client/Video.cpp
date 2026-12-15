@@ -448,6 +448,13 @@ void Video::requestRender() {
     if (!need)
         return;
     update();  // 标记 dirty → sync 时 updatePaintNode 被调用
+    if (benchmarkUnthrottled_) {
+        // Benchmark-only: drive the next scene-graph update without waiting for
+        // the compositor's frame callback. Normal playback deliberately follows
+        // the display cadence, so do not remove this gate.
+        if (auto *w = window())
+            QCoreApplication::postEvent(w, new QEvent(QEvent::UpdateRequest));
+    }
 }
 
 Video::~Video() {

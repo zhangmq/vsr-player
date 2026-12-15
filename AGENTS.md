@@ -743,6 +743,10 @@ Popup（窗口 overlay，按 `Popup.z` 排序）：
 
 - **纯请求驱动**：mpv update callback（按帧率推送；无活动时完全静默）→ QueuedConnection → 条件 requestRender（`mpv_->update() > 0 || renderRequested_`）→ updatePaintNode → render + reportSwap + vkQueueWaitIdle。**无心跳/无自主循环**——旧文档的"200ms 心跳"模型已证伪。
 - `QSG_RENDER_LOOP=basic` 必须（threaded 每帧渲染饿死事件循环）。**绝不无条件 update()/postEvent**（渲染风暴回归教训）。`aboutToBlock` 兜底已删除（`Video.cpp:377` 注释确认）。
+  ⚠ benchmark 例外：`Video::setBenchmarkUnthrottled(true)`（main 只在 `--benchmark` 设置）时
+  `requestRender()` 每帧额外 post 一个 `UpdateRequest`，绕过 Wayland frame-callback 节拍（0.8.3
+  删掉旧的全局 workaround 后，benchmark 吞吐会被显示刷新率封顶）。正常播放必须保持只 `update()`；
+  不要把这个开关接到正常播放。
 - 卡死归因：目录播放概率性卡死根因 = filter 每帧 `get_render_target_size` 持锁等渲染线程 → vo_libmpv.c 无锁读（__atomic relaxed）已修复。
 - **Xid 109**（全屏切换 device loss）：根因 = `Video::ensureRenderTarget` 销毁 rtImage 前无 GPU 同步（Vulkan UAF）→ 销毁前无条件 `vkQueueWaitIdle` 修复（`tests/fs_stress.sh` 验证）。
 - ⚠ **GUI 线程（= 渲染线程）不得同步调 mpv API**（`mpv_get_property` / `mpv_set_property` / `mpv_command` 都要等 core 的 dispatch 锁）：软解 + `vo=libmpv` 时 DR 帧分配**只由 GUI 线程**在 `mpv_render_context_update()` 里服务（`vo_libmpv.c:443`），GUI 一旦阻塞 → 解码线程等 DR、core 卡在 `send_packet` → 双向死锁（窗口完全无响应、只能杀进程）。**2026-10-24 实证**：v0.4.3 的 path 观察器回调里 `refreshCanDeleteCurrentFile()` 同步重读 `path`，软解启动 1080p h264/hevc 必挂（gdb：GUI 在 `mp_dispatch_lock`、core 在 `send_packet`、解码线程在 `dr_helper_get_image`）。规则：GUI 线程的属性读用观察器缓存/事件线程读，写与命令一律 `*Async`；启动/idle（core 空闲、无解码线程等 DR）的同步调用可保留（`restorePlaylist*`/`resumeLastPath`）。
@@ -1597,6 +1601,15 @@ reason=max-fps` 是**正常现象**（59.94 × 2 > 60），不是插帧坏掉。
   恢复后输出仍是 60fps，但那是**插帧出来的 60**（30×2）。判据看 `mode=active` /
   `deinterlace-active`，别看 `Output …fps`（两种状态都是 60）。
 
+### 播放速度（2026-12-15）
+
+- 倍速弹窗（`SpeedPopup.qml`）预设只保留 0.5× / 1× / 2×（0.75× 已移除），标题行右侧显示
+  当前速度，分隔线下是 Faster / Slower。选中态仍只用 `Theme.accent` 文字，不加对勾图标。
+- 加减速是**累加 ±0.1×**（用户明确：不是 mpv 的 multiply 累乘），范围沿用 `setSpeed()` 的
+  0.1×–4.0×；唯一入口是 `PlayerViewModel::stepSpeed(int)`，QML 只发 `speedStep(direction)`。
+- 点击预设立即关闭弹窗；Faster / Slower 保持弹窗打开以便连点。键盘 `[`/`]`/`\` 不变
+  （仍直接设 0.5 / 2 / 1）。
+
 ### 网络视频自动匹配与画质降级（2026-12-15）
 
 - 新用户功能：右键菜单 Preferences → Network video 两个开关。「Auto-match network
@@ -1962,6 +1975,8 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     `libmpv.so.2` / `mpv-vsr` NEEDED 仍是精确 soname（`libavcodec.so.63`，实测 0.8.0 包与
     staging 都是），`VSR-FFMPEG-MAJOR` 也一直没生成（2026-11-29 才补上生成逻辑）。下面的
     机制描述是**历史设计**；要么恢复改写、要么把文档口径钉死成"精确 soname"。设计原意如下：
+    （2026-12-15 补：两条路径现在仍无条件调用**不带 `--ffmpeg`** 的 `rewrite-needed.py`，
+    只用于把 libmujs 这类绝对路径 NEEDED 改成 basename；FFmpeg/CUDA 的精确 soname 不变。）
     `scripts/rewrite-needed.py` 在打包时把 `lib/vsr-player/libmpv.so.2` 和 `mpv-vsr`
     的 `DT_NEEDED` 从 `libavcodec.so.63` 改成 `libavcodec.so`（原地截短 .dynstr 里
     那个字符串），安装时由 `soname-compat.sh` 按**目标机实际版本**建

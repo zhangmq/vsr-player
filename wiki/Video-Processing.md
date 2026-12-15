@@ -13,6 +13,8 @@ inside mpv:
   10-bit SDR sources are not crushed to 8 bits before the AI stages; **HDR10 output** is
   enabled automatically for HDR content on an HDR-capable display, and **SDR→HDR10
   upconversion** (VFX TrueHDR, `vf_truehdr`) is available behind an opt-in toggle
+- **Dolby Vision** — profile 5/8 (and the base layer of profile 7) reshaped to PQ/BT.2020
+  in the filter chain, on the CUDA, Vulkan and software paths
 - **Frozen legacy backend** — RIFE (TensorRT) interpolation (`vf_rife`) is kept as a
   **source-build option only** (`-Dfruc_backend=rife`): no prebuilt package, no further
   development
@@ -119,6 +121,25 @@ hardcoded default; `isFormatSupported()` only reports compositor-wide support). 
 reliable source is the surface's preferred description via `wp_color_management_v1`
 (`gamut_area` / transfer function); when that is unavailable the player stays in SDR on
 purpose.
+
+## Dolby Vision
+
+Dolby Vision is reshaped in our filter chain before the video reaches the VO, because mpv's
+`vo_gpu` backend ignores the RPU. Profiles 5 and 8 and the base layer of profile 7 use the
+same maths; the result is tagged PQ/BT.2020 and the RPU mapping is cleared so downstream
+stages do not apply it twice. Profile 7's enhancement layer is not decoded.
+
+- **CUDA** — the reshape runs in the existing YUV→RGB pass, with no extra frame download.
+- **Vulkan / AMD and Intel** — `vf_dovi_vk` imports software or VAAPI frames as DMA-BUFs,
+  renders the reshape with libplacebo and exports a PQ/BT.2020 RGB10 DMA-BUF that the VO
+  samples directly. It is chosen per file when the device has the required DMA-BUF
+  extensions; otherwise the FFmpeg libplacebo chain or `vf_dovi` is used.
+- **Software fallback** — `vf_dovi` runs the same reshape on the CPU and is also the
+  fallback for preview thumbnails when the GPU probe fails.
+
+The chain is selected per file: a non-Dolby-Vision source gets no extra software filter, so
+hardware-decoded frames stay on the zero-copy path. Dolby Vision also stays intact through
+rotation and single-eye output.
 
 ## Auto-scaled 3D sources
 

@@ -354,6 +354,12 @@ if [ "$VARIANT" = full ] && [ -n "$SNDIO_SO" ]; then
     echo "  ✓ $SNDIO_SO（音频后端，SONAME 易变）"
 fi
 
+# libmujs has no SONAME, so linking records the absolute /usr/lib/libmujs.so.
+# Rewrite that to a bare filename in both variants: full resolves the bundled
+# copy through the $ORIGIN RPATH, standard resolves the system copy through the
+# normal library search path. Do not pass --ffmpeg: FFmpeg/CUDA SONAMEs stay exact.
+python3 scripts/rewrite-needed.py "$LIB/libmpv.so.2" "$STAGE/mpv-vsr"
+
 # 4c. full 变体：最小 Qt（镜像发行版布局，插件自带相对 RUNPATH 才能解析）
 #     布局：<prefix>/lib/{libQt6*.so.6} + <prefix>/lib/qt6/{plugins,qml}
 if [ "$VARIANT" = full ]; then
