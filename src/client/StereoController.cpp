@@ -6,6 +6,8 @@
 #include "Log.h"
 
 #include <QGuiApplication>
+#include <QDir>
+#include <QFile>
 #include <QQuickWindow>
 #include <QScreen>
 #include <QVariantMap>
@@ -45,11 +47,33 @@ QScreen *StereoController::screenAt(int index) const {
 
 // Wayland 下 QScreen::geometry 是**逻辑**尺寸（高 DPI/分数缩放后），
 // 不是物理输出模式；例如 3840×1080 的眼镜可能报 2844×800。
-// KWin 的 kscreen-doctor -j 有每个输出当前模式的物理像素尺寸；这里只用于
-// 选择器显示/识别，不参与渲染。没有该工具（非 KDE）时退回 QScreen 尺寸。
+// QScreen does not expose the native pixel mode either: on the 2160x1440
+// tablet, Qt reports geometry=1440x960 with devicePixelRatio=2.0, so
+// geometry*dpr would be 2880x1920 (wrong). Use the kernel DRM connector's
+// preferred mode as the baseline; KWin's kscreen-doctor -j overrides it with
+// the current physical mode where available.
 static QHash<QString, QSize> physicalModes()
 {
     QHash<QString, QSize> out;
+    QDir drm(QStringLiteral("/sys/class/drm"));
+    for (const QString &entry : drm.entryList(
+             QStringList{QStringLiteral("card*-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const int dash = entry.indexOf(QLatin1Char('-'));
+        if (dash < 0)
+            continue;
+        QFile modes(drm.filePath(entry + QStringLiteral("/modes")));
+        if (!modes.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        const QStringList wh = QString::fromLatin1(modes.readLine())
+                                   .trimmed().split(QLatin1Char('x'));
+        if (wh.size() != 2)
+            continue;
+        bool okW = false, okH = false;
+        const int w = wh[0].toInt(&okW);
+        const int h = wh[1].toInt(&okH);
+        if (okW && okH && w > 0 && h > 0)
+            out.insert(entry.mid(dash + 1), QSize(w, h));
+    }
     const QString exe = QStandardPaths::findExecutable("kscreen-doctor");
     if (exe.isEmpty())
         return out;
@@ -73,6 +97,14 @@ static QHash<QString, QSize> physicalModes()
         }
     }
     return out;
+}
+
+QSize StereoController::primaryPhysicalSize()
+{
+    QScreen *s = QGuiApplication::primaryScreen();
+    if (!s)
+        return {};
+    return physicalModes().value(s->name(), s->geometry().size());
 }
 
 void StereoController::refreshScreens() {

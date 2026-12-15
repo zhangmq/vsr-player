@@ -106,6 +106,9 @@ PopupBase {
     signal externalSubtitleRemoveRequested(int id)
     signal nearbySubtitlePicked(string path) // 目录里扫到的未加载字幕
     signal editionPicked(int id)             // 网络流（mpv edition）
+    signal editionAutoPicked()               // 网络流恢复自动选择
+    signal networkAutoMatchToggled()         // Preferences -> Network video
+    signal networkLowFpsToggled()            // Preferences -> Network video
     // 延迟：±50ms 步进（debounce 在 PlayerViewModel 里做，500ms 合并一次写入）
     signal subDelayNudged(real delta)
     signal subDelayResetRequested()
@@ -146,6 +149,9 @@ PopupBase {
          submenu: function() { return root.interfaceMenu() }},
         {icon: "󰥠", text: qsTr("Disc"),
          submenu: function() { return root.discPrefsMenu() }},
+        {icon: "󰖟", text: qsTr("Network video"),
+         submenu: function() { return root.networkVideoMenu() },
+         visibleWhen: function() { return viewModel.networkAutoMatchSupported }},
 
         // ── 轨道 / 流（按文件；无媒体时整块隐藏）──────────────────────
         {sep: true},
@@ -339,6 +345,22 @@ PopupBase {
         ]
     }
 
+    /// Preferences -> Network video: persistent stream-matching options.
+    /// Auto-downgrade only makes sense while automatic matching is on.
+    function networkVideoMenu() {
+        var out = [
+            {label: qsTr("Auto-match network streams"),
+             toggle: viewModel.networkAutoMatch,
+             subSig: "networkAutoMatchToggled"}
+        ]
+        if (viewModel.networkAutoMatch) {
+            out.push({label: qsTr("Automatic quality downgrade"),
+                      toggle: viewModel.networkLowFpsDowngrade,
+                      subSig: "networkLowFpsToggled"})
+        }
+        return out
+    }
+
     /// 本片是不是"盘"：edition-list 代表盘上的 title，而不是网络码流。
     function hasDiscTitles() {
         return viewModel.discSource && viewModel.editions.length > 1
@@ -432,11 +454,23 @@ PopupBase {
         if (root.hasStreamChoices()) {
             out.push({header: qsTr("Network stream")})
             var eds = viewModel.editions
+            var auto_mode = viewModel.networkAutoMatchSupported
+                         && viewModel.networkAutoMatch
+                         && viewModel.networkSelectionAuto
+            if (viewModel.networkAutoMatchSupported && viewModel.networkAutoMatch) {
+                out.push({label: qsTr("Automatic stream"),
+                          sig: "editionAutoPicked",
+                          current: viewModel.networkSelectionAuto})
+            }
             for (var i = 0; i < eds.length; i++)
                 out.push({label: root.editionLabel(eds[i].title),
                           value: eds[i].id,
                           subSig: "editionPicked",
-                          current: eds[i].id === viewModel.currentEdition,
+                          // In automatic mode the playing stream is marked with
+                          // "Current"; the checkmark belongs to the Automatic row.
+                          current: !auto_mode && eds[i].id === viewModel.currentEdition,
+                          hint: auto_mode && eds[i].id === viewModel.currentEdition
+                                ? qsTr("Current") : "",
                           section: "editions", sectionRows: root.editionSectionRows})
         }
         var ts = root.tracksOf("video")
@@ -561,7 +595,8 @@ PopupBase {
     }
 
     /// mpv 给的标题形如 "1080P 高清 (av1 1920x1080 29 fps 1922 kbps)"：
-    /// 整理成 "1080P 高清 · AV1 · 1.9M"（跳过 null 编码），解析失败就原样显示。
+    /// 整理成 "1080P 高清 · AV1 · 1.9M"（跳过 null 编码、重复的分辨率与单位），
+    /// 解析失败就原样显示。分辨率通常已经在 name 里，不再重复。
     function editionLabel(title) {
         var t = String(title || "")
         var m = t.match(/^(.*?)\s*\(([^)]*)\)\s*$/)
@@ -572,18 +607,23 @@ PopupBase {
         for (var i = 0; i < meta.length; i++) {
             var w = meta[i]
             if (w === "null" || w.length === 0) continue
+            if (w === "fps" || w === "kbps") continue
+            // "<number> fps" / "<number> kbps": consume the number + unit together.
+            if (i + 1 < meta.length &&
+                (meta[i + 1] === "fps" || meta[i + 1] === "kbps")) {
+                if (meta[i + 1] === "kbps") {
+                    var kbps = parseInt(w, 10)
+                    if (!isNaN(kbps))
+                        parts.push(kbps >= 1000 ? (kbps / 1000).toFixed(1) + "M"
+                                                : kbps + "k")
+                }
+                i++
+                continue
+            }
             if (w === "av1" || w === "h264" || w === "hevc" || w === "vp9" || w === "avc1")
                 parts.push(w.toUpperCase())
             else if (/x[0-9]+$/i.test(w) || /^[0-9]+x[0-9]+$/.test(w))
-                parts.push(w)   // 分辨率
-            else if (/kbps$/.test(w) || /^[0-9]+$/.test(w)) {
-                // "1922 kbps" → 两项分开出现：数字后面紧跟 kbps 时合并
-                var kbps = parseInt(w, 10)
-                if (!isNaN(kbps)) {
-                    if (kbps >= 1000) parts.push((kbps / 1000).toFixed(1) + "M")
-                    else parts.push(kbps + "k")
-                }
-            }
+                continue        // resolution is already in the prefix
         }
         return parts.join(" · ")
     }

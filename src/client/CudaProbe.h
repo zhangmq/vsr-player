@@ -14,6 +14,7 @@
 struct CudaProbeResult {
     bool driverOk = false;      // libcuda 可加载、cuInit 成功、至少 1 张卡可见
     bool matched = false;       // 存在 UUID 与 Vulkan 设备相同的 CUDA 设备
+    int matchedIndex = -1;      // CUDA ordinal of the matched device
     int deviceCount = 0;        // CUDA 可见设备数（受 CUDA_VISIBLE_DEVICES 影响）
     std::string matchedName;    // matched 时的设备名
     std::string dev0Name;       // CUDA 0 号设备名（hwup 无 UUID 时的默认选择）

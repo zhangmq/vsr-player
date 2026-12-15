@@ -24,6 +24,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QLocale>
@@ -49,6 +50,86 @@ constexpr int kNetworkPreviewDwellMs = 500;
 int64_t steadyNowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+/// Video metadata parsed from mpv's composed edition title. mpv builds the
+/// codec descriptor from the actual stream params, but yt-dlp format labels
+/// often already carry the resolution, so mpv skips the duplicate dimensions:
+///   "401 - 3840x2160 (2160p60) (av1 60 fps 12315 kbps)"
+/// Other sites keep them in the descriptor:
+///   "1080P 高清 (hevc 1920x1080 29 fps 1689 kbps)"
+struct EditionMeta {
+    bool ok = false;
+    int width = 0;
+    int height = 0;
+    int kbps = 0;
+    QString codec;
+};
+
+EditionMeta parseEditionMeta(const QString &title)
+{
+    static const QRegularExpression desc_re(QStringLiteral(
+        R"(\(([A-Za-z0-9_.+\-]+)(?: \[[^\]]*\])? (\d+)x(\d+)([^)]*)\))"));
+    static const QRegularExpression kbps_re(QStringLiteral(R"((\d+)\s*kbps)"));
+    auto it = desc_re.globalMatch(title);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        const int w = m.captured(2).toInt();
+        const int h = m.captured(3).toInt();
+        if (w <= 0 || h <= 0) continue;
+        EditionMeta out;
+        out.ok = true;
+        out.width = w;
+        out.height = h;
+        out.codec = m.captured(1);
+        const QRegularExpressionMatch km = kbps_re.match(m.captured(4));
+        if (km.hasMatch()) out.kbps = km.captured(1).toInt();
+        return out;
+    }
+
+    // yt-dlp format labels such as "401 - 3840x2160 (2160p60)" already include
+    // the resolution, so mpv's codec descriptor has only the codec parameters.
+    // Read the resolution from the label and find the video descriptor that
+    // follows it.
+    static const QRegularExpression dims_re(QStringLiteral(
+        R"(\b(\d{3,5})x(\d{3,5})\b)"));
+    static const QRegularExpression paren_re(QStringLiteral(
+        R"(\(([A-Za-z0-9_.+\-]+)(?: \[[^\]]*\])?([^)]*)\))"));
+    static const QRegularExpression video_codec_re(QStringLiteral(
+        R"(^(?:av1|av01|vp9|vp09|vp8|vp08|h264|avc1|avc3|hevc|h265|hev1|hvc1|)"
+        R"(mpeg2video|mpeg4|mp4v|vc1|wmv[123]|theora|mjpeg|vp6[af]?|h263p?|)"
+        R"(flv1?|rv[34]0|prores|dnxhd|dnxhr|ffv1|rawvideo)(?:[._].*)?$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression fps_re(QStringLiteral(
+        R"(\b\d+(?:\.\d+)?\s*fps\b)"));
+
+    const QRegularExpressionMatch dm = dims_re.match(title);
+    if (!dm.hasMatch()) return {};
+    const int width = dm.captured(1).toInt();
+    const int height = dm.captured(2).toInt();
+    if (width <= 0 || height <= 0) return {};
+
+    EditionMeta fps_fallback;
+    auto di = paren_re.globalMatch(title, dm.capturedEnd());
+    while (di.hasNext()) {
+        const QRegularExpressionMatch m = di.next();
+        const QString codec = m.captured(1);
+        const QString rest = m.captured(2);
+        const bool known = video_codec_re.match(codec).hasMatch();
+        const bool has_fps = fps_re.match(rest).hasMatch();
+        if (!known && !has_fps) continue;
+
+        EditionMeta out;
+        out.ok = true;
+        out.width = width;
+        out.height = height;
+        out.codec = codec;
+        const QRegularExpressionMatch km = kbps_re.match(rest);
+        if (km.hasMatch()) out.kbps = km.captured(1).toInt();
+        if (known) return out;
+        if (!fps_fallback.ok) fps_fallback = out;
+    }
+    return fps_fallback;
 }
 
 // 静音前音量下限：进入静音时音量低于此值则记录此值——
@@ -231,7 +312,7 @@ void PlayerViewModel::attach(MpvController *mpv) {
     // OSD 拉取推送（事件线程 idle 回调，~100ms）——注册须在 startEvents 前。
     // benchmark 与正常播放共用同一机制（osdVisible 控制）；主线程调 mpv
     // API 更新 osd-msg1 会与 untimed 渲染死锁（实测卡死），故推送在事件线程。
-    mpv->setIdlePollCallback([this] { osdPoll(); });
+    mpv->setIdlePollCallback([this] { osdPoll(); networkAutoPoll(); });
     // Per-file vf chain (Dolby Vision). Registered before startEvents so the
     // event thread never sees a half-configured callback.
     mpv->setPreloadChainCallback([this] { return vfChainForPreloadedFile(); });
@@ -764,6 +845,8 @@ void PlayerViewModel::attach(MpvController *mpv) {
         // 完成信号用 MPV_EVENT_PLAYBACK_RESTART（见 notePlaybackRestart）。
         int64_t drops = mpv_->propertyInt64("frame-drop-count");
         postData([this, seeking, drops] {
+            seekingNow_ = seeking;
+            if (seeking) resetNetworkAutoMeasure();
             if (!seeking && seekingPrev_)   // true→false：seek 完成
                 resetSegmentCounters(drops);
             seekingPrev_ = seeking;
@@ -938,6 +1021,11 @@ void PlayerViewModel::attach(MpvController *mpv) {
                 // title?" (rare, once per switch -- no per-frame noise).
                 MLOG_INFO("edition: current %d -> %d", currentEdition_, e);
                 currentEdition_ = e;
+                // A new stream invalidates the low-fps measurement window (and
+                // completes a pending automatic downgrade request).
+                autoSwitchPending_ = -1;
+                autoExhausted_ = false;
+                resetNetworkAutoMeasure();
                 emit currentEditionChanged();
                 // 换 title = 预览实例要换一条 `dvd://<title>`（DVD），重算源。
                 updatePreviewSource();
@@ -1182,6 +1270,10 @@ void PlayerViewModel::loadSettings() {
     previewThumbnails_ = settings_.value("previewThumbnails", true).toBool();
     menuHideInvalid_ = settings_.value("menuHideInvalid", false).toBool();
     show3dMenu_ = settings_.value("show3dMenu", true).toBool();
+    networkAutoMatch_ = settings_.value("networkAutoMatch", true).toBool();
+    networkLowFpsDowngrade_ =
+        settings_.value("networkLowFpsDowngrade", false).toBool();
+    networkAutoEnabled_.store(networkLowFpsDowngrade_);
 }
 
 void PlayerViewModel::applyDiscOptions() {
@@ -2539,6 +2631,16 @@ void PlayerViewModel::setEdition(int id) {
     // write would leave the UI claiming a title that was never entered (menu hint and
     // checkmark both wrong, silently). See the disc section of AGENTS.md.
     MLOG_INFO("edition: request %d (disc=%d)", id, discSource_ ? 1 : 0);
+    // A manual choice pins the stream for this file: the auto-downgrade
+    // watchdog must not override it later.
+    if (networkSource_) {
+        if (!editionPinned_) {
+            editionPinned_ = true;
+            emit networkSelectionAutoChanged();
+        }
+        autoSwitchPending_ = -1;
+        resetNetworkAutoMeasure();
+    }
     mpv_->setPropertyInt64Async("edition", id);
     // On a disc, setting the property jumps the disc VM *and* pins mpv's `edition`
     // option (command.c writes opts->edition_id). That pin is an absolute title index
@@ -3516,6 +3618,7 @@ void PlayerViewModel::resetSegmentCounters(int64_t dropBase) {
     renderedFrames_.store(0);
     droppedBase_.store(dropBase);
     fpsPrevRendered_ = 0;          // 段重置 → 下次 tick 差值从 0 起算
+    resetNetworkAutoMeasure();
     emit osdDataChanged();
 }
 
@@ -3646,6 +3749,13 @@ void PlayerViewModel::onFileLoadedFromEventThread() {
         // 时 mpv 不通知——此回调保证 UI 状态必然收敛到真实值。
         updatePlaying(!paused);
         resetSegmentCounters(drops);   // 新文件 → 段统计归零
+        if (editionPinned_) {
+            editionPinned_ = false;
+            emit networkSelectionAutoChanged();
+        }
+        autoSwitchPending_ = -1;
+        autoExhausted_ = false;
+        resetNetworkAutoMeasure();
         scanSubtitleFiles(lastPath_);  // 新文件 → 扫描其目录的字幕
         if (liveSourcePending_) {      // 检测早于本次加载 → 此刻归属到该文件
             liveSourcePath_ = lastPath_;
@@ -3964,6 +4074,215 @@ void PlayerViewModel::osdPoll() {
 QString PlayerViewModel::osdText() const {
     std::lock_guard<std::mutex> lk(osdTextMu_);
     return osdText_;
+}
+
+void PlayerViewModel::initNetworkAuto(bool enabled, double low_fps_threshold_override)
+{
+    networkAutoEnabled_.store(enabled);
+    autoLowFpsThresholdOverride_ =
+        low_fps_threshold_override > 0.0 ? low_fps_threshold_override : 0.0;
+    if (!enabled) {
+        MLOG_INFO("network auto: auto downgrade disabled");
+    } else if (autoLowFpsThresholdOverride_ > 0.0) {
+        MLOG_INFO("network auto: auto downgrade enabled (threshold override %.1f fps)",
+                  autoLowFpsThresholdOverride_);
+    } else {
+        MLOG_INFO("network auto: auto downgrade enabled (threshold = 0.75 x source fps)");
+    }
+}
+
+void PlayerViewModel::resetNetworkAutoMeasure()
+{
+    autoWarmupStartMs_ = 0;
+    autoWindowStartMs_ = 0;
+    autoWindowStartFrames_ = 0;
+    autoStrikes_ = 0;
+    autoLastReason_ = AutoStrikeReason::None;
+    autoAwaitFirstFrame_ = true;
+    autoFirstFrameBase_ = renderedFrames_.load();
+    autoLastStallSeq_ = netCacheStallSeq_.load();
+    autoWindowSawStall_ = false;
+}
+
+void PlayerViewModel::networkAutoPoll()
+{
+    if (!networkAutoEnabled_.load() || !mpv_) return;
+    const qint64 now = steadyNowMs();
+    if (now - autoPollLastMs_ < 250) return;
+    autoPollLastMs_ = now;
+
+    // Sample mpv's cache health on the event thread. The GUI tick consumes the
+    // latch/counter; it must not call back into mpv for these properties.
+    bool underrun = false;
+    mpv_node node;
+    if (mpv_get_property(mpv_->handle(), "demuxer-cache-state", MPV_FORMAT_NODE,
+                         &node) >= 0) {
+        if (node.format == MPV_FORMAT_NODE_MAP && node.u.list) {
+            for (int i = 0; i < node.u.list->num; i++) {
+                if (!strcmp(node.u.list->keys[i], "underrun") &&
+                    node.u.list->values[i].format == MPV_FORMAT_FLAG) {
+                    underrun = node.u.list->values[i].u.flag != 0;
+                    break;
+                }
+            }
+        }
+        mpv_free_node_contents(&node);
+    }
+    const bool stalled = mpv_->propertyFlag("paused-for-cache") || underrun;
+    if (stalled) {
+        if (!netCacheStalled_.exchange(true))
+            netCacheStallSeq_.fetch_add(1);
+    } else {
+        netCacheStalled_.store(false);
+    }
+
+    if (autoTickPending_.exchange(true)) return;
+    QMetaObject::invokeMethod(this, [this] {
+        autoTickPending_.store(false);
+        networkAutoTick();
+    }, Qt::QueuedConnection);
+}
+
+void PlayerViewModel::networkAutoTick()
+{
+    if (!networkAutoEnabled_.load()) return;
+    const bool eligible = networkAutoMatchSupported_ && networkAutoMatch_ &&
+                          mpv_ && networkSource_ && !discSource_ && playing_ &&
+                          !seekingNow_ && !editionPinned_ && !autoExhausted_ &&
+                          autoSwitchPending_ < 0 && editions_.size() > 1 &&
+                          currentEdition_ >= 0;
+    if (!eligible) {
+        resetNetworkAutoMeasure();
+        return;
+    }
+
+    // Lower sensitivity than the first version: wait for the new stream's first
+    // frame, let it settle for 5 s, then require three consecutive 3 s windows
+    // of the same condition. A short network hiccup or a stream switch cannot
+    // step the quality down by itself.
+    const qint64 now = steadyNowMs();
+    constexpr qint64 kWarmupMs = 5000;
+    constexpr qint64 kWindowMs = 3000;
+    constexpr double kLowFpsFactor = 0.75;
+    constexpr int kStrikesNeeded = 3;
+
+    // Latch a cache stall even if it started and ended between GUI ticks.
+    const int64_t stall_seq = netCacheStallSeq_.load();
+    const bool stalled_now = netCacheStalled_.load();
+    if (autoWindowStartMs_ != 0 &&
+        (stalled_now || stall_seq != autoLastStallSeq_))
+        autoWindowSawStall_ = true;
+    autoLastStallSeq_ = stall_seq;
+
+    if (autoAwaitFirstFrame_) {
+        if (renderedFrames_.load() <= autoFirstFrameBase_) return;
+        autoAwaitFirstFrame_ = false;
+        autoWarmupStartMs_ = now;
+        autoWindowStartMs_ = 0;
+        autoWindowStartFrames_ = renderedFrames_.load();
+        autoStrikes_ = 0;
+        autoLastReason_ = AutoStrikeReason::None;
+        autoWindowSawStall_ = false;
+        autoLastStallSeq_ = stall_seq;
+        return;
+    }
+    if (now - autoWarmupStartMs_ < kWarmupMs) return;
+    if (autoWindowStartMs_ == 0) {
+        autoWindowStartMs_ = now;
+        autoWindowStartFrames_ = renderedFrames_.load();
+        autoWindowSawStall_ = false;
+        autoLastStallSeq_ = stall_seq;
+        return;
+    }
+    const qint64 elapsed_ms = now - autoWindowStartMs_;
+    if (elapsed_ms < kWindowMs) return;
+    const int64_t now_frames = renderedFrames_.load();
+    if (now_frames < autoWindowStartFrames_) {
+        resetNetworkAutoMeasure();
+        return;
+    }
+    const double measured =
+        double(now_frames - autoWindowStartFrames_) * 1000.0 / double(elapsed_ms);
+    const bool window_stalled = autoWindowSawStall_ || stalled_now;
+    autoWindowStartMs_ = now;
+    autoWindowStartFrames_ = now_frames;
+    autoWindowSawStall_ = false;
+    autoLastStallSeq_ = stall_seq;
+
+    const double src_fps = videoFps_.load();
+    double threshold = 0.0;
+    if (autoLowFpsThresholdOverride_ > 0.0)
+        threshold = autoLowFpsThresholdOverride_;
+    else if (src_fps > 0.0)
+        threshold = src_fps * kLowFpsFactor;
+
+    AutoStrikeReason reason = AutoStrikeReason::None;
+    if (window_stalled) {
+        reason = AutoStrikeReason::Bandwidth;
+    } else if (threshold > 0.0 && measured < threshold) {
+        reason = AutoStrikeReason::Performance;
+    }
+    if (reason == AutoStrikeReason::None) {
+        if (autoStrikes_ > 0) {
+            if (autoLastReason_ == AutoStrikeReason::Bandwidth)
+                MLOG_INFO("network auto: buffering recovered (fps %.1f)", measured);
+            else if (autoLastReason_ == AutoStrikeReason::Performance && threshold > 0.0)
+                MLOG_INFO("network auto: fps recovered %.1f >= %.1f", measured, threshold);
+        }
+        autoStrikes_ = 0;
+        autoLastReason_ = AutoStrikeReason::None;
+        return;
+    }
+
+    if (reason != autoLastReason_) {
+        autoStrikes_ = 0;
+        autoLastReason_ = reason;
+    }
+    autoStrikes_++;
+    if (reason == AutoStrikeReason::Bandwidth) {
+        MLOG_INFO("network auto: cache stalled (fps %.1f, window=%.1fs, strike=%d/%d)",
+                  measured, double(elapsed_ms) / 1000.0, autoStrikes_,
+                  kStrikesNeeded);
+    } else {
+        MLOG_INFO("network auto: low fps %.1f < %.1f (src=%.1f, window=%.1fs, strike=%d/%d)",
+                  measured, threshold, src_fps, double(elapsed_ms) / 1000.0,
+                  autoStrikes_, kStrikesNeeded);
+    }
+    if (autoStrikes_ < kStrikesNeeded) return;
+    autoStrikes_ = 0;
+
+    const int cur_h = videoHeight_.load();
+    int target = -1;
+    int target_h = 0;
+    QString target_codec;
+    for (const QVariant &v : editions_) {
+        const QVariantMap m = v.toMap();
+        const int id = m.value(QStringLiteral("id")).toInt();
+        if (id == currentEdition_) continue;
+        const EditionMeta meta =
+            parseEditionMeta(m.value(QStringLiteral("title")).toString());
+        if (!meta.ok || meta.height <= 0 || meta.height >= cur_h) continue;
+        if (meta.height > target_h) {
+            target_h = meta.height;
+            target = id;
+            target_codec = meta.codec;
+        }
+    }
+    const char *reason_name =
+        reason == AutoStrikeReason::Bandwidth ? "bandwidth" : "performance";
+    if (target < 0) {
+        autoExhausted_ = true;
+        MLOG_INFO("network auto: no lower-resolution edition "
+                  "(current height=%d, reason=%s)", cur_h, reason_name);
+        return;
+    }
+
+    autoSwitchPending_ = target;
+    resetNetworkAutoMeasure();
+    MLOG_INFO("network auto: switch edition %d -> %d (height %d -> %d, codec %s, reason %s)",
+              currentEdition_, target, cur_h, target_h,
+              target_codec.toUtf8().constData(), reason_name);
+    mpv_->setPropertyInt64Async("edition", target);
 }
 
 // ── 进度条缩略图（PreviewThumbnailer 的接口层）─────────────────────────
@@ -4566,6 +4885,70 @@ void PlayerViewModel::setShow3dMenu(bool on) {
     show3dMenu_ = on;
     emit show3dMenuChanged();
     saveSettings("show3dMenu", on);
+}
+
+void PlayerViewModel::setNetworkAutoMatch(bool on) {
+    if (networkAutoMatch_ == on) return;
+    networkAutoMatch_ = on;
+    emit networkAutoMatchChanged();
+    saveSettings("networkAutoMatch", on);
+    resetNetworkAutoMeasure();
+    applyNetworkStreamRawOptions();
+    MLOG_INFO("network match: automatic stream selection %s", on ? "on" : "off");
+}
+
+void PlayerViewModel::setNetworkLowFpsDowngrade(bool on) {
+    if (networkLowFpsDowngrade_ == on) return;
+    networkLowFpsDowngrade_ = on;
+    networkAutoEnabled_.store(on);
+    emit networkLowFpsDowngradeChanged();
+    saveSettings("networkLowFpsDowngrade", on);
+    resetNetworkAutoMeasure();
+    MLOG_INFO("network auto: auto downgrade %s", on ? "on" : "off");
+}
+
+void PlayerViewModel::initNetworkStreamOptions(const std::string &base_raw,
+                                               const std::string &sort_append,
+                                               bool supported)
+{
+    networkBaseRawOptions_ = base_raw;
+    networkSortRawAppend_ = sort_append;
+    networkAutoMatchSupported_ = supported && !sort_append.empty();
+}
+
+void PlayerViewModel::applyNetworkStreamRawOptions() {
+    if (!mpv_) return;
+    std::string raw = networkBaseRawOptions_;
+    const bool sort_on = networkAutoMatchSupported_ && networkAutoMatch_;
+    if (sort_on && !networkSortRawAppend_.empty()) {
+        if (!raw.empty() && raw.back() != ',') raw += ',';
+        raw += networkSortRawAppend_;
+    }
+    // mpv's option subtree is writable at runtime; ytdl_hook reads it on the next
+    // network file, so this changes future videos without reloading the current one.
+    mpv_->setPropertyStringAsync("options/ytdl-raw-options", raw);
+    MLOG_INFO("network match: ytdl format-sort %s", sort_on ? "on" : "off");
+}
+
+void PlayerViewModel::setEditionAuto() {
+    if (!mpv_ || !networkAutoMatchSupported_ || !networkAutoMatch_ ||
+        editions_.isEmpty())
+        return;
+    if (!editionPinned_ && autoSwitchPending_ < 0) return;
+
+    editionPinned_ = false;
+    emit networkSelectionAutoChanged();
+    autoExhausted_ = false;
+    autoSwitchPending_ = -1;
+    resetNetworkAutoMeasure();
+    const int target = editions_.first().toMap().value(QStringLiteral("id")).toInt();
+    if (target == currentEdition_) {
+        MLOG_INFO("network match: automatic selection restored (edition %d)", target);
+        return;
+    }
+    autoSwitchPending_ = target;
+    MLOG_INFO("network match: automatic selection restored -> edition %d", target);
+    mpv_->setPropertyInt64Async("edition", target);
 }
 
 void PlayerViewModel::setMenuHideInvalid(bool on) {

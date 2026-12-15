@@ -9,6 +9,7 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QSettings>
+#include <QSize>
 #include <QString>
 #include <QVariantList>
 
@@ -57,6 +58,11 @@ public:
     QQuickWindow *playerWindow() const { return playerWin_; }
 
     Q_INVOKABLE void refreshScreens();
+    /// Physical pixel size of the primary output. QScreen only exposes logical
+    /// sizes under scaling; use the DRM preferred mode as the baseline and let
+    /// kscreen-doctor override it with the current mode when available. Empty
+    /// when there is no primary screen.
+    static QSize primaryPhysicalSize();
     /// 上次选择的屏幕在 screens() 里的 index；只用于选择器默认选中。
     Q_INVOKABLE int preferredScreenIndex() const;
     /// mode 1 = 3D片源；mode 2（2D转3D）本期不启动，返回不做任何事。
