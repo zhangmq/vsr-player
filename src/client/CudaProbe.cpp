@@ -89,6 +89,7 @@ CudaProbeResult cuda_probe_for_vulkan_uuid(const uint8_t uuid[16]) {
             continue;
         if (memcmp(id.bytes, uuid, 16) == 0) {
             r.matched = true;
+            r.matchedIndex = i;
             r.matchedName = nm;
         }
     }

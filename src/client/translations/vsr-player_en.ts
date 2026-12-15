@@ -158,325 +158,350 @@
 <context>
     <name>ContextMenu</name>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="210"/>
-        <location filename="../ui/ContextMenu.qml" line="310"/>
-        <location filename="../ui/ContextMenu.qml" line="366"/>
-        <location filename="../ui/ContextMenu.qml" line="446"/>
-        <location filename="../ui/ContextMenu.qml" line="464"/>
-        <location filename="../ui/ContextMenu.qml" line="617"/>
+        <location filename="../ui/ContextMenu.qml" line="216"/>
+        <location filename="../ui/ContextMenu.qml" line="316"/>
+        <location filename="../ui/ContextMenu.qml" line="388"/>
+        <location filename="../ui/ContextMenu.qml" line="480"/>
+        <location filename="../ui/ContextMenu.qml" line="498"/>
+        <location filename="../ui/ContextMenu.qml" line="657"/>
         <source>Auto</source>
         <translation>Auto</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="211"/>
-        <location filename="../ui/ContextMenu.qml" line="618"/>
+        <location filename="../ui/ContextMenu.qml" line="217"/>
+        <location filename="../ui/ContextMenu.qml" line="658"/>
         <source>Force</source>
         <translation>Force</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="209"/>
-        <location filename="../ui/ContextMenu.qml" line="218"/>
-        <location filename="../ui/ContextMenu.qml" line="234"/>
-        <location filename="../ui/ContextMenu.qml" line="480"/>
-        <location filename="../ui/ContextMenu.qml" line="482"/>
-        <location filename="../ui/ContextMenu.qml" line="511"/>
-        <location filename="../ui/ContextMenu.qml" line="619"/>
-        <location filename="../ui/ContextMenu.qml" line="634"/>
-        <location filename="../ui/ContextMenu.qml" line="654"/>
+        <location filename="../ui/ContextMenu.qml" line="215"/>
+        <location filename="../ui/ContextMenu.qml" line="224"/>
+        <location filename="../ui/ContextMenu.qml" line="240"/>
+        <location filename="../ui/ContextMenu.qml" line="514"/>
+        <location filename="../ui/ContextMenu.qml" line="516"/>
+        <location filename="../ui/ContextMenu.qml" line="545"/>
+        <location filename="../ui/ContextMenu.qml" line="659"/>
+        <location filename="../ui/ContextMenu.qml" line="674"/>
+        <location filename="../ui/ContextMenu.qml" line="694"/>
         <source>Off</source>
         <translation>Off</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="138"/>
+        <location filename="../ui/ContextMenu.qml" line="141"/>
         <source>Remove from playlist</source>
         <translation>Remove from playlist</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="127"/>
+        <location filename="../ui/ContextMenu.qml" line="130"/>
         <source>Delete file</source>
         <translation>Delete file</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="152"/>
+        <location filename="../ui/ContextMenu.qml" line="158"/>
         <source>Tracks</source>
         <translation>Tracks</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="160"/>
+        <location filename="../ui/ContextMenu.qml" line="166"/>
         <source>Video</source>
         <translation>Video</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="184"/>
+        <location filename="../ui/ContextMenu.qml" line="190"/>
         <source>Audio</source>
         <translation>Audio</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="191"/>
+        <location filename="../ui/ContextMenu.qml" line="197"/>
         <source>Subtitles</source>
         <translation>Subtitles</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="196"/>
+        <location filename="../ui/ContextMenu.qml" line="202"/>
         <source>Subtitle delay</source>
         <translation>Subtitle delay</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="198"/>
+        <location filename="../ui/ContextMenu.qml" line="204"/>
         <source>Audio delay</source>
         <translation>Audio delay</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="433"/>
+        <location filename="../ui/ContextMenu.qml" line="357"/>
+        <source>Automatic quality downgrade</source>
+        <translation>Automatic quality downgrade</translation>
+    </message>
+    <message>
+        <location filename="../ui/ContextMenu.qml" line="455"/>
         <source>Network stream</source>
         <translation>Network stream</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="203"/>
+        <location filename="../ui/ContextMenu.qml" line="209"/>
         <source>Picture processing</source>
         <translation>Picture processing</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="120"/>
         <location filename="../ui/ContextMenu.qml" line="123"/>
-        <location filename="../ui/ContextMenu.qml" line="136"/>
+        <location filename="../ui/ContextMenu.qml" line="126"/>
+        <location filename="../ui/ContextMenu.qml" line="139"/>
         <source>File</source>
         <translation>File</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="121"/>
+        <location filename="../ui/ContextMenu.qml" line="124"/>
         <source>Open…</source>
         <translation>Open…</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="124"/>
-        <location filename="../ui/ContextMenu.qml" line="135"/>
+        <location filename="../ui/ContextMenu.qml" line="127"/>
+        <location filename="../ui/ContextMenu.qml" line="138"/>
         <source>Folder</source>
         <translation>Folder</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="125"/>
+        <location filename="../ui/ContextMenu.qml" line="128"/>
         <source>URL</source>
         <translation>URL</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="132"/>
+        <location filename="../ui/ContextMenu.qml" line="135"/>
         <source>Playlist</source>
         <translation>Playlist</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="133"/>
+        <location filename="../ui/ContextMenu.qml" line="136"/>
         <source>Add…</source>
         <translation>Add…</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="144"/>
+        <location filename="../ui/ContextMenu.qml" line="147"/>
         <source>Preferences</source>
         <translation>Preferences</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="147"/>
+        <location filename="../ui/ContextMenu.qml" line="150"/>
         <source>Disc</source>
         <translation>Disc</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="168"/>
+        <location filename="../ui/ContextMenu.qml" line="152"/>
+        <source>Network video</source>
+        <translation>Network video</translation>
+    </message>
+    <message>
+        <location filename="../ui/ContextMenu.qml" line="174"/>
         <source>Title</source>
         <translation>Title</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="178"/>
+        <location filename="../ui/ContextMenu.qml" line="184"/>
         <source>Chapter</source>
         <translation>Chapter</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="204"/>
+        <location filename="../ui/ContextMenu.qml" line="210"/>
         <source>Deinterlace</source>
         <translation>Deinterlace</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="213"/>
+        <location filename="../ui/ContextMenu.qml" line="219"/>
         <source>Rotate</source>
         <translation>Rotate</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="219"/>
-        <location filename="../ui/ContextMenu.qml" line="652"/>
+        <location filename="../ui/ContextMenu.qml" line="225"/>
+        <location filename="../ui/ContextMenu.qml" line="692"/>
         <source>90°</source>
         <translation>90°</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="220"/>
-        <location filename="../ui/ContextMenu.qml" line="653"/>
+        <location filename="../ui/ContextMenu.qml" line="226"/>
+        <location filename="../ui/ContextMenu.qml" line="693"/>
         <source>270°</source>
         <translation>270°</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="227"/>
+        <location filename="../ui/ContextMenu.qml" line="233"/>
         <source>3D</source>
         <translation>3D</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="228"/>
+        <location filename="../ui/ContextMenu.qml" line="234"/>
         <source>Output mode</source>
         <translation>Output mode</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="235"/>
-        <location filename="../ui/ContextMenu.qml" line="632"/>
+        <location filename="../ui/ContextMenu.qml" line="241"/>
+        <location filename="../ui/ContextMenu.qml" line="672"/>
         <source>3D glasses</source>
         <translation>3D glasses</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="238"/>
+        <location filename="../ui/ContextMenu.qml" line="244"/>
         <source>Source layout</source>
         <translation>Source layout</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="244"/>
+        <location filename="../ui/ContextMenu.qml" line="250"/>
         <source>Side by side · full</source>
         <translation>Side by side · full</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="245"/>
+        <location filename="../ui/ContextMenu.qml" line="251"/>
         <source>Side by side · half</source>
         <translation>Side by side · half</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="246"/>
+        <location filename="../ui/ContextMenu.qml" line="252"/>
         <source>Top and bottom · full</source>
         <translation>Top and bottom · full</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="247"/>
+        <location filename="../ui/ContextMenu.qml" line="253"/>
         <source>Top and bottom · half</source>
         <translation>Top and bottom · half</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="249"/>
+        <location filename="../ui/ContextMenu.qml" line="255"/>
         <source>Output option</source>
         <translation>Output option</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="145"/>
+        <location filename="../ui/ContextMenu.qml" line="148"/>
         <source>Interface</source>
         <translation>Interface</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="259"/>
+        <location filename="../ui/ContextMenu.qml" line="265"/>
         <source>About</source>
         <translation>About</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="268"/>
+        <location filename="../ui/ContextMenu.qml" line="274"/>
         <source>Track %1</source>
         <translation>Track %1</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="275"/>
+        <location filename="../ui/ContextMenu.qml" line="281"/>
         <source>External</source>
         <translation>External</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="318"/>
+        <location filename="../ui/ContextMenu.qml" line="324"/>
         <source>Thumbnails</source>
         <translation>Thumbnails</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="321"/>
+        <location filename="../ui/ContextMenu.qml" line="327"/>
         <source>Hide unavailable menu items</source>
         <translation>Hide unavailable menu items</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="326"/>
+        <location filename="../ui/ContextMenu.qml" line="332"/>
         <source>Show 3D menu</source>
         <translation>Show 3D menu</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="336"/>
+        <location filename="../ui/ContextMenu.qml" line="342"/>
         <source>Boot into disc menu</source>
         <translation>Boot into disc menu</translation>
     </message>
     <message>
         <location filename="../ui/ContextMenu.qml" line="352"/>
+        <source>Auto-match network streams</source>
+        <translation>Auto-match network streams</translation>
+    </message>
+    <message>
+        <location filename="../ui/ContextMenu.qml" line="374"/>
         <source>Disc menu</source>
         <translation>Disc menu</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="355"/>
+        <location filename="../ui/ContextMenu.qml" line="377"/>
         <source>Title %1 · %2:%3:%4</source>
         <translation>Title %1 · %2:%3:%4</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="406"/>
+        <location filename="../ui/ContextMenu.qml" line="428"/>
         <source>Chapter %1</source>
         <translation>Chapter %1</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="445"/>
+        <location filename="../ui/ContextMenu.qml" line="461"/>
+        <source>Automatic stream</source>
+        <translation>Automatic stream</translation>
+    </message>
+    <message>
+        <location filename="../ui/ContextMenu.qml" line="473"/>
+        <source>Current</source>
+        <translation>Current</translation>
+    </message>
+    <message>
+        <location filename="../ui/ContextMenu.qml" line="479"/>
         <source>Video tracks</source>
         <translation>Video tracks</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="512"/>
+        <location filename="../ui/ContextMenu.qml" line="546"/>
         <source>Load subtitle file…</source>
         <translation>Load subtitle file…</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="515"/>
+        <location filename="../ui/ContextMenu.qml" line="549"/>
         <source>Remove external subtitle</source>
         <translation>Remove external subtitle</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="521"/>
+        <location filename="../ui/ContextMenu.qml" line="555"/>
         <source>Nearby subtitles</source>
         <translation>Nearby subtitles</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="543"/>
+        <location filename="../ui/ContextMenu.qml" line="577"/>
         <source>Subtitle tracks</source>
         <translation>Subtitle tracks</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="642"/>
+        <location filename="../ui/ContextMenu.qml" line="682"/>
         <source>Top and bottom</source>
         <translation>Top and bottom</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="642"/>
+        <location filename="../ui/ContextMenu.qml" line="682"/>
         <source>Side by side</source>
         <translation>Side by side</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="643"/>
+        <location filename="../ui/ContextMenu.qml" line="683"/>
         <source>half</source>
         <translation>half</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="643"/>
+        <location filename="../ui/ContextMenu.qml" line="683"/>
         <source>full</source>
         <translation>full</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="256"/>
-        <location filename="../ui/ContextMenu.qml" line="647"/>
+        <location filename="../ui/ContextMenu.qml" line="262"/>
+        <location filename="../ui/ContextMenu.qml" line="687"/>
         <source>Right eye</source>
         <translation>Right eye</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="255"/>
-        <location filename="../ui/ContextMenu.qml" line="647"/>
+        <location filename="../ui/ContextMenu.qml" line="261"/>
+        <location filename="../ui/ContextMenu.qml" line="687"/>
         <source>Left eye</source>
         <translation>Left eye</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="236"/>
-        <location filename="../ui/ContextMenu.qml" line="633"/>
+        <location filename="../ui/ContextMenu.qml" line="242"/>
+        <location filename="../ui/ContextMenu.qml" line="673"/>
         <source>2D output</source>
         <translation>2D output</translation>
     </message>
     <message>
-        <location filename="../ui/ContextMenu.qml" line="260"/>
+        <location filename="../ui/ContextMenu.qml" line="266"/>
         <source>Quit</source>
         <translation>Quit</translation>
     </message>
@@ -608,140 +633,140 @@
         <translation>120 fps</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3639"/>
-        <location filename="../PlayerViewModel.cpp" line="3647"/>
+        <location filename="../PlayerViewModel.cpp" line="3841"/>
+        <location filename="../PlayerViewModel.cpp" line="3849"/>
         <source>Source</source>
         <translation>Source</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3688"/>
+        <location filename="../PlayerViewModel.cpp" line="3890"/>
         <source>Output</source>
         <translation>Output</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3720"/>
+        <location filename="../PlayerViewModel.cpp" line="3922"/>
         <source>VSR</source>
         <translation>VSR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3742"/>
+        <location filename="../PlayerViewModel.cpp" line="3944"/>
         <source>TrueHDR</source>
         <translation>TrueHDR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3784"/>
+        <location filename="../PlayerViewModel.cpp" line="3986"/>
         <source>FRUC</source>
         <translation>FRUC</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3806"/>
-        <location filename="../PlayerViewModel.cpp" line="3811"/>
+        <location filename="../PlayerViewModel.cpp" line="4008"/>
+        <location filename="../PlayerViewModel.cpp" line="4013"/>
         <source>Decoder</source>
         <translation>Decoder</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3816"/>
+        <location filename="../PlayerViewModel.cpp" line="4018"/>
         <source>Speed</source>
         <translation>Speed</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3818"/>
+        <location filename="../PlayerViewModel.cpp" line="4020"/>
         <source>Time</source>
         <translation>Time</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3822"/>
+        <location filename="../PlayerViewModel.cpp" line="4024"/>
         <source>Frames</source>
         <translation>Frames</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3826"/>
+        <location filename="../PlayerViewModel.cpp" line="4028"/>
         <source>GPU</source>
         <translation>GPU</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3829"/>
+        <location filename="../PlayerViewModel.cpp" line="4031"/>
         <source>Audio</source>
         <translation>Audio</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3906"/>
+        <location filename="../PlayerViewModel.cpp" line="4317"/>
         <source>First run: compiling AI kernels…</source>
         <translation>First run: compiling AI kernels…</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3990"/>
+        <location filename="../PlayerViewModel.cpp" line="4401"/>
         <source>Out of video memory, playback stopped</source>
         <translation>Out of video memory, playback stopped</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3991"/>
+        <location filename="../PlayerViewModel.cpp" line="4402"/>
         <source>Playback stopped: graphics driver error</source>
         <translation>Playback stopped: graphics driver error</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3997"/>
+        <location filename="../PlayerViewModel.cpp" line="4408"/>
         <source>Possible cause: VFX settings too high / app VRAM leak</source>
         <translation>Possible cause: VFX settings too high / app VRAM leak</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3999"/>
-        <location filename="../PlayerViewModel.cpp" line="4000"/>
+        <location filename="../PlayerViewModel.cpp" line="4410"/>
+        <location filename="../PlayerViewModel.cpp" line="4411"/>
         <source>See the log for details</source>
         <translation>See the log for details</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4069"/>
+        <location filename="../PlayerViewModel.cpp" line="4480"/>
         <source>Unrecognized format</source>
         <translation>Unrecognized format</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4070"/>
+        <location filename="../PlayerViewModel.cpp" line="4481"/>
         <source>Nothing to play</source>
         <translation>Nothing to play</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4071"/>
+        <location filename="../PlayerViewModel.cpp" line="4482"/>
         <source>Could not load the file</source>
         <translation>Could not load the file</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4072"/>
+        <location filename="../PlayerViewModel.cpp" line="4483"/>
         <source>Not supported</source>
         <translation>Not supported</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4073"/>
+        <location filename="../PlayerViewModel.cpp" line="4484"/>
         <source>Audio output failed to start</source>
         <translation>Audio output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4074"/>
+        <location filename="../PlayerViewModel.cpp" line="4485"/>
         <source>Video output failed to start</source>
         <translation>Video output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4075"/>
+        <location filename="../PlayerViewModel.cpp" line="4486"/>
         <source>Invalid request</source>
         <translation>Invalid request</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4076"/>
+        <location filename="../PlayerViewModel.cpp" line="4487"/>
         <source>Not implemented</source>
         <translation>Not implemented</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4077"/>
+        <location filename="../PlayerViewModel.cpp" line="4488"/>
         <source>Out of memory</source>
         <translation>Out of memory</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4079"/>
+        <location filename="../PlayerViewModel.cpp" line="4490"/>
         <source>Could not open the stream</source>
         <translation>Could not open the stream</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4080"/>
+        <location filename="../PlayerViewModel.cpp" line="4491"/>
         <source>Could not open the file</source>
         <translation>Could not open the file</translation>
     </message>
@@ -899,102 +924,102 @@
 <context>
     <name>StereoHotkeyHelp</name>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="58"/>
+        <location filename="../StereoHotkeyHelp.qml" line="68"/>
         <source>HotKeys</source>
         <translation>HotKeys</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="74"/>
+        <location filename="../StereoHotkeyHelp.qml" line="84"/>
         <source>Toggle HotKeys Help</source>
         <translation>Toggle HotKeys Help</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="79"/>
+        <location filename="../StereoHotkeyHelp.qml" line="89"/>
         <source>Side-by-Side</source>
         <translation>Side-by-Side</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="79"/>
+        <location filename="../StereoHotkeyHelp.qml" line="89"/>
         <source>Top-and-Bottom</source>
         <translation>Top-and-Bottom</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="86"/>
+        <location filename="../StereoHotkeyHelp.qml" line="96"/>
         <source>Normal Eyes</source>
         <translation>Normal Eyes</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="86"/>
+        <location filename="../StereoHotkeyHelp.qml" line="96"/>
         <source>Swapped Eyes</source>
         <translation>Swapped Eyes</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="87"/>
+        <location filename="../StereoHotkeyHelp.qml" line="97"/>
         <source>Left Eye</source>
         <translation>Left Eye</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="87"/>
+        <location filename="../StereoHotkeyHelp.qml" line="97"/>
         <source>Right Eye</source>
         <translation>Right Eye</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="94"/>
+        <location filename="../StereoHotkeyHelp.qml" line="104"/>
         <source>Full</source>
         <translation>Full</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="94"/>
+        <location filename="../StereoHotkeyHelp.qml" line="104"/>
         <source>Half</source>
         <translation>Half</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="104"/>
+        <location filename="../StereoHotkeyHelp.qml" line="114"/>
         <source>Play / Pause</source>
         <translation>Play / Pause</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="109"/>
+        <location filename="../StereoHotkeyHelp.qml" line="119"/>
         <source>Seek -5s</source>
         <translation>Seek -5s</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="114"/>
+        <location filename="../StereoHotkeyHelp.qml" line="124"/>
         <source>Seek +5s</source>
         <translation>Seek +5s</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="119"/>
+        <location filename="../StereoHotkeyHelp.qml" line="129"/>
         <source>Seek -10s</source>
         <translation>Seek -10s</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="124"/>
+        <location filename="../StereoHotkeyHelp.qml" line="134"/>
         <source>Seek +10s</source>
         <translation>Seek +10s</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="129"/>
+        <location filename="../StereoHotkeyHelp.qml" line="139"/>
         <source>Volume up</source>
         <translation>Volume up</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="134"/>
+        <location filename="../StereoHotkeyHelp.qml" line="144"/>
         <source>Volume down</source>
         <translation>Volume down</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="139"/>
+        <location filename="../StereoHotkeyHelp.qml" line="149"/>
         <source>No override</source>
         <translation>No override</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="147"/>
+        <location filename="../StereoHotkeyHelp.qml" line="157"/>
         <source>Previous</source>
         <translation>Previous</translation>
     </message>
     <message>
-        <location filename="../StereoHotkeyHelp.qml" line="152"/>
+        <location filename="../StereoHotkeyHelp.qml" line="162"/>
         <source>Next</source>
         <translation>Next</translation>
     </message>
@@ -1150,54 +1175,54 @@
 <context>
     <name>main</name>
     <message>
-        <location filename="../main.qml" line="625"/>
+        <location filename="../main.qml" line="629"/>
         <source>Open media</source>
         <translation>Open media</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="637"/>
+        <location filename="../main.qml" line="641"/>
         <source>Audio files (*.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>Audio files (*.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="629"/>
-        <location filename="../main.qml" line="638"/>
+        <location filename="../main.qml" line="633"/>
+        <location filename="../main.qml" line="642"/>
         <source>Subtitle files (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</source>
         <translation>Subtitle files (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="616"/>
+        <location filename="../main.qml" line="620"/>
         <source>Add folder to playlist</source>
         <translation>Add folder to playlist</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="617"/>
+        <location filename="../main.qml" line="621"/>
         <source>Open folder</source>
         <translation>Open folder</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="630"/>
-        <location filename="../main.qml" line="639"/>
+        <location filename="../main.qml" line="634"/>
+        <location filename="../main.qml" line="643"/>
         <source>All files (*)</source>
         <translation>All files (*)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="632"/>
+        <location filename="../main.qml" line="636"/>
         <source>Media files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>Media files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="633"/>
+        <location filename="../main.qml" line="637"/>
         <source>Video files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</source>
         <translation>Video files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="636"/>
+        <location filename="../main.qml" line="640"/>
         <source>Blu-ray images (*.iso)</source>
         <translation>Blu-ray images (*.iso)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="825"/>
+        <location filename="../main.qml" line="829"/>
         <source>请戴上眼镜观看</source>
         <translation>Please put on your glasses</translation>
     </message>

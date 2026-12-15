@@ -256,6 +256,21 @@ class PlayerViewModel : public QObject {
     /// 条目，3D 的内部状态/按键（J/K/L/H）不受影响，重新打开即恢复。
     Q_PROPERTY(bool show3dMenu READ show3dMenu WRITE setShow3dMenu
                NOTIFY show3dMenuChanged)
+    /// Network video stream matching: automatic selection is the default for every
+    /// network file; choosing a concrete stream pins that file only.
+    Q_PROPERTY(bool networkAutoMatch READ networkAutoMatch WRITE setNetworkAutoMatch
+               NOTIFY networkAutoMatchChanged)
+    /// Automatically step down to the next lower resolution after sustained low fps
+    /// or cache starvation (only in automatic mode; default off). The property name
+    /// keeps the original "low fps" setting key for persisted-settings compatibility.
+    Q_PROPERTY(bool networkLowFpsDowngrade READ networkLowFpsDowngrade
+               WRITE setNetworkLowFpsDowngrade NOTIFY networkLowFpsDowngradeChanged)
+    /// True when this file is still using automatic stream selection (not manually pinned).
+    Q_PROPERTY(bool networkSelectionAuto READ networkSelectionAuto
+               NOTIFY networkSelectionAutoChanged)
+    /// False when the user supplied their own ytdl-format/format-sort; the network
+    /// matching UI is then hidden because we do not override an explicit choice.
+    Q_PROPERTY(bool networkAutoMatchSupported READ networkAutoMatchSupported CONSTANT)
     /// 缩略图**渲染**宽（物理像素）= 逻辑宽 × DPR；WRITE 只给 RPC/测试的显式
     /// 覆盖用（跳过后面的换算），**不开放 UI、不落盘**（用户 2026-11-15）。
     Q_PROPERTY(int previewThumbWidth READ previewThumbWidth WRITE setPreviewThumbWidth
@@ -347,6 +362,21 @@ public:
     void applyDeinterlace();
     /// "off"/"no"→0、"auto"→1、"force"/"yes"→2，非法→-1（RPC/CLI 共用）。
     static int parseDeintMode(const std::string &s);
+
+    /// Optional automatic downgrade for network video streams: after a sustained
+    /// low rendered frame rate, switch to the best edition at the next lower
+    /// resolution. Disabled by default. `low_fps_threshold_override > 0` replaces
+    /// the source-fps-derived threshold (test hook for simulating low fps).
+    void initNetworkAuto(bool enabled, double low_fps_threshold_override = 0.0);
+    /// Base user ytdl-raw-options (may be empty) plus the format-sort appendix
+    /// that implements the network matching. `supported=false` means an explicit
+    /// user ytdl choice exists, so the matching UI is hidden.
+    void initNetworkStreamOptions(const std::string &base_raw,
+                                  const std::string &sort_append,
+                                  bool supported);
+    /// Push base_raw (+ sort when automatic matching is on) to mpv. Called once
+    /// after attach and again whenever the preference changes.
+    void applyNetworkStreamRawOptions();
 
     /// AI 可用性（启动时由 VulkanContext UUID × CUDA 设备判一次；见 CudaProbe）。
     /// available=false → 日志一条 WARN，`vfOption()` 返回空（不插任何滤镜），
@@ -555,6 +585,15 @@ public:
     void setMenuHideInvalid(bool on);
     bool show3dMenu() const { return show3dMenu_; }
     void setShow3dMenu(bool on);
+    bool networkAutoMatch() const { return networkAutoMatch_; }
+    void setNetworkAutoMatch(bool on);
+    bool networkLowFpsDowngrade() const { return networkLowFpsDowngrade_; }
+    void setNetworkLowFpsDowngrade(bool on);
+    bool networkSelectionAuto() const { return !editionPinned_; }
+    bool networkAutoMatchSupported() const { return networkAutoMatchSupported_; }
+    /// Restore automatic stream selection after a manual pin (chooses the best
+    /// edition for the current file and re-arms the low-fps watchdog).
+    Q_INVOKABLE void setEditionAuto();
     /// 快捷键用：翻转 SDR→HDR10 总开关，返回**新**状态（提示文案要用）。
     bool toggleUpHdr();
     /// 右键菜单「界面」二级项：按 id 翻转界面元素
@@ -796,6 +835,9 @@ signals:
     void previewThumbnailsChanged();
     void menuHideInvalidChanged();
     void show3dMenuChanged();
+    void networkAutoMatchChanged();
+    void networkLowFpsDowngradeChanged();
+    void networkSelectionAutoChanged();
     /// 键位操作的瞬态提示（VSR/FRUC/SDR→HDR 档位切换）：QML 底部小面板，
     /// 1.5 s 自动隐藏，2D 与 3D（每眼各一份）都显示。文本不翻译（与 OSD 状态
     /// 行同口径：`VSR ×2` / `FRUC off` / `SDR→HDR10 on`）。
@@ -926,6 +968,11 @@ private:
     /// osd-msg1/osd-level。事件线程调 mpv API 安全（主线程调会与
     /// untimed 渲染死锁，实测卡死）。
     void osdPoll();
+    /// Event-thread gating for networkAutoTick (queued to the GUI thread).
+    void networkAutoPoll();
+    /// GUI-thread low-fps watchdog and automatic edition downgrade.
+    void networkAutoTick();
+    void resetNetworkAutoMeasure();
 
     /// 热更新 VSR 参数：`vf-command @vsr <param> <value>`（async）。
     /// 不重建 filter 链——vf_vsr 的 vsr_command 更新私有选项，f_process
@@ -1256,6 +1303,34 @@ private:
     void flushDelayWrites();
     QVariantList editions_;      // edition-list（{id,title}）
     int currentEdition_ = -1;    // current-edition
+    bool networkAutoMatch_ = true;          // persisted; automatic stream selection
+    bool networkLowFpsDowngrade_ = false;   // persisted; opt-in downgrade
+    bool networkAutoMatchSupported_ = true; // false if user gave explicit ytdl option
+    std::string networkBaseRawOptions_;     // user's ytdl-raw-options (without our sort)
+    std::string networkSortRawAppend_;      // format-sort-force + format-sort=...
+    // ── Network auto-downgrade (below) ────────────────────────────────
+    // networkAutoEnabled_/autoTickPending_/netCache* are shared with the mpv event
+    // thread; the rest is GUI-thread only.
+    std::atomic<bool> networkAutoEnabled_{false};
+    std::atomic<bool> autoTickPending_{false};
+    std::atomic<bool> netCacheStalled_{false};
+    std::atomic<int64_t> netCacheStallSeq_{0};
+    double autoLowFpsThresholdOverride_ = 0.0;
+    qint64 autoPollLastMs_ = 0;        // event thread only
+    bool editionPinned_ = false;       // user chose a network stream manually
+    int autoSwitchPending_ = -1;       // edition id requested by the watchdog
+    enum class AutoStrikeReason { None, Performance, Bandwidth };
+    int autoStrikes_ = 0;
+    AutoStrikeReason autoLastReason_ = AutoStrikeReason::None;
+    bool autoExhausted_ = false;       // no lower-resolution edition left
+    bool autoAwaitFirstFrame_ = true;   // new stream: wait for its first rendered frame
+    int64_t autoFirstFrameBase_ = 0;
+    int64_t autoLastStallSeq_ = 0;     // GUI-thread mirror of netCacheStallSeq_
+    bool autoWindowSawStall_ = false;
+    qint64 autoWarmupStartMs_ = 0;
+    qint64 autoWindowStartMs_ = 0;
+    int64_t autoWindowStartFrames_ = 0;
+    bool seekingNow_ = false;          // GUI mirror of the seeking observer
     QVariantList subtitleFiles_;  // 目录未加载外部字幕（{name,path}，优先级排序）
     double persistScale_ = 0.0;   // 持久化 VSR 参数（initVsr 用，CLI 未显式时生效）
     int persistQuality_ = 3;

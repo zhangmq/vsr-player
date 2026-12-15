@@ -1041,7 +1041,10 @@ GPU 占用：1080p 每眼 SBS（VSR 直通）+ VFG×2 @60fps = **13%**（RTX 506
   2D转3D 本期只弹提示，不启动。
 - ⚠ Wayland 下 `QScreen::geometry` 是**逻辑**尺寸（VITURE 报 2844×800，物理
   3840×1080）；选择器通过 `kscreen-doctor -j` 的 `currentModeId` → mode `size`
-  取物理分辨率（KDE/KWin 专属；找不到工具时退回 QScreen 尺寸）。`QScreen::model`
+  取物理分辨率；非 KDE 的 Wayland 从 `/sys/class/drm/card*-<connector>/modes`
+  读内核首选模式（niri 等没有 kscreen-doctor），最后才退回 QScreen 尺寸。
+  `QScreen::devicePixelRatio` 在 Wayland 分数缩放下也不可靠（niri 1.5× 时
+  geometry=1440×960、dpr=2.0，物理是 2160×1440）。`QScreen::model`
   （VITURE/DELL/LG）用于显示名称。
 - 菜单/选择器关闭顺序：`ContextMenu` 二级项**先发 subSig 再 close**——
   close 会拆 popup 的临时 grab/内容，之后 `root[subSig]` 的动态调用可能不生效
@@ -1593,6 +1596,33 @@ reason=max-fps` 是**正常现象**（59.94 × 2 > 60），不是插帧坏掉。
   每 30 帧才发一次 → 这 1s 内 OSD 可能还显示旧的 `passthrough reason=max-fps`。
   恢复后输出仍是 60fps，但那是**插帧出来的 60**（30×2）。判据看 `mode=active` /
   `deinterlace-active`，别看 `Output …fps`（两种状态都是 60）。
+
+### 网络视频自动匹配与画质降级（2026-12-15）
+
+- 新用户功能：右键菜单 Preferences → Network video 两个开关。「Auto-match network
+  streams」默认开；「Automatic quality downgrade」默认关，**同一个开关同时覆盖机器性能
+  低帧率和缓存不足**（持久化键仍是 `networkLowFpsDowngrade`，为兼容已保存配置保留原名）。
+- 自动匹配通过动态写 `options/ytdl-raw-options` 注入 yt-dlp 排序：
+  `format-sort-force=,format-sort="res:<本机主屏物理分辨率短边>,vcodec:<最高可硬解编码>,br"`。
+  分辨率优先、但不超过物理主屏短边；编码由 `HwDecodeCaps`（VAAPI libva-drm / NVDEC
+  cuvid，按 GPU UUID + hwdec 模式缓存 14 天）决定；`br` 只在编码类内比较（H.264 码率
+  虚高，不能跨编码比较）。用户显式给 `ytdl-format`/`format-sort` 时不覆盖、隐藏该菜单。
+- ⚠ 当前排序在首选硬解编码不存在时会落到其他编码的 `br`：YouTube 不提供 HEVC 时，
+  `.245` 会选 1440p VP9（软解）。这是接受的产品行为：打开自动降级后，软解帧率不达标
+  才降；若帧率达 0.75×源帧率则保持，不主动降到 1080p H.264。降级目标取 edition 标题里
+  的下一档低分辨率（`parseEditionMeta` 同时兼容旧布局和 yt-dlp 的
+  `401 - 3840x2160 (...) (av1 ...)` 布局）。
+- 自动降级 watchdog（缓存采样在 mpv 事件线程，决策在 GUI 线程）：等新流首帧后 5s
+  warmup；3s 窗口；需要连续 3 个**同原因**窗口。性能路径要求窗口内无缓存卡顿且渲染 fps
+  < 0.75×`container-fps`；带宽路径要求窗口内出现 `paused-for-cache` 或
+  `demuxer-cache-state/underrun`。`container-fps` 未知时性能路径不触发（仅测试覆盖
+  `VSR_NETWORK_LOW_FPS_THRESHOLD` 可强制）。`VSR_NETWORK_AUTO_DOWNGRADE=1` 仅启动时强制
+  开启。
+- 手动选 edition 只 pin 当前文件；换文件复位自动模式。Tracks → Network stream 顶部
+  “Automatic stream” 恢复自动；自动模式下当前流不勾选，右侧标 `Current`。
+- yt-dlp 2026.12.12 的 YouTube EJS 解析默认只启用 Deno；只有 Node 的机器需在
+  `~/.config/yt-dlp/config` 写 `--js-runtimes node`（Node ≥22）。缺 runtime 的现象是
+  `n challenge solving failed` + `Requested format is not available`，与本应用无关。
 
 ### 光盘（蓝光 / DVD）：0.42 起 = 一条盘流 + title 当 edition（2026-11-26 定）
 

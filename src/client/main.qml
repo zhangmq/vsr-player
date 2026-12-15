@@ -418,6 +418,10 @@ Item {
             onExternalSubtitleRemoveRequested: function(id) { viewModel.removeTrack("sub", id) }
             onNearbySubtitlePicked: function(path) { viewModel.loadExternalSubtitle(path) }
             onEditionPicked: function(id) { viewModel.setEdition(id) }
+            onEditionAutoPicked: { viewModel.setEditionAuto() }
+            // Preferences -> Network video: persistent stream matching toggles
+            onNetworkAutoMatchToggled: viewModel.networkAutoMatch = !viewModel.networkAutoMatch
+            onNetworkLowFpsToggled: viewModel.networkLowFpsDowngrade = !viewModel.networkLowFpsDowngrade
             // "Title" submenu: a disc title = mpv edition (in-place jump, no reload)
             onTitlePicked: function(id) { viewModel.setEdition(id) }
             // "Chapter" submenu: exact seek to the chapter start (same entry point as

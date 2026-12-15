@@ -3,6 +3,7 @@
 #include <clocale>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -37,6 +38,7 @@
 #include "FrucBackend.h"
 #include "VulkanContext.h"
 #include "CudaProbe.h"
+#include "HwDecodeCaps.h"
 #include "DoviGpu.h"
 #include "CompositePipeline.h"
 #include "Video.h"
@@ -59,6 +61,40 @@
 
 extern "C" {
 VkResult vkDeviceWaitIdle(VkDevice);
+}
+
+// ── Network video default format matching ────────────────────────────────
+//
+// ytdl_hook already runs `yt-dlp -J` once per file, and that JSON contains
+// resolution / bitrate / codec for every format. We only inject a format-sort
+// into that same invocation: resolution, then the hardware-capable codec class
+// (yt-dlp's codec-quality order inside it), then bitrate within that codec.
+//
+// Bitrate is deliberately NOT compared across codecs: H.264 bitrate is
+// inflated relative to AV1/HEVC, so sorting `res,br,vcodec` would always pick
+// H.264 even when its picture is not better. `br` therefore comes after
+// `vcodec` (and only breaks ties between formats of the same codec). No extra
+// process, network request, or test decode is added to the URL path.
+
+static bool has_explicit_ytdl_choice(
+    const std::vector<std::pair<std::string, std::string>> &passthrough)
+{
+    for (const auto &kv : passthrough) {
+        if (kv.first == "ytdl-format") return true;
+        if (kv.first == "ytdl-raw-options" &&
+            kv.second.find("format-sort") != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
+static std::string last_ytdl_raw_options(
+    const std::vector<std::pair<std::string, std::string>> &passthrough)
+{
+    std::string raw;
+    for (const auto &kv : passthrough)
+        if (kv.first == "ytdl-raw-options") raw = kv.second;
+    return raw;
 }
 
 
@@ -394,6 +430,70 @@ int main(int argc, char *argv[]) {
     QVulkanInstance qtVi; qtVi.setVkInstance(vk.instance()); qtVi.create();
     MLOG_INFO("QGuiApplication ready");
 
+    // ── Network video default stream matching ─────────────────────────────
+    // resolution (capped at the primary screen's physical short edge) >
+    // hardware-capable codec (quality order inside) > bitrate within that
+    // codec; never compare bitrate across different codecs.
+    // The probe/cache runs once locally at startup; actual format selection is
+    // done by the same yt-dlp -J call ytdl_hook already makes. When the user
+    // gives an explicit ytdl-format/format-sort, leave it untouched.
+    std::string network_base_raw_options = last_ytdl_raw_options(opts.passthrough);
+    std::string network_sort_append;
+    bool network_sort_available = false;
+    {
+        const char *sort_env = getenv("VSR_NETWORK_SORT");
+        const bool sort_off = sort_env &&
+            (!strcmp(sort_env, "off") || !strcmp(sort_env, "0") ||
+             !strcmp(sort_env, "no"));
+        if (sort_off) {
+            MLOG_INFO("network sort: disabled by VSR_NETWORK_SORT=%s", sort_env);
+        } else if (has_explicit_ytdl_choice(opts.passthrough)) {
+            MLOG_INFO("network sort: not applied (explicit ytdl option from user)");
+        } else {
+            const QSize screen = StereoController::primaryPhysicalSize();
+            const int max_res = screen.isValid()
+                ? qMin(screen.width(), screen.height()) : 0;
+            if (max_res > 0) {
+                MLOG_INFO("network sort: resolution cap %d (primary screen %dx%d)",
+                          max_res, screen.width(), screen.height());
+            } else {
+                MLOG_INFO("network sort: primary screen resolution unavailable; "
+                          "resolution cap disabled");
+            }
+            std::string eff_hwdec = hwdec;
+            for (const auto &kv : opts.passthrough)
+                if (kv.first == "hwdec") eff_hwdec = kv.second;
+            std::string sort_spec = "res";
+            if (max_res > 0) sort_spec += ":" + std::to_string(max_res);
+            sort_spec += ",vcodec";
+            if (!eff_hwdec.empty() && eff_hwdec != "no") {
+                const char *refresh_env = getenv("VSR_HW_CAPS_REFRESH");
+                const bool refresh = refresh_env && *refresh_env &&
+                                     strcmp(refresh_env, "0") != 0 &&
+                                     strcmp(refresh_env, "no") != 0;
+                const HwDecodeCaps caps = hwdecode_caps_cached(
+                    eff_hwdec, cuda.matchedIndex, vk.drmRenderNode(),
+                    vk.deviceUuid(), refresh);
+                if (caps.queried) {
+                    MLOG_INFO("network sort: hwdec caps (%s): %s",
+                              caps.from_cache ? "cached" : "probed",
+                              caps.summary().c_str());
+                    const std::string limit = caps.ytdlLimit();
+                    if (!limit.empty()) sort_spec += ":" + limit;
+                } else {
+                    MLOG_INFO("network sort: hardware decode capability unknown (%s)",
+                              caps.detail.c_str());
+                }
+            } else {
+                MLOG_INFO("network sort: hardware decode disabled; skipping hwdec tier");
+            }
+            sort_spec += ",br";
+            network_sort_append = "format-sort-force=,format-sort=\"" + sort_spec + "\"";
+            network_sort_available = true;
+            MLOG_INFO("network sort: yt-dlp format-sort=%s", sort_spec.c_str());
+        }
+    }
+
     // ── 冷启动预热：启动命令行播放器在后台把引擎内核编译掉 ───────────────
     //（缓存检测在上方；此处才启动是因为 applicationDirPath 需要 app 就绪）
     //
@@ -483,6 +583,32 @@ int main(int argc, char *argv[]) {
     viewModel.initTrueHdr();  // SDR→HDR10 上变换参数（持久化 + env 默认；须在
                               // installPolicy 前——策略的首次 reevaluate 要用它们）
     viewModel.initAiAvailability(aiAvailable, aiReason, aiUuidHex);  // 须在 vfOption() 之前
+    viewModel.initNetworkStreamOptions(network_base_raw_options,
+                                       network_sort_append,
+                                       network_sort_available);
+    // Optional low-fps auto-downgrade for network streams (off by default; the
+    // threshold override is a test hook for simulating a low-fps condition).
+    {
+        const char *auto_env = getenv("VSR_NETWORK_AUTO_DOWNGRADE");
+        const bool env_forced = auto_env &&
+            (!strcmp(auto_env, "1") || !strcmp(auto_env, "on") ||
+             !strcmp(auto_env, "true") || !strcmp(auto_env, "yes"));
+        const bool auto_enabled = viewModel.networkLowFpsDowngrade() || env_forced;
+        double threshold = 0.0;
+        const char *thr_env = getenv("VSR_NETWORK_LOW_FPS_THRESHOLD");
+        if (thr_env && *thr_env) {
+            char *end = nullptr;
+            const double v = strtod(thr_env, &end);
+            if (end && *end == '\0' && v > 0.0)
+                threshold = v;
+            else
+                MLOG_WARN("network auto: invalid VSR_NETWORK_LOW_FPS_THRESHOLD=%s, ignored",
+                          thr_env);
+        }
+        if (env_forced)
+            MLOG_INFO("network auto: forced by VSR_NETWORK_AUTO_DOWNGRADE=1");
+        viewModel.initNetworkAuto(auto_enabled, threshold);
+    }
     // Dolby Vision: tell the chain selector whether our own Vulkan reshape
     // (vf_dovi_vk, DMA-BUF in/out) can work here; it needs no probe beyond the
     // device capability we already queried.
@@ -571,6 +697,7 @@ int main(int argc, char *argv[]) {
                                  : QStringLiteral("%1 · AI unavailable")
                                        .arg(QString::fromUtf8(vk.deviceName())));
         viewModel.attach(&mpv);          // 注册属性观察（须在 startEvents 前）
+        viewModel.applyNetworkStreamRawOptions();   // apply per persisted auto-match
         if (!opts.benchmark)
             viewModel.applyPlaybackSettings();   // 音量/倍速/循环（观察器回填 UI）
 
