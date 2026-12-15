@@ -24,6 +24,10 @@ public:
     ~Video() override;
 
     void setMpvController(MpvController *mpv);
+    /// Benchmark mode deliberately bypasses the compositor's frame cadence:
+    /// requestRender() then posts a synthetic UpdateRequest so the render loop
+    /// can run at filter throughput instead of the display refresh rate.
+    void setBenchmarkUnthrottled(bool on) { benchmarkUnthrottled_ = on; }
     /// 3D 输出：合成片元着色器从该 controller 取布局/眼序/缩放。
     void setStereoController(StereoController *s) { stereo_ = s; }
     /// 源视频整帧比例（W/H），由 main.cpp 接 viewModel 的 videoWidth/Height。
@@ -141,6 +145,7 @@ private:
 
     std::function<void()> frameRenderedCb_;
     std::function<void()> paintCb_;
+    bool benchmarkUnthrottled_ = false;
 
     // ── 临时诊断：帧级黑帧探测（VSR_LOG_BLACK=1 时启用）─────────────────
     // 渲染完 mpv 的一帧后，从 rtImage 中心读回一小块，算平均亮度并按帧打

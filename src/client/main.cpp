@@ -879,6 +879,9 @@ int main(int argc, char *argv[]) {
         auto *root = view.rootObject();
         auto *video = root ? root->findChild<Video*>() : nullptr;
         if (!video) { MLOG_ERR("Video not found in QML"); return 1; }
+        // Benchmark measures filter throughput, not display cadence: let it
+        // drive the scene graph past the compositor's frame-callback pacing.
+        video->setBenchmarkUnthrottled(opts.benchmark);
         video->setRenderFormat(renderFmt);   // 必须在首帧（首次 ensureRenderTarget）之前
         video->initRenderTarget(vk.device(), vk.physicalDevice(),
                                 vk.queueFamilyIndex(), vk.queue());
