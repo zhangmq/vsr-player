@@ -1,4 +1,5 @@
 #include "MpvController.h"
+#include <mpv/render_gl.h>
 #include "FrucBackend.h"
 #include "Log.h"
 #include <chrono>
@@ -23,7 +24,8 @@ bool MpvController::init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
                          const char *vf_opt,
                          const std::vector<std::pair<std::string, std::string>> &passthrough,
                          const VkPhysicalDeviceFeatures2 *features,
-                         const char *const *dev_exts, int num_dev_exts) {
+                         const char *const *dev_exts, int num_dev_exts,
+                         int drm_render_fd) {
     mpv_ = mpv_create();
     if (!mpv_) { MLOG_ERR("mpv_create failed"); return false; }
     MLOG_INFO("mpv_create ok");
@@ -114,9 +116,18 @@ bool MpvController::init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
     }
 
     int advanced = 1;
+    // mpv 的 vaapi 互操作要用 DRM render node 建 VA display
+    // （hwdec_vaapi.c: create_drm_va_display() 读 "drm_params_v2"）；不给它
+    // 就只能走 vaapi-copy（GPU 解码 + 下载），即"硬解但非零拷贝"。
+    mpv_opengl_drm_params_v2 drm_params = {};
+    drm_params.fd = -1;
+    drm_params.crtc_id = -1;
+    drm_params.connector_id = -1;
+    drm_params.render_fd = drm_render_fd;
     mpv_render_param mrp[] = {
         {MPV_RENDER_PARAM_API_TYPE, (void*)MPV_RENDER_API_TYPE_VULKAN},
         {MPV_RENDER_PARAM_VULKAN_INIT_PARAMS, &vkp},
+        {MPV_RENDER_PARAM_DRM_DISPLAY_V2, &drm_params},
         {MPV_RENDER_PARAM_ADVANCED_CONTROL, &advanced},
         {MPV_RENDER_PARAM_INVALID, nullptr}
     };
@@ -140,6 +151,17 @@ bool MpvController::init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
     // benchmark：仍请求 status（插帧滤镜的 status 通道已单独开——状态行
     // 供 OSD；其余模块被 all=no 过滤，转发量仅该状态行）
     mpv_request_log_messages(mpv_, "status");
+
+    // Per-file vf chain selection (Dolby Vision) — see
+    // PlayerViewModel::vfChainForPreloadedFile(). `on_preloaded` is the only
+    // point where the demuxer has opened the file (so track-list, and with it
+    // the DV profile, is available) while the video chain does not exist yet,
+    // which is what makes a chain swap here free of a mid-playback rebuild.
+    {
+        const int hr = mpv_hook_add(mpv_, 0, "on_preloaded", 1);
+        if (hr < 0)
+            MLOG_WARN("mpv_hook_add(on_preloaded) failed: %s", mpv_error_string(hr));
+    }
 
     return true;
 }
@@ -214,6 +236,24 @@ void MpvController::eventLoop() {
             for (const auto &o : propObs_) {
                 if (o.name == pc->name) o.cb();
             }
+            continue;
+        }
+        if (ev->event_id == MPV_EVENT_HOOK) {
+            auto *hk = (mpv_event_hook *)ev->data;
+            // mpv's playback is blocked until this hook is continued, so the
+            // continue must happen on every path (no callback, rejected chain,
+            // ...). The property set below is synchronous and the core services
+            // it while waiting for the hook (it is idling in the play loop).
+            if (preloadChainCb_ && hk->name && !strcmp(hk->name, "on_preloaded")) {
+                std::optional<std::string> chain = preloadChainCb_();
+                if (chain) {
+                    const int r = mpv_set_property_string(mpv_, "vf", chain->c_str());
+                    if (r < 0)
+                        MLOG_ERR("vf chain rejected (%s): %s", mpv_error_string(r),
+                                 chain->c_str());
+                }
+            }
+            mpv_hook_continue(mpv_, hk->id);
             continue;
         }
         if (eventHandler_)

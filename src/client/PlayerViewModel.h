@@ -15,6 +15,7 @@
 #include <atomic>
 #include <mutex>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "PlaylistModel.h"
@@ -609,6 +610,19 @@ public:
     /// mpv `vf` 选项串（viewModel 单一来源，替代 Options::vfOption）。
     /// scale 为 OPT_FLOAT：auto→"0"、off→"-1"、4/3→"1.3333"（strtod 解析）。
     std::string vfOption() const;
+
+    /// `vf` chain for the file mpv is about to play (driven by the
+    /// `on_preloaded` hook, see MpvController::setPreloadChainCallback).
+    /// Empty chain = no filters at all; std::nullopt = leave the chain that was
+    /// configured at startup alone. Runs on the event thread.
+    ///
+    /// This exists because Dolby Vision is the one thing in the chain that
+    /// depends on the *content*: the reshape must only run for DV files (for
+    /// everything else the GPU path would convert SDR to PQ/BT.2020), and on a
+    /// machine without CUDA a software filter in the chain also costs the
+    /// zero-copy hardware-decode path (mpv downloads every hw frame for it).
+    std::optional<std::string> vfChainForPreloadedFile();
+
     /// 线程安全的字符串化（只读 atomic，RPC 线程可调）：
     /// scale→"off"/"auto"/"4/3"/"1.5"/"2"/"3"/"4"；quality/denoise→枚举名。
     std::string scaleString() const;
@@ -1044,6 +1058,13 @@ private:
     double savedVolume_ = 0.5;   // 静音前音量（toggle mute 恢复用；未静音过则 0.5）
     std::atomic<double> speed_{1.0};
     void applyAspect();                          // 按 2D/3D 语义下发比例
+    /// Non-CUDA path only: mpv's display-level rotation (video-rotate).
+    /// CUDA rotates inside the filter chain (vf_rot) so the AI nodes see the
+    /// rotated frame; without CUDA the VO option is the mpv-native equivalent.
+    void applyVideoRotate(bool force = false);
+    /// Non-CUDA path only: select one eye at the VO (video-crop). CUDA uses
+    /// vf_eye, which resizes the frame before the VO.
+    void applyEyeCrop(bool force = false);
     void guessSourceFormat(int w, int h);        // 按原生像素尺寸猜片源格式
     int sourceFormatLayout_ = -1;                // 上次判定结果（-1 = 未判定）
     int sourceFormatHalf_ = 0;
@@ -1051,6 +1072,8 @@ private:
     std::atomic<int> eyePref_{0};                // 单眼偏好：0=左 1=右
     QString aspectApplied_ = QStringLiteral("no");  // 上次下发给 mpv 的值
     QString aspect_ = QStringLiteral("no");    // no=容器比例（mpv 0.41 -1 已弃用，no 等价无警告）
+    std::string videoRotateApplied_;   // last video-rotate value sent (watch-later reapply tracker)
+    std::string eyeCropApplied_;       // last video-crop value sent (watch-later reapply tracker)
     std::atomic<bool> hwDecoding_{false};      // 实际（hwdec-current != no）
     bool networkSource_ = false;   // 当前路径带 "://"（右键菜单"网络流"的显示条件之一）
     bool discSource_ = false;      // file-format == "disc"（光盘内容：title 不是码流）

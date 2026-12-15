@@ -1,5 +1,12 @@
 // yuv_to_rgba.c — CUDA YUV(NV12/P010/P016)→chunky U8 RGBA via NVRTC
 // Parameterized color matrix + range, compiled into kernel as #defines.
+//
+// Dolby Vision (profile 5/8) needs more than a matrix: the RPU carries a
+// per-frame piecewise reshape (polynomial or MMR) plus the YCC→RGB and
+// LMS→RGB matrices. libplacebo implements that only as a GPU shader, so the
+// math is ported here from its shader (src/shaders/colorspace.c:
+// pl_shader_dovi_reshape + the PL_COLOR_SYSTEM_DOLBYVISION decode branch) and
+// runs in the same CUDA pass as the ordinary matrix conversion.
 
 #include "yuv_to_rgba.h"
 
@@ -9,6 +16,60 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+// ── Dolby Vision kernel-side data ──────────────────────────────────────
+// Mirrored verbatim in kDoviStructSrc below; the two definitions must stay
+// field-for-field identical (same types, same order) — see the static
+// asserts after the struct.
+struct dovi_comp {
+    unsigned int num_pivots;
+    float pivots[9];
+    unsigned int method[8];
+    float poly[8][3];
+    unsigned int mmr_order[8];
+    float mmr_const[8];
+    float mmr[8][3][7];
+};
+
+struct dovi_kernel_data {
+    float nonlinear[3][3];  // RPU ycc_to_rgb
+    float coff[3];          // -nonlinear * nonlinear_offset
+    float lms2rgb[3][3];    // fixed BT.2020 HPE inverse * RPU rgb_to_lms
+    struct dovi_comp comp[3];
+};
+
+// Layout the kernel also relies on (mirrored in kDoviStructSrc): 4 + 36 + 32
+// + 96 + 32 + 32 + 672 = 904 bytes per component, no padding in between.
+_Static_assert(sizeof(struct dovi_comp) == 904, "dovi_comp layout drift");
+_Static_assert(sizeof(struct dovi_kernel_data) == 36 + 12 + 36 + 3 * 904,
+               "dovi_kernel_data layout drift");
+
+static const char *kDoviStructSrc =
+"typedef struct {\n"
+"    unsigned int num_pivots;\n"
+"    float pivots[9];\n"
+"    unsigned int method[8];\n"
+"    float poly[8][3];\n"
+"    unsigned int mmr_order[8];\n"
+"    float mmr_const[8];\n"
+"    float mmr[8][3][7];\n"
+"} DoviComp;\n"
+"typedef struct {\n"
+"    float nonlinear[3][3];\n"
+"    float coff[3];\n"
+"    float lms2rgb[3][3];\n"
+"    DoviComp comp[3];\n"
+"} DoviData;\n"
+"__device__ float dv_pq_eotf(float x) {\n"
+"    x = powf(fminf(fmaxf(x, 0.0f), 1.0f), 1.0f / 78.84375f);\n"
+"    x = fmaxf(x - 0.8359375f, 0.0f) / (18.8515625f - 18.6875f * x);\n"
+"    return powf(x, 1.0f / 0.1593017578125f);\n"
+"}\n"
+"__device__ float dv_pq_inv(float x) {\n"
+"    x = powf(fmaxf(x, 0.0f), 0.1593017578125f);\n"
+"    x = (0.8359375f + 18.8515625f * x) / (1.0f + 18.6875f * x);\n"
+"    return powf(x, 78.84375f);\n"
+"}\n";
 
 static const char *kKernelSrc =
 "extern \"C\" __global__ void yuv_to_rgb_kernel(\n"
@@ -105,6 +166,169 @@ static const char *kKernelSrc =
 "#endif\n"
 "}\n";
 
+// The Dolby Vision kernel: same planes/geometry as the classic one, plus the
+// per-frame RPU data by value. Normalisation keeps the raw codes (chroma
+// centred at 0.5) because the RPU matrix and its offset do the level/centre
+// handling themselves — subtracting 0.5 here would double-apply it.
+static const char *kDoviKernelSrc =
+"extern \"C\" __global__ void yuv_to_rgb_dovi_kernel(\n"
+"    const unsigned char* __restrict__ y_plane,\n"
+"    int y_pitch,\n"
+"    const unsigned char* __restrict__ uv_plane,\n"
+"    int uv_pitch,\n"
+"    unsigned char* __restrict__ rgba_output,\n"
+"    int rgba_pitch,\n"
+"    int width,\n"
+"    int height,\n"
+"    DoviData dv)\n"
+"{\n"
+"    int x = blockIdx.x * blockDim.x + threadIdx.x;\n"
+"    int y = blockIdx.y * blockDim.y + threadIdx.y;\n"
+"    if (x >= width || y >= height) return;\n"
+"\n"
+"    float Y, U, V;\n"
+"    if (BIT_DEPTH <= 8) {\n"
+"        Y = (float)y_plane[y * y_pitch + x];\n"
+"    } else {\n"
+"        const unsigned short* y16 = (const unsigned short*)y_plane;\n"
+"        Y = (float)y16[y * y_pitch / 2 + x];\n"
+"    }\n"
+"    int uv_x = x & ~1;\n"
+"    int uv_y = y / 2;\n"
+"    if (BIT_DEPTH <= 8) {\n"
+"        U = (float)uv_plane[uv_y * uv_pitch + uv_x];\n"
+"        V = (float)uv_plane[uv_y * uv_pitch + uv_x + 1];\n"
+"    } else {\n"
+"        const unsigned short* uv16 = (const unsigned short*)uv_plane;\n"
+"        int idx = uv_y * (uv_pitch / 2) + uv_x;\n"
+"        U = (float)uv16[idx];\n"
+"        V = (float)uv16[idx + 1];\n"
+"    }\n"
+"    float vmax = (BIT_DEPTH <= 8) ? 255.0f\n"
+"                : (BIT_DEPTH >= 16) ? 65535.0f : 1023.0f;\n"
+"    float s[3];\n"
+"    s[0] = Y / vmax; s[1] = U / vmax; s[2] = V / vmax;\n"
+"\n"
+"    float cs[3];\n"
+"    for (int c = 0; c < 3; c++) {\n"
+"        int np = (int)dv.comp[c].num_pivots;\n"
+"        float lo = np ? dv.comp[c].pivots[0] : 0.0f;\n"
+"        float hi = np ? dv.comp[c].pivots[np - 1] : 1.0f;\n"
+"        cs[c] = fminf(fmaxf(s[c], lo), hi);\n"
+"    }\n"
+"\n"
+"    float out[3];\n"
+"    for (int c = 0; c < 3; c++) {\n"
+"        int np = (int)dv.comp[c].num_pivots;\n"
+"        if (np < 2) { out[c] = fminf(fmaxf(cs[c], 0.0f), 1.0f); continue; }\n"
+"        int seg = 0;\n"
+"        for (int i = 1; i < np - 1; i++)\n"
+"            if (cs[c] >= dv.comp[c].pivots[i]) seg = i;\n"
+"        float r;\n"
+"        if (dv.comp[c].method[seg] == 0) {\n"
+"            const float* p = dv.comp[c].poly[seg];\n"
+"            r = (p[2] * cs[c] + p[1]) * cs[c] + p[0];\n"
+"        } else {\n"
+"            const float* m0 = dv.comp[c].mmr[seg][0];\n"
+"            float sx = cs[0], sy = cs[1], sz = cs[2];\n"
+"            float X0 = sx * sy, X1 = sx * sz, X2 = sy * sz, X3 = sx * sy * sz;\n"
+"            r = dv.comp[c].mmr_const[seg];\n"
+"            r += m0[0] * sx + m0[1] * sy + m0[2] * sz;\n"
+"            r += m0[3] * X0 + m0[4] * X1 + m0[5] * X2 + m0[6] * X3;\n"
+"            if ((int)dv.comp[c].mmr_order[seg] >= 2) {\n"
+"                const float* m1 = dv.comp[c].mmr[seg][1];\n"
+"                float sx2 = sx * sx, sy2 = sy * sy, sz2 = sz * sz;\n"
+"                float Y0 = X0 * X0, Y1 = X1 * X1, Y2 = X2 * X2, Y3 = X3 * X3;\n"
+"                r += m1[0] * sx2 + m1[1] * sy2 + m1[2] * sz2;\n"
+"                r += m1[3] * Y0 + m1[4] * Y1 + m1[5] * Y2 + m1[6] * Y3;\n"
+"                if ((int)dv.comp[c].mmr_order[seg] >= 3) {\n"
+"                    const float* m2 = dv.comp[c].mmr[seg][2];\n"
+"                    r += m2[0] * sx2 * sx + m2[1] * sy2 * sy + m2[2] * sz2 * sz;\n"
+"                    r += m2[3] * Y0 * X0 + m2[4] * Y1 * X1\n"
+"                       + m2[5] * Y2 * X2 + m2[6] * Y3 * X3;\n"
+"                }\n"
+"            }\n"
+"        }\n"
+"        out[c] = fminf(fmaxf(r, 0.0f), 1.0f);\n"
+"    }\n"
+"\n"
+"    float rgb[3];\n"
+"    for (int i = 0; i < 3; i++)\n"
+"        rgb[i] = dv.nonlinear[i][0] * out[0] + dv.nonlinear[i][1] * out[1]\n"
+"               + dv.nonlinear[i][2] * out[2] + dv.coff[i];\n"
+"    float lin[3];\n"
+"    for (int i = 0; i < 3; i++) lin[i] = dv_pq_eotf(rgb[i]);\n"
+"    float lms[3];\n"
+"    for (int i = 0; i < 3; i++)\n"
+"        lms[i] = dv.lms2rgb[i][0] * lin[0] + dv.lms2rgb[i][1] * lin[1]\n"
+"               + dv.lms2rgb[i][2] * lin[2];\n"
+"    float o[3];\n"
+"    for (int i = 0; i < 3; i++)\n"
+"        o[i] = fminf(fmaxf(dv_pq_inv(lms[i]), 0.0f), 1.0f);\n"
+"\n"
+"    int out_idx = y * rgba_pitch + x * 4;\n"
+"#if OUT_BITS == 10\n"
+"    unsigned int r10 = (unsigned int)(o[0] * 1023.0f + 0.5f);\n"
+"    unsigned int g10 = (unsigned int)(o[1] * 1023.0f + 0.5f);\n"
+"    unsigned int b10 = (unsigned int)(o[2] * 1023.0f + 0.5f);\n"
+"    *(unsigned int *)(rgba_output + out_idx) =\n"
+"        r10 | (g10 << 10) | (b10 << 20) | (3u << 30);\n"
+"#else\n"
+"    rgba_output[out_idx + 0] = (unsigned char)(o[0] * 255.0f + 0.5f);\n"
+"    rgba_output[out_idx + 1] = (unsigned char)(o[1] * 255.0f + 0.5f);\n"
+"    rgba_output[out_idx + 2] = (unsigned char)(o[2] * 255.0f + 0.5f);\n"
+"    rgba_output[out_idx + 3] = 255;\n"
+"#endif\n"
+"}\n";
+
+// Fixed BT.2020-referred HPE LMS -> RGB inverse, hard-coded in libplacebo's
+// Dolby Vision decode branch (src/shaders/colorspace.c).
+static const float kLms2rgbFixed[3][3] = {
+    { 3.064396767855625f,  -2.165961226711146f,    0.1015574148869036f  },
+    { -0.65613130540261551f, 1.7855694129834121f, -0.12943951030147041f },
+    { 0.017360633500538487f, -0.047244531564539943f, 1.0298894699757705f },
+};
+
+static void build_dovi_data(struct dovi_kernel_data *d,
+                            const struct pl_dovi_metadata *m)
+{
+    memset(d, 0, sizeof(*d));
+    const struct pl_matrix3x3 *nl = &m->nonlinear;
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            d->nonlinear[i][j] = nl->m[i][j];
+    for (int i = 0; i < 3; i++) {
+        float c = 0.0f;
+        for (int j = 0; j < 3; j++)
+            c -= nl->m[i][j] * m->nonlinear_offset[j];
+        d->coff[i] = c;
+    }
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) {
+            float v = 0.0f;
+            for (int k = 0; k < 3; k++)
+                v += kLms2rgbFixed[i][k] * m->linear.m[k][j];
+            d->lms2rgb[i][j] = v;
+        }
+    for (int c = 0; c < 3; c++) {
+        const struct pl_reshape_data *s = &m->comp[c];
+        struct dovi_comp *o = &d->comp[c];
+        o->num_pivots = s->num_pivots;
+        for (int i = 0; i < 9; i++)
+            o->pivots[i] = s->pivots[i];
+        for (int i = 0; i < 8; i++) {
+            o->method[i] = s->method[i];
+            o->mmr_order[i] = s->mmr_order[i];
+            o->mmr_const[i] = s->mmr_constant[i];
+            for (int k = 0; k < 3; k++)
+                o->poly[i][k] = s->poly_coeffs[i][k];
+            for (int j = 0; j < 3; j++)
+                for (int k = 0; k < 7; k++)
+                    o->mmr[i][j][k] = s->mmr_coeffs[i][j][k];
+        }
+    }
+}
+
 // ── Matrix coefficient helpers ─────────────────────────────────────────
 
 static void get_matrix_defines(enum yuv_matrix m,
@@ -138,9 +362,19 @@ bool yuv_to_rgba_init(struct yuv_to_rgba *c, int bit_depth,
 {
     if (c->ready) return true;
 
+    size_t src_len = strlen(kDoviStructSrc) + strlen(kKernelSrc) +
+                     strlen(kDoviKernelSrc) + 1;
+    char *src = malloc(src_len);
+    if (!src) {
+        fprintf(stderr, "yuv_to_rgba: out of memory building the kernel source\n");
+        return false;
+    }
+    snprintf(src, src_len, "%s%s%s", kDoviStructSrc, kKernelSrc, kDoviKernelSrc);
+
     nvrtcProgram prog;
-    nvrtcResult res = nvrtcCreateProgram(&prog, kKernelSrc,
+    nvrtcResult res = nvrtcCreateProgram(&prog, src,
                                          "yuv_to_rgb_kernel", 0, NULL, NULL);
+    free(src);
     if (res != NVRTC_SUCCESS) {
         fprintf(stderr, "yuv_to_rgba: nvrtcCreateProgram failed: %s\n",
                 nvrtcGetErrorString(res));
@@ -207,6 +441,15 @@ bool yuv_to_rgba_init(struct yuv_to_rgba *c, int bit_depth,
         fprintf(stderr, "yuv_to_rgba: cuModuleGetFunction failed (%d)\n", cu_res);
         return false;
     }
+    // The Dolby Vision kernel lives in the same module; a failure here only
+    // disables DV playback (a plain conversion is still available), so it is
+    // reported but not fatal.
+    cu_res = cuModuleGetFunction(&c->kernel_dovi, c->module,
+                                 "yuv_to_rgb_dovi_kernel");
+    if (cu_res != CUDA_SUCCESS) {
+        fprintf(stderr, "yuv_to_rgba: no Dolby Vision kernel (%d)\n", cu_res);
+        c->kernel_dovi = NULL;
+    }
 
     fprintf(stderr, "yuv_to_rgba: kernel compiled (sm_%d%d, bd=%d, out=%d-bit)\n",
             major, minor, bit_depth, out_bits == VFX_BITS_10 ? 10 : 8);
@@ -221,13 +464,35 @@ bool yuv_to_rgba_convert(struct yuv_to_rgba *c,
                           void *uv_plane,  int uv_pitch,
                           int width, int height,
                           void *rgba_output, int rgba_pitch,
-                          CUstream stream)
+                          CUstream stream,
+                          const struct pl_dovi_metadata *dovi)
 {
     if (!c->ready) return false;
 
     int block_x = 16, block_y = 16;
     int grid_x = (width  + block_x - 1) / block_x;
     int grid_y = (height + block_y - 1) / block_y;
+
+    if (dovi && c->kernel_dovi) {
+        struct dovi_kernel_data dv;
+        build_dovi_data(&dv, dovi);
+        void *dargs[] = {
+            &y_plane, &y_pitch,
+            &uv_plane, &uv_pitch,
+            &rgba_output, &rgba_pitch,
+            &width, &height,
+            &dv,
+        };
+        CUresult res = cuLaunchKernel(c->kernel_dovi,
+            grid_x, grid_y, 1,
+            block_x, block_y, 1,
+            0, stream, dargs, NULL);
+        if (res != CUDA_SUCCESS) {
+            fprintf(stderr, "yuv_to_rgba: dovi cuLaunchKernel failed (%d)\n", res);
+            return false;
+        }
+        return true;
+    }
 
     void *args[] = {
         &y_plane, &y_pitch,
@@ -256,6 +521,7 @@ void yuv_to_rgba_destroy(struct yuv_to_rgba *c)
         cuModuleUnload(c->module);
         c->module = NULL;
         c->kernel = NULL;
+        c->kernel_dovi = NULL;
     }
     c->ready = false;
 }

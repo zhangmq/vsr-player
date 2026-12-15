@@ -37,6 +37,7 @@
 #include "FrucBackend.h"
 #include "VulkanContext.h"
 #include "CudaProbe.h"
+#include "DoviGpu.h"
 #include "CompositePipeline.h"
 #include "Video.h"
 #include "MpvController.h"
@@ -482,6 +483,10 @@ int main(int argc, char *argv[]) {
     viewModel.initTrueHdr();  // SDR→HDR10 上变换参数（持久化 + env 默认；须在
                               // installPolicy 前——策略的首次 reevaluate 要用它们）
     viewModel.initAiAvailability(aiAvailable, aiReason, aiUuidHex);  // 须在 vfOption() 之前
+    // Dolby Vision: tell the chain selector whether our own Vulkan reshape
+    // (vf_dovi_vk, DMA-BUF in/out) can work here; it needs no probe beyond the
+    // device capability we already queried.
+    dovi::initVkSupport(vk.dmaBufInteropEnabled());
 
     // 多卡 + CUDA 0 号不是 Vulkan 那张卡：硬件解码没问题（mpv 按 UUID 匹配），
     // 但**软解码**时 hwup 历史上会落在 CUDA 0 号 → 跨卡 → 黑屏。现在 hwup
@@ -548,7 +553,7 @@ int main(int argc, char *argv[]) {
     if (!mpv.init(vk.instance(), vk.physicalDevice(), vk.device(),
                   vk.queueFamilyIndex(), opts.benchmark, hwdec.c_str(),
                   vf.c_str(), opts.passthrough, vk.features(),
-                  dev_exts, num_dev_exts))
+                  dev_exts, num_dev_exts, vk.drmRenderFd()))
         return 1;
     MLOG_INFO("mpv init done (num_dev_exts=%d)", num_dev_exts);
 

@@ -239,6 +239,7 @@ struct priv {
     int                   yuv_conv_bits;   // 输出位深（8/10）
     enum yuv_matrix       yuv_conv_matrix;
     enum yuv_range        yuv_conv_range;
+    bool                  dovi_logged;     // one INFO line per stream
 
     CUdeviceptr out_buf;
     size_t      out_buf_size;
@@ -681,6 +682,65 @@ static void free_cuda_buf(void *opaque, uint8_t *data)
         mp_cuda_ctx_ref_release(r);
 }
 
+// Build the output frame from p->out_buf (ownership moves to the frame) and
+// write it downstream. `dv` marks a frame that was reshaped from Dolby Vision:
+// its pixels are PQ/BT.2020 RGB and must not go through the DV mapping again.
+//
+// Each output frame takes a reference on the CUDA context: the frame can
+// outlive the filter (pin teardown frees frames after f_destroy), so
+// free_cuda_buf must never touch a destroyed context. hwctx is a self-created
+// CUDA/RGBA frames context at the output size on the current ctx — its
+// sw_format must match the frame's subfmt: the SW-decode path downloads
+// through av_hwframe_transfer_data, which parses the buffer per hwctx
+// sw_format (borrowing an NV12 hwctx for RGBA data crashes there).
+static bool emit_out_frame(struct mp_filter *f, struct priv *p,
+                           struct mp_image *mpi, int w, int h, int pitch,
+                           int bits, bool dv)
+{
+    mp_cuda_ctx_ref_acquire(p->cuda_ref);
+    if (!ensure_av_hw_frames(f, p, w, h, bits)) {
+        mp_cuda_ctx_ref_release(p->cuda_ref);
+        return false;
+    }
+    struct mp_image *out = talloc_zero(NULL, struct mp_image);
+    talloc_set_destructor(out, mp_image_dtor);
+    out->bufs[0] = av_buffer_create((uint8_t *)p->out_buf, (int)p->out_buf_size,
+                                    free_cuda_buf, p->cuda_ref, 0);
+    if (!out->bufs[0]) {
+        mp_cuda_ctx_ref_release(p->cuda_ref);
+        talloc_free(out);
+        return false;
+    }
+    mp_image_setfmt(out, IMGFMT_CUDA);
+    mp_image_sethwfmt(out, IMGFMT_CUDA, vfx_imgfmt_from_bits(bits));
+    mp_image_params_guess_csp(&out->params);
+    out->params.color = mpi->params.color; // preserve HDR metadata
+    if (dv)
+        params_apply_dovi_output(&out->params);
+    out->w = w; out->h = h;
+    out->params.w = w; out->params.h = h;
+    out->planes[0] = (uint8_t *)p->out_buf;
+    out->stride[0] = pitch;
+    out->num_planes = 1;
+    out->hwctx = av_buffer_ref(p->av_hw_frames);
+    p->out_buf = 0;
+    p->out_buf_size = 0;
+
+    // 保留像素宽高比（aspect override：解码器层 video-aspect-override
+    // 经 mp_image_params_set_dsize 换算进 p_w/p_h——VSR 重建 params 时
+    // 须带出，否则 VO 按方形像素渲染 → 画面比例设置失效。实测缺失时
+    // aspect 选项点击无效果。PAR 与尺寸无关，放大后直接复制）
+    out->params.p_w = mpi->params.p_w;
+    out->params.p_h = mpi->params.p_h;
+
+    out->pts         = mpi->pts;
+    out->dts         = mpi->dts;
+    out->nominal_fps = mpi->nominal_fps;
+
+    mp_pin_in_write(f->ppins[1], MAKE_FRAME(MP_FRAME_VIDEO, out));
+    return true;
+}
+
 // ── yuv→rgba converter lifecycle ───────────────────────────────────────────
 
 static bool ensure_yuv_converter(struct mp_filter *f, struct priv *p,
@@ -802,6 +862,12 @@ static void f_process(struct mp_filter *f)
                    ? vfx_bits_from_imgfmt(mpi->params.hw_subfmt)
                    : VFX_BITS_8;
 
+    // Dolby Vision: the frame carries the per-frame RPU (piecewise reshape plus
+    // the YCC→RGB / LMS→RGB matrices). The reshape runs in the CUDA YUV→RGB
+    // pass below; resolving it needs CUDA, so software frames keep the old
+    // passthrough behaviour.
+    const struct pl_dovi_metadata *dovi = dovi_from_image(mpi);
+
     // Scale/resolution detection
     int video_w = mpi->w;
     int video_h = mpi->h;
@@ -844,7 +910,11 @@ static void f_process(struct mp_filter *f)
     bool was_passthrough = p->passthrough;
     p->passthrough = sw_input
                   || (fabsf(p->effective_scale - 1.0f) < 0.001f && p->opts->denoise == -1);
-    if (p->passthrough) {
+    // A DV frame is never a pass-through candidate when CUDA is available: the
+    // raw IPT codes are wrong in every VO (vo_gpu has no DV support), so it is
+    // reshaped even at 1:1 (see the convert-only branch below).
+    const bool dv_resolve = dovi && !sw_input;
+    if (p->passthrough && !dv_resolve) {
         // Engine is **kept** (2026-11-27). `scale=auto` enters this branch whenever
         // the window is small enough for 1:1 and leaves it when the window grows
         // again; destroying the engine here made every such round trip a full
@@ -898,6 +968,51 @@ static void f_process(struct mp_filter *f)
     }
     cuCtxPushCurrent(p->cuda_ref->ctx);
 
+    // ── Dolby Vision at 1:1: reshape and emit without the engine ─────────
+    // `p->passthrough` was deliberately not taken above for DV frames; the
+    // engine is not needed (no scaling), but the RGB reshape is.
+    if (dv_resolve && p->passthrough) {
+        int pitch = video_w * 4;
+        int bd = mp_imgfmt_get_desc(mpi->params.hw_subfmt).bpp[0];
+        if (!ensure_out_buf(f, p, video_w, video_h, pitch) ||
+            !ensure_yuv_converter(f, p, bd, matrix_from_repr(&mpi->params),
+                                  YUV_RANGE_FULL, bits, &mpi->params) ||
+            !yuv_to_rgba_convert(&p->yuv_conv,
+                                  mpi->planes[0], mpi->stride[0],
+                                  mpi->planes[1], mpi->stride[1],
+                                  video_w, video_h,
+                                  (void *)p->out_buf, pitch,
+                                  p->cuda_stream, dovi)) {
+            MP_ERR(f, "vsr: dovi reshape failed\n");
+            mp_frame_unref(&frame);
+            mp_filter_internal_mark_failed(f);
+            cuCtxPopCurrent(NULL);
+            return;
+        }
+        cuStreamSynchronize(p->cuda_stream);
+        if (!emit_out_frame(f, p, mpi, video_w, video_h, pitch, bits, true)) {
+            mp_frame_unref(&frame);
+            mp_filter_internal_mark_failed(f);
+            cuCtxPopCurrent(NULL);
+            return;
+        }
+        if (!p->dovi_logged) {
+            p->dovi_logged = true;
+            MP_INFO(f, "vsr: Dolby Vision reshape at 1:1 (%dx%d)\n",
+                    video_w, video_h);
+        }
+        // Keep the OSD's VSR status line fresh: this path scales nothing, so
+        // it reports as passthrough (the old active cost must not linger).
+        if (++p->status_emit >= 30) {
+            p->status_emit = 0;
+            mp_msg(f->log, MSGL_STATUS,
+                   "vsr-status: mode=passthrough scale=1.00\n");
+        }
+        talloc_free(mpi);
+        cuCtxPopCurrent(NULL);
+        return;
+    }
+
     if (!ensure_vsr(f, p, video_w, video_h, out_w, out_h, p->opts->quality, bits)) {
         // 首次失败：销毁引擎状态重试一次（瞬时失败自愈，如 GPU 忙）。
         if (p->vsr_configured) {
@@ -946,7 +1061,7 @@ static void f_process(struct mp_filter *f)
                                   mpi->planes[1], mpi->stride[1],
                                   video_w, video_h,
                                   p->vsr.in_pixels, vsr_in_pitch,
-                                  p->cuda_stream)) {
+                                  p->cuda_stream, dovi)) {
             MP_ERR(f, "vsr: yuv_to_rgba_convert failed\n");
             mp_frame_unref(&frame); mp_filter_internal_mark_failed(f); cuCtxPopCurrent(NULL); return;
         }
@@ -996,51 +1111,16 @@ static void f_process(struct mp_filter *f)
     }
 
     // ── Output ───────────────────────────────────────────────────────────
-    // Each output frame takes a reference on the CUDA context: the frame
-    // can outlive the filter (pin teardown frees frames after f_destroy),
-    // so free_cuda_buf must never touch a destroyed context.
-    //
-    // hwctx = 自建 CUDA/RGBA frames（输出尺寸，当前 ctx 上）——hwctx 的
-    // sw_format 必须与输出帧 subfmt（RGBA）一致：软解场景 VO 无 CUDA
-    // interop → hwdownload → av_hwframe_transfer_data 按 hwctx sw_format
-    // 解析帧数据，借用 NV12 hwctx（hwup/hwdec 的）解析 RGBA 帧错乱崩溃
-    //（mp_image_hw_download assert，实测）。HW/SW 输入输出段同构。
-    mp_cuda_ctx_ref_acquire(p->cuda_ref);
-    struct mp_image *out;
-    if (!ensure_av_hw_frames(f, p, vsr_out_w, vsr_out_h, bits)) {
-        mp_cuda_ctx_ref_release(p->cuda_ref);
+    // See emit_out_frame() for the CUDA context / hwctx rules.
+    if (!emit_out_frame(f, p, mpi, vsr_out_w, vsr_out_h, vsr_out_pitch,
+                        bits, dv_resolve)) {
         mp_frame_unref(&frame); mp_filter_internal_mark_failed(f); cuCtxPopCurrent(NULL); return;
     }
-    out = talloc_zero(NULL, struct mp_image);
-    talloc_set_destructor(out, mp_image_dtor);
-    out->bufs[0] = av_buffer_create((uint8_t*)p->out_buf, (int)p->out_buf_size,
-                                     free_cuda_buf, p->cuda_ref, 0);
-    if (!out->bufs[0]) {
-        mp_cuda_ctx_ref_release(p->cuda_ref);
-        talloc_free(out); mp_frame_unref(&frame); mp_filter_internal_mark_failed(f); cuCtxPopCurrent(NULL); return;
+    if (dv_resolve && !p->dovi_logged) {
+        p->dovi_logged = true;
+        MP_INFO(f, "vsr: Dolby Vision reshape (%dx%d -> %dx%d)\n",
+                video_w, video_h, vsr_out_w, vsr_out_h);
     }
-    mp_image_setfmt(out, IMGFMT_CUDA);
-    mp_image_sethwfmt(out, IMGFMT_CUDA, vfx_imgfmt_from_bits(bits));
-    mp_image_params_guess_csp(&out->params);
-    out->params.color = mpi->params.color; // preserve HDR metadata
-    out->w = vsr_out_w; out->h = vsr_out_h;
-    out->params.w = vsr_out_w; out->params.h = vsr_out_h;
-    out->planes[0] = (uint8_t*)p->out_buf;
-    out->stride[0] = vsr_out_pitch;
-    out->num_planes = 1;
-    out->hwctx = av_buffer_ref(p->av_hw_frames);
-    p->out_buf = 0; p->out_buf_size = 0;
-
-    // 保留像素宽高比（aspect override：解码器层 video-aspect-override
-    // 经 mp_image_params_set_dsize 换算进 p_w/p_h——VSR 重建 params 时
-    // 须带出，否则 VO 按方形像素渲染 → 画面比例设置失效。实测缺失时
-    // aspect 选项点击无效果。PAR 与尺寸无关，放大后直接复制）
-    out->params.p_w = mpi->params.p_w;
-    out->params.p_h = mpi->params.p_h;
-
-    out->pts         = mpi->pts;
-    out->dts         = mpi->dts;
-    out->nominal_fps = mpi->nominal_fps;
 
     MP_DBG(f, "vsr: frame %d  %dx%d -> %dx%d  scale=%.2f\n",
            p->frame_count, video_w, video_h, vsr_out_w, vsr_out_h, p->effective_scale);
@@ -1064,7 +1144,6 @@ static void f_process(struct mp_filter *f)
         p->status_frames = 0;
         p->status_cost_ms = 0;
     }
-    mp_pin_in_write(f->ppins[1], MAKE_FRAME(MP_FRAME_VIDEO, out));
     cuCtxPopCurrent(NULL);
 }
 

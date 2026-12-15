@@ -6,6 +6,7 @@
 #include <atomic>
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -32,12 +33,19 @@ public:
     ///                     hardware decoding). The caller owns the policy because
     ///                     only it knows whether a CUDA device matches the Vulkan
     ///                     device used for rendering.
+    /// @param drm_render_fd DRM render node fd of the GPU we render on (-1 when
+    ///                     unknown). Passed to mpv as
+    ///                     MPV_RENDER_PARAM_DRM_DISPLAY_V2: without it mpv's
+    ///                     vaapi interop cannot create a VA display on our GPU
+    ///                     ("Could not create a VA display.") and every hwdec
+    ///                     falls back to *-copy. The fd stays owned by the caller.
     bool init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
               uint32_t qfi, bool benchmark, const char *hwdec,
               const char *vf_opt,
               const std::vector<std::pair<std::string, std::string>> &passthrough,
               const VkPhysicalDeviceFeatures2 *features,
-              const char *const *dev_exts, int num_dev_exts);
+              const char *const *dev_exts, int num_dev_exts,
+              int drm_render_fd);
     void destroy();
 
     /// watch-later 目录（`~/.config/vsr-player/watch_later`，HOME 不可用则空）。
@@ -116,6 +124,20 @@ public:
     /// 必须在 startEvents 前注册（与 observeProperty 同约束）。
     /// 事件线程执行——可调 mpv API（线程安全）。OSD 拉取推送用。
     void setIdlePollCallback(std::function<void()> cb) { idlePollCb_ = std::move(cb); }
+
+    /// Per-file `vf` chain selection, driven by mpv's `on_preloaded` hook.
+    ///
+    /// The callback runs on the event thread for every file load, at the point
+    /// where the demuxer has opened the file (track-list populated, so the
+    /// Dolby Vision profile is known) but the video chain has not been created
+    /// yet. It returns the chain to install, or std::nullopt to leave whatever
+    /// was configured at startup alone. mpv blocks playback until the hook is
+    /// continued, so the callback must not wait on the GUI thread. Must be set
+    /// before startEvents.
+    void setPreloadChainCallback(std::function<std::optional<std::string>()> cb) {
+        preloadChainCb_ = std::move(cb);
+    }
+
     // mpv 日志行回调（事件线程，LOG_MESSAGE 先经此再转发 stderr）——
     // 用于提取结构化状态行（插帧滤镜的 "vfg-status:"/"fruc-status:"，
     // 前缀随后端编译分支，见 FrucBackend.h）。
@@ -137,6 +159,7 @@ private:
     std::atomic<bool> eventsRunning_{false};
     std::function<void(mpv_event *)> eventHandler_;
     std::function<void()> idlePollCb_;   // 事件线程空闲回调（~100ms）
+    std::function<std::optional<std::string>()> preloadChainCb_;
     std::function<void(const char *text)> logCb_;
     std::vector<PropObs> propObs_;  // written before startEvents, read by event thread
 

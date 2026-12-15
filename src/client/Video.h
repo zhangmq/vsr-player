@@ -5,6 +5,7 @@
 #include <vulkan/vulkan.h>
 #include <atomic>
 #include <functional>
+#include <string>
 
 class MpvController;
 class StereoController;
@@ -152,6 +153,24 @@ private:
     void probeFrameBlack();
     /// 读回 rtImage 中心 32x32 的平均亮度（0 = 全黑）。成功返回 true。
     bool sampleRtMean(double &mean);
+
+    // ── Diagnostic: dump the whole render target (VSR_DUMP_RT=<dir>) ─────
+    // Writes the first few rendered frames to <dir>/rt_NN_WxH_fmtF.raw as raw
+    // 32-bit words in the render target's own format (R8G8B8A8_UNORM for SDR,
+    // A2B10G10R10_UNORM_PACK32 for HDR10). Answers one question without a
+    // compositor-side capture: is the picture already wrong in rtImage, or
+    // does it only break when we sample it into the scene graph?
+    // Off by default (zero cost); see the file header comment in Video.cpp.
+    bool dumpRt_ = false;
+    std::string dumpDir_;
+    int dumpIdx_ = 0;
+    int dumpMax_ = 3;
+    VkBuffer dumpBuf_ = VK_NULL_HANDLE;
+    VkDeviceMemory dumpMem_ = VK_NULL_HANDLE;
+    VkDeviceSize dumpBufSize_ = 0;
+    void *dumpMap_ = nullptr;
+    void dumpRenderTarget();
+    void destroyDumpResources();
 
 
     // ── RT resize 节流（稳定计数）─────────────────────────────────

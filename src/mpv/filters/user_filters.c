@@ -107,6 +107,11 @@ const struct mp_user_filter_entry *vf_list[] = {
 #if (HAVE_GL && HAVE_EGL) || HAVE_VULKAN
     &vf_gpu,
 #endif
+    &vf_dovi,
+#if HAVE_VULKAN
+    &vf_dovi_vk,
+    &vf_vkup,
+#endif
 #if HAVE_VSR
     &vf_hwup,
     &vf_rot,

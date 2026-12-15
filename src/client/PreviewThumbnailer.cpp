@@ -1,5 +1,6 @@
 #include "PreviewThumbnailer.h"
 
+#include "DoviGpu.h"   // GPU Dolby Vision reshape chain (no-CUDA machines)
 #include "Log.h"
 
 #include <mpv/client.h>
@@ -215,6 +216,18 @@ QString PreviewThumbnailer::buildChain() const {
     const bool half = chainHalf_.load();
 
     QStringList parts;
+    // Dolby Vision: the SW renderer has no DV support, so reshape to PQ/BT.2020
+    // first (no-op for every other frame). Must run before the eye/crop and the
+    // HDR tonemap chain below.
+    //
+    // On a machine without CUDA the GPU chain (FFmpeg's libplacebo filter) is
+    // preferred over the software vf_dovi: mpv decodes every frame between the
+    // seek's keyframe and the target through the chain, so a 20 ms/frame
+    // reshape instead of a ~180 ms one (weak CPUs) is the difference between a
+    // prompt thumbnail and the 3 s seek watchdog firing.
+    parts << (srcDvProfile_.load() > 0 && dovi::gpuChainAvailable()
+                  ? QString::fromLatin1(dovi::gpuChain())
+                  : QStringLiteral("dovi"));
     if (eye >= 0) {
         // SBS：左/右半；TAB：上/下半。half（源里每眼已被压扁一半）裁完
         // 要按 split 轴拉回 2 倍，否则缩略图是"宽扁"的。
@@ -723,6 +736,8 @@ void PreviewThumbnailer::onFileLoaded() {
     srcW_.store(w);
     srcH_.store(h);
     srcRotate_.store(rot);
+    // Dolby Vision profile: decides whether buildChain() uses the GPU reshape.
+    srcDvProfile_.store(dovi::profileFromMpv(mpv_));
     haveSource_.store(true);
     MLOG_INFO("thumb: file loaded %dx%d rotate=%d", w, h, rot);
     postToGui([this] {

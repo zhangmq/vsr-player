@@ -413,6 +413,127 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 - `vsr_set_output` 已确认：输入不变仅输出尺寸变化**无需重建 VFX**（SetImage 换输出缓冲）；输入变化由 mpv filter 链重建覆盖。
 - VFX 对 TRT **零符号调用**（纯冗余，cudnn 仅 GetVersion）——只有 RIFE 需要 TRT 11。`third_party/nvvfx/lib` 无版本 TRT 软链已改名（TRT 10/11 冲突修复），`vsr_proc.c` 用版本化 `.so.10` 加载 TRT、无版本名加载 NPP/cudnn/ngx-vsr。
 
+### Dolby Vision（2026-12-13 落地：CUDA / Vulkan / GPU / 软件四路）
+
+**为什么必须在滤镜里做**：DV 的 RPU 是"逐帧元数据 + 分段多项式/MMR 重塑"，必须在**第一次 YUV→RGB 转换处**解开。
+我们的 VO 是 `vo=libmpv` 的 **vo_gpu** 后端，`video.c` 进渲染器前会
+`mp_image_params_restore_dovi_mapping()`——**vo_gpu 直接无视 DV**（按容器格式当普通 YUV 解），
+所以 VO 侧无解（只有 vo_gpu_next 才有 `pl_shader_dovi_reshape`，0.42 的 libmpv 没有该后端）。
+
+四条路径（**算法同一份，落点不同**；`pl_shader_dovi_reshape` 是参考实现，无 profile 分支）：
+
+| 机器 | 落点 | 代价（1080p，实测） |
+|---|---|---|
+| 有 CUDA | `yuv_to_rgba.c` 的 NVRTC 内核（YUV→RGB 顺带 reshape，NVDEC 零下载） | ≈0（与普通解码同量级） |
+| 无 CUDA，**`vf_dovi_vk`（首选）** | 自建 Vulkan 设备 reshape，结果按 DMA-BUF 交给 VO 直接采样 | 无下载/无回传；每帧只剩解码→滤镜一次上传（软解时）或零拷贝（vaapi） |
+| 无 CUDA、FFmpeg 带 libplacebo 滤镜 | `lavfi=[libplacebo=...]`（GPU，mpv 把 hw 帧原样交给滤镜） | Z1 Extreme 6.4 ms/帧；Intel HD 515 ≈20–40 ms/帧 |
+| 其它（无滤镜/探针失败/缩略图兜底） | `vf_dovi`（纯 C，多线程 + 4096 点 PQ LUT） | Z1 Extreme 22 ms/帧；m3-6Y30 **178 ms/帧** |
+
+- **不按 profile 分支**：P5/P8/P7 走同一段数学（libplacebo `src/shaders/colorspace.c` 里
+  `pl_shader_dovi_reshape` 只看 pivots/poly/MMR/矩阵，不看 profile）；`PL_COLOR_SYSTEM_DOLBYVISION`
+  的输出恒为 **PQ/BT.2020**（PQ EOTF → LMS 矩阵 → PQ 反变换，与 BL 是 PQ 还是 HLG 无关）。
+  P7 只解 BL（EL 不解码，日志 `base layer only`；mpv 的 `dovi_split` 会把 EL 拆成独立轨道）。
+- **1:1（scale=auto 落到 1 / scale=off）也必须 reshape**——否则原始 IPT 码值直接进 VO。
+- **输出必须标 PQ/BT.2020 并清掉 dovi**（`params_apply_dovi_output()`），否则下游会二次套用 RPU。
+- ⚠ **任何自建输出帧的滤镜都要 ref `mpi->dovi` 并重设 `params.repr.dovi`**（照
+  `vf_hwup.c`）：`mpi->dovi` 是 `AVBufferRef`，`params.repr.dovi` 只是指进它的指针；
+  输出帧若只复制 `params` 不 `av_buffer_ref`，输入帧释放后 RPU 缓冲就没了，下游
+  `dovi_from_image()`（`vf_vsr` / `vf_dovi_vk`）拿不到元数据 → **静默跳过 reshape**
+  （现象 = 旋转/单眼后颜色修正失效）。`vf_rot.c`/`vf_eye.c` 的 2026-12-15 修复即此坑。
+- **`vf_dovi` 无条件编译**（no-rtx 构建也要有），不能塞进 `if features['vsr']`。
+- **无 CUDA 机器的链路选择是 per-file 的**：客户端在 mpv 的 **`on_preloaded` 钩子**里读
+  `track-list/N/dolby-vision-profile`（demuxer 已开文件、视频链还没建，此时换链零代价），然后
+  DV → `@dovi_vk:dovi_vk`（首选）/ lavfi 链 / `@dovi:dovi`，按本机能力三选一（见下条）；非 DV → **清空链**
+  （软件滤镜留在链上会让 mpv 把每一帧硬解帧下载下来，
+  吃掉零拷贝）。`on_load` 太早（demuxer 还没开，track-list 为空）。
+- **`vf_dovi_vk` = 无 CUDA 机器的零拷贝路径（2026-12-13）**：
+  - **何时被选**：`PlayerViewModel::vfChainForPreloadedFile()` → `dovi::vkChainAvailable()`，即
+    `VulkanContext::dmaBufInteropEnabled()`（`VK_EXT_external_memory_dma_buf` 与
+    `VK_EXT_image_drm_format_modifier` 都在）且 `VSR_DOVI_GPU` 未关。链路串 =
+    `@dovi_vk:dovi_vk:vk-uuid=<32 位 hex>`（UUID = VO 那张卡，dmabuf 必须同卡）。
+  - **机制**：自建 `pl_vulkan` 设备 → 输入 sw 帧按平面上传、hw 帧走 `av_hwframe_map` 得
+    `AVDRMFrameDescriptor` 后逐平面 `pl_tex_create(import_handle=PL_HANDLE_DMA_BUF)` →
+    `pl_render_image`（源 `repr.sys = PL_COLOR_SYSTEM_DOLBYVISION` + `repr.dovi` 才会走
+    `pl_shader_dovi_reshape`；目标 = `rgb10a2`、PQ/BT.2020）→ 一张 `export_handle=DMA_BUF`
+    的图像导出 dmabuf → 输出 `IMGFMT_DRMPRIME` + `hw_subfmt = IMGFMT_X2BGR10` → VO 的
+    `drmprime` hwdec 经 `dmabuf_interop_pl` 直接采样（0 拷贝）。每帧 `pl_gpu_finish()` 之后才
+    把帧交出去（跨设备同步）。
+  - ⚠ **导出的图像是驱动选的 tiled modifier，而 FFmpeg 的 DRM 映射只会按 pitch 拷行** →
+    任何软件消费者（`--vo=image`、`hwdownload`、缩略图的 `MPV_RENDER_API_TYPE_SW`）读到的都是
+    花的。验证走 `VSR_DOVI_VK_SELFTEST=<dir>`（把每帧 blit 到一张 host_readable 的副本再 dump
+    成裸 `X2BGR10`，与 `vf_dovi` 的 `--ovc=rawvideo` 输出逐通道比；导出图像本身**不能**要 host
+    标志，见下条）。**缩略图继续用 lavfi 链**，不要把 `dovi_vk` 塞进 `PreviewThumbnailer`。
+  - ⚠ **本滤镜只解码，不要 tone map**：`pl_render_default_params` 会动态测光并把 9861 nit 压到
+    4108 nit（线性光暗约 25%，10-bit 码值差约 19）。必须 `tone_mapping_function = NULL` +
+    `peak_detect_params = NULL`，显示映射交给 VO。**同一个坑在 lavfi 链上一直存在**
+    （ffmpeg 的 `vf_libplacebo` 用默认参数）：但它与 CPU 路径的差**主要不是 tone map**，而是
+    `vf_libplacebo` 的输出帧丢 HDR 静态元数据（`video-out-params` 里 `sig-peak=0`），VO 在
+    `--hdr-compute-peak=no` 时按 PQ 名义 10000 nit 压 → 偏暗、降饱和；开峰值检测（默认，或
+    `--hdr-peak-decay-rate=0` 固定）后 P8.4 上 vk vs lavfi 0.46/0.21/0.35、cpu vs lavfi
+    1.03/0.79/1.43（8-bit 截图均值），但 P8 SDR base（p82）即便开峰值检测仍有 G≈7 残差（两台
+    一致）。加 `tonemapping=clip` 后本滤镜与参考实现差 0.36/0.38/0.44 码（p99 4–5，10-bit
+    满量程 1023）。
+  - ⚠ **`hwdec_drmprime.c` 的格式清单必须加 `IMGFMT_X2BGR10`**（overlay 复制一份、加一行）：
+    上游只列 NV12/420P/NV16/P010/P210，不加则 VO 报 `unsupported DRM image format` 并回退
+    hwdownload（= 花屏）。
+  - **输入位深**：sw 帧按**容器**选纹理（8-bit `r8`/`rg8`，16-bit `r16`/`rg16`），缩放交给 mpv
+    自己算好的 `repr.bits`；但容器是 16-bit 时要把 `sample_depth` 重标成 16（planar 10-bit 是
+    `{10,10,0}` 右对齐，不上调就暗 64 倍）。hw 导入相反：用 plane-compatible 的
+    `rx10`/`rxgx10`（Vulkan 里 10-bit 在**高位**，P010 码 `<<6` 正合适；实测 Intel ANV 与 AMD
+    RADV 上从 R16/RG16 导出的 dmabuf 按 rx10 采样，只差 ±1 取整），采样已归一化到 10-bit →
+    `repr.bits` 清零。
+  - **帧池**：最多 8 个 slot（惰性创建），每个 slot = 一张可导出图像 + 一个描述符；输出帧经
+    `AVBufferRef` 的 free 回调把 slot 标记回空闲。`vk_ctx` 自带引用计数（同 `cuda_shared.h` 的
+    思路），帧可以活过滤镜销毁。⚠ 描述符里的 fd **属于 libplacebo**（mpv 会自己 `dup`），别 close。
+  - **失败 = 直通 + 一行 WARN**（颜色错，与 lavfi 探针要解决的是同一类静默失败），所以客户端
+    只在设备真有 dmabuf 能力时才选它；`VSR_DOVI_VK=0` 强制关掉。
+- **`vf_vkup` 把软件帧上传成发布的 DMA-BUF（默认开，`VSR_VKUP_CHAIN=0` 关）**：
+  - 目的：这是 GPU 管线的**入口**，不是优化项：下游（`dovi_vk` / VO，以及后续 AMD 超分/插帧）
+    只处理一种帧（已发布的 dmabuf），不依赖文件是软解还是硬解。硬帧（vaapi/drmprime）直通；
+    软帧写成 NV12/P010，**不改色彩/元数据**。软解帧的上传是硬件管线固有成本，
+    不能拿"没有吞吐增益"当默认关的理由。
+  - **首选路径 = 自己建 LINEAR（modifier 0）导出图 + host-visible 内存，CPU 直接 memcpy 进
+    dmabuf（零 GPU 拷贝）**（2026-12-15，RADV 与 ANV 都实测通过）：
+    - 显式 `VkImageDrmFormatModifierExplicitCreateInfoEXT`（modifier 0），
+      **`VkSubresourceLayout.rowPitch` 必须非 0 且 256 字节对齐**（RADV：0/128/192 都
+      `vkCreateImage` FAIL，256 起 OK；此前说"RADV 不支持 LINEAR"是探针传了 rowPitch=0 的误判）。
+    - 从 `HOST_VISIBLE`（优先 `HOST_COHERENT`）的兼容内存类型分配（带 DMA_BUF 导出 + dedicated），
+      `vkMapMemory` 一次，逐帧 memcpy 行，`vkFlushMappedMemoryRanges`（非 coherent 时），导出 fd。
+      无 GPU 命令、无 staging、无 blit。usage 只要 `TRANSFER_SRC|SAMPLED`，**不要 HOST_TRANSFER**。
+    - 下游按 `rx10`/`rxgx10` + modifier 0 导入（`dovi_vk`/VO 现有代码即可），`VSR_VKUP_DUMP` 的
+      src vs tex vs desc 逐字节一致；linear dmabuf 还能被 FFmpeg 的 DRM 软件映射读（tiled 不行）。
+    - 进程退出/换尺寸清槽时由 `vkf` 原始函数 Unmap/Free/DestroyImage + close(fd)。
+  - **为什么 libplacebo 的 host 路径不行**（根因，2026-12-15 查证）：Mesa 26.2 起 RADV 默认暴露
+    `VK_EXT_host_image_copy`；libplacebo 创建 `host_writable` 纹理时会顺手加
+    `VK_IMAGE_USAGE_HOST_TRANSFER_BIT`（只检查了内存类型，没按实际 modifier 校验）；而
+    `radv_get_modifier_flags()` 里写着 "Unconditionally disable HOST_TRANSFER support for
+    modifiers for now" → 格式属性查询 `FORMAT_NOT_SUPPORTED`。修法是照 FFmpeg
+    `hwcontext_vulkan`（commit cc50be6d0d）按格式×modifier 探测后再保留该 usage；上游 libplacebo
+    master 还没有这个修复（报 bug 待议）。
+  - **回退路径**（LINEAR 探测失败时）：`vku_ctx_create` 的 host_writable 探针决定 Intel/NVIDIA
+    直接 `pl_tex_upload`，否则 staging 纹理 + `pl_tex_blit`（RADV 旧路径）。⚠ 不要把 Intel 也
+    统一成 staging+blit：ANV 上该路径产出的 dmabuf 被 `dovi_vk` 采样颜色错（导出图 dump 正确、
+    跨设备小探针也正确），根因未定位；现在 LINEAR 路径已绕过它。
+  - 验证（两块卡，linear 路径）：`VSR_VKUP_DUMP` 源/tex/desc 逐字节 0 差异、modifier=0x0、
+    pitch 3840；`--vf=vkup,dovi_vk` raw dump vs `--vf=dovi_vk` 差 0.73/0.14/0.75（10-bit 码均值）；
+    客户端默认链 A/B（对比 `VSR_DOVI_CHAIN=cpu`）与软件 reshape 差约 1 码。
+    开销（120 帧 1080p P8.4，软解，`--untimed`）：vkup 节点从 ~3.4→**~1.8 ms/帧**（HD515）、
+    ~1.1→**~0.5 ms/帧**（Z1 Extreme），硬解帧直通。
+  - ⚠ 测试用 `mpv` 可执行文件**不链接** `libmpv.so`（各自编进同一批对象）：换构建后要同时拷
+    `mpv` 和 `libmpv.so.2.6.0`，只拷 libmpv 时命令行测试仍跑旧代码（客户端才加载 libmpv）。
+  - 测试素材：真实 DV 文件都带 `dvcC`/`dvvC`；mpv 只从 `AV_PKT_DATA_DOVI_CONF` 取 profile，
+    裸流/无该 box 的样本不会进 DV 链（P8 SDR base 的 `dvvC` 里 `compat=2`）。P7 目前只解 base
+    layer（EL=FEL/MEL 支持是独立功能，不在 reshape 路径里）。
+- **滤镜可用性用"配置一张 64×64 图"探针**（`DoviGpu.cpp`，dlsym 拿 libavfilter 的 5 个符号，
+  不新增链接依赖）：只查名字不够——滤镜存在但建不出 GPU 设备时，mpv 只会 `Disabling filter … because
+  it has failed` 然后**静默播错色**。探针成本：Mesa 24–70 ms，NVIDIA 无 CUDA 时 ~555 ms（每进程一次）。
+  `VSR_DOVI_GPU=0` 强制走软件路径（对比/逃生舱）。
+- ⚠ **输出格式要 `x2bgr10`**：`format=rgb48le`/`rgb24` 在 Intel HD 515（Mesa ANV）上会让滤镜
+  `Query format failed` 直接失败；`x2bgr10`（=我们的 IMGFMT_X2BGR10）和 `p010le` 正常。
+- 缩略图同样吃这条链（`PreviewThumbnailer::buildChain()`，DV 且探针通过时用 GPU 链）：
+  worker 的 seek 是"从关键帧解到目标"，`vf_dovi` 会对**途中每一帧**做完整重塑（m3-6Y30 上 178 ms/帧
+  → 触发 3 s seek 看门狗、缩略图要重试才出来）；换 GPU 链后同一请求 ~1 s 出图。
+
 ### 10-bit（HDR）通路（2026-10-17）
 
 **要点**：VFX 1.3 起支持 RGB10A2，10-bit 源不再被压成 8-bit 再进 AI；**typemap 全链 10-bit，末端仍由 mpv tonemap 到 8-bit SDR 输出**（HDR 上屏是另一件事）。完整实测（位序、探针、逐通道对账、limited-range 修正）见 `docs/hdr-pipeline-investigation.md` §17-§19。
@@ -447,6 +568,61 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   带 reason），没有报告 = 节点不在链上/未跑 → 不显示。别再用 `scale`/`denoise`/`fruc`/
   开关这类设定值当判据（denoise 档就是 scale=-1 但滤镜在跑，曾因此丢掉 cost）。
 - **⚠ 运行期切换的已知坑**：`applyMode` 里模式未变也要 `syncTargets()`（幂等），否则漏设 `target-trc`；`CompositeRenderNode` 必须在渲染阶段从 Video 读 pipeline（缓存句柄会绑定已销毁对象）；SDR↔HDR10 切换仍是同步属性写，软解 + DR 等帧时理论上仍可能死锁（彻底修法 = 异步写）。
+- **`hdr-compute-peak`（mpv VO 的逐帧测光）默认就是 `auto`，我们不动它（2026-12-13 查证）**：
+  选项定义 `video/out/gpu/video.c:489`（auto=0 / yes=1 / no=-1），`gl_video_opts_def` 没给
+  `compute_peak` 赋值 → 零初始化 = auto；auto 与 yes 走同一判据，差别只在硬件缺 compute/SSBO 时
+  auto 静默降级（yes 才 WARN）。判据（`video.c:2903`）= 内容 HDR ∧ **内容峰值 > 目标峰值**
+  （目标峰值来自显示，`target-peak=auto`）——**没有"HDR→SDR 才跑"或"DV 就跳过"的分支**：
+  HDR 内容投到亮度不足的屏（SDR 屏、或峰值低于内容的 HDR 屏）都会跑。
+  实现是**tone-map pass 内的逐像素统计**（`video_shaders.c:613` `hdr_update_peak()`：每像素
+  一次 `log()` + 两次共享内存 atomic（同一 workgroup 的所有线程争同一地址）+ barrier），按**目标
+  分辨率**算，**无 CPU 回读**（值留 SSBO 给 shader 用）。
+  2026-12-14 把这段单独抠出来测过（探针在 `build/scratch/gpu_hist/`，**实验代码已全部删除、
+  overlay 已恢复成上游**；下面是留给下一次评估的事实）：
+
+  - **上游的形状**：`pass_is_compute(p, 8, 8, true)` 把**整趟色彩转换 pass** 标成 compute
+    （8×8 = 64 线程），直方图代码就长在这趟 shader 里，所以它和"缩放第二趟 + 色彩转换"焊死；
+    每次 dispatch 有 7.4M 次 shared atomic（每像素 2 次）+ 3 次 barrier。
+  - **孤立探针（3.69 Mpix / 2560×1440，一次 dispatch）**：纯遍历 0.36 ms；每像素 1 次原子
+    （256 线程组）2.85 ms；**8 像素/线程 + 寄存器累加 + 每线程 1 次原子 0.92 ms**；
+    64 线程组 10.2 ms（比 256 线程组慢 3.6 倍）；树归约/单 barrier 串行折叠反而更慢
+    （9.1 / 7.6 ms）。→ 成本是 **shared atomic 的发射率**（Gen9 ≈1 原子/拍/slice），
+    不是 `log()`（`log` 实测免费），也不是同地址冲突（分 16 槽无改善）。
+  - **真实管线（`vo-passes`，`.245`，1920×1080 窗口，`--vo=gpu`）**：
+    peak off 整帧 18.5 ms（末尾 `lanczos second pass + output to screen` 6.8 ms）；
+    peak on（上游 8×8）该趟 **29.6 ms**、整帧 43 ms；**把块改成 16×16 该趟 13.5 ms、
+    整帧 27.3 ms，客户端 benchmark 15.5 → 20.7 fps**（ally 上三档无差别）。
+    → 同一个直方图在真实 pass 里比孤立探针贵 4 倍，差距来自"长 shader 里 barrier 等最慢 wave"，
+    这一项**没有单独测过**。
+  - **"拆成独立统计 pass"试过、结论是不成立**（代码已删）：把色彩转换入口切开、先物化缩放后的
+    线性图（`finish_pass_tex` + `pass_read_tex`）**本身要 ~5 ms**（4.64 + 7.06 = 11.7 ms，
+    对比融合时的 12.8 + 1.8 = 14.7 ms），统计再便宜也要 ~1 ms → 合计约 26 ms，和融合持平。
+    所以除非能找到"不额外物化"的入口（例如直接读 scaler 的 `sep_fbo`），拆 pass 没有收益。
+  - **"8 像素/invocation 融进同一趟"也试过、收益很小**（代码已删）：给 compute pass 加
+    pixel-stride 后 `.245` 整帧 26.3 → 24.3 ms（stride 4），stride 8 反而更慢——这条 pass 是
+    内存延迟受限的，砍线程数会把省下的原子时间吃回去（5060 Ti 上同一改动 1.0 → 8.3 ms）。
+  - ⚠ 以上三项**都没有留在代码里**（用户 2026-12-14 决定删除后重新评估方向）。要复现实验，
+    探针源在 `build/scratch/gpu_hist/`（`gpu_hist_probe.c` / `img_probe.c` + 各变体 .spv），
+    记得先核对 dispatch 网格和 shader 的 `local_size` 一致（我第一版就是错在这里，
+    所有数字虚高 4 倍）。
+  - **64 槽分槽（每 workgroup 只打自己的槽、两级折叠）实现过、实测有效但已撤回**（2026-12-14）：
+    `.245` 客户端 15.0 → 21.0/21.1 fps（该趟 pass 29.6 → 11.2 ms，直方图边际 24.5 → 5.8 ms）。
+    撤回原因 = **不等价**：`frame_max` 精确，但平均值是 float 求和，分槽后累加顺序变了，
+    末位不再与上游逐位一致，而它直接驱动 tone mapping；用户明确不接受不确定项，
+    Intel HD 515 也不值得为它背这个代价。代码归档在 `build/scratch/peak-shard-reverted/`，
+    要重新启用必须先做"上游 vs 分槽"的逐帧对账（并接受 ≤1 码差异的判据）。
+
+  ⚠ 探针只复现了播放器里实测 delta 的一部分（`.245` 10.6 vs 23.7 ms；ally 0.58 vs 0.15 ms）：
+  快机上是"富余算力把它藏进帧里"，`.245` 上是"更大的真实 shader（tone map + 采样 + 写图）
+  里加原子后占用/寄存器压力更差"。**这 13 ms 的差额没有单独测过**，别当结论引用。
+
+  实测（Intel HD 515/ANV，同一个 DV 片，播放器内 peak on/off 吞吐差）：
+  rtImage 2560×1440 → **23.7 ms/帧**（66.8 → 43.1 ms，15.0 → 23.2 fps）；rtImage 1280×720 →
+  3.7 ms/帧（30.8 → 27.1 ms）。像素 ×4 成本 ×6.4（超线性：共享 atomic 争用 + 低带宽）。
+  → 结论：**这是"弱 iGPU 的 VO 逐像素开销"的一部分，不是可优化项**；.245 上唯一有效杠杆是
+  rtImage 尺寸（同机 640×360 窗口 = 1280×720 rtImage，直方图开着也有 32.5 fps）。
+  ⚠ 不要为了 .245 的帧率按"DV"或"弱 GPU"把它关掉：那是拿画质换帧率（母版 4000 nit 静态映射
+  vs 实测逐场景峰值），用户 2026-12-13 明确**不要逃生舱**。
 - **HDR10 输出下 Qt 自己的 UI 没有色彩编码（2026-11-28 实测；Qt 侧问题，不归本项目处理）**：Qt Quick 只把
   `_qt_sg_hdr_format` 用来选交换链格式（`QSGRhiSupport::applySwapChainFormat`），**不做
   任何 sRGB→PQ 转换**（`src/quick/` 全树无相关代码；QRhi 文档明确"HDR10 = ST2084 缓冲"，
@@ -466,6 +642,38 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   ⚠ **抓图陷阱**：`grab-window` 的离屏回读在 HDR10 窗口上是**花的**（10-bit 缓冲被当
   8-bit 读，整窗噪声；屏幕本身正常）→ 验 HDR 窗口一律用 `spectacle -b -n -a -o x.png`
   抓屏；定位缩略图面板靠"有/无 `debug-hover` 两张抓屏的差"。
+
+#### 渲染目标的布局契约（video layer 花屏的根因，2026-12-14）
+
+`rtImage`（VO 渲染目标）在 mpv 与我们之间有一次"交接"，两边的布局约定必须对上：
+
+- **mpv 侧**：`libmpv_vk.c` 每帧 `pl_vulkan_hold_ex(.layout = GENERAL)` 把图交给我们，
+  下一帧 `vk_start_frame` 再 `pl_vulkan_release_ex(.layout = GENERAL)` **按 GENERAL 接管**。
+  → 我们采样完必须把图**还原成 GENERAL**。
+- **我们侧**：`CompositeRenderNode::render()` 把它转进 `SHADER_READ_ONLY_OPTIMAL` 采样
+  （descriptor 里的 `imageLayout` 就是这个），画完再转回 GENERAL。
+
+⚠ **这里曾经写成 `oldLayout = VK_IMAGE_LAYOUT_UNDEFINED` + `srcAccessMask = 0`**（= 让驱动
+"丢弃旧内容、跳过写→读的缓存依赖"）。语义上不允许用在"内容要读"的路径上，但 NVIDIA 与
+RADV 恰好容忍（数据已落显存，采样照样对）——**Intel ANV 会真的按"内容未定义"处理**：
+静默播出一幅"结构可见、整片噪声/黑块"的画面。现象特征（2026-12-13 用户报 zmq-cachyos
+`.245` 上"视频层花屏"）：**UI chrome 干净、只有视频层花；8-bit 640×480 SDR 也花**（与
+DV/10-bit/搬运无关）；同机 `--vo=image`/`mpv screenshot-to-file` 都干净（那些不走我们的
+合成节点）。
+
+- 判据（二分用的工具，保留在代码里）：**`VSR_DUMP_RT=<dir>`**（+`VSR_DUMP_RT_MAX`，默认 3）
+  在 `mpv_->render()` 之后、合成之前把**整张 rtImage** 读回落盘成裸 32-bit 字
+  （`rt_NN_WxH_fmtF.raw`，行距 = width×4；SDR=RGBA8、HDR10=A2B10G10R10 小端打包）。
+  dump 干净 ⇒ 问题在采样/合成侧；dump 也花 ⇒ mpv 写进我们这张 VkImage 的路径有问题。
+  实测结论：花屏时 **dump 是干净的**，所以只需盯合成节点。
+- 隔离实验（别省这一步）：只把 `ici.usage` 补上 `COLOR_ATTACHMENT`（mpv 确实把它当颜色附件
+  用，少了就是 usage 说谎）**不能**修好（仍 43% 近黑像素）；改 barrier 才是根因。
+  `COLOR_ATTACHMENT` 位仍然保留（规范要求），但它不是这次花屏的原因。
+- 另外两处布局不动：`ensureRenderTarget()` 的建图清黑**以 GENERAL 收尾**（给 mpv 的状态），
+  建图时的 `UNDEFINED → TRANSFER_DST` 是合法的（新图，无内容可保）。
+- 回归面：三台都要看（**NVIDIA / RADV / ANV 行为不同**）。2026-12-14 实测：`.245`（ANV/Intel
+  HD 515）修复后 SDR 与 DV(`drm_prime[x2bgr10]`) 都干净；ally（RADV）无回归；本机
+  （NVIDIA）SDR 与 `VSR_HDR=hdr10` 强制的 HDR10（`fmt=64` = A2B10G10R10）都干净。
 
 ### SDR→HDR10 上变换（VFX TrueHDR，2026-10-18 落地，**默认关**）
 
@@ -769,6 +977,12 @@ OSD 以前是 `00:03:12 / 01:18:30`，现在与其它处一致（`3:12 / 1:18:30
   面板机制，`subIndex` 区分展开项）；RPC `set-rotate 0|90|270` / `get-rotate`。
 - ⚠ 旋转在 VFG **之前** → 横转竖会让 VFG 输入变成竖屏（如 720x1280）走慢路径
   （见插帧一节的竖屏实测），竖转横则相反。这是"VFX 之前旋转"的固有代价。
+- **非 CUDA 路径的旋转走 mpv `video-rotate`**（没有 CUDA 时链上没有 `vf_rot`）：
+  `PlayerViewModel::setRotMode()` 在 `!aiAvailable` 时设 `video-rotate`（不改滤镜链；
+  VO 采样时旋转，软/硬解帧都零拷贝，语义 = 菜单角度叠加文件 rotate 元数据）。
+  `video-rotate` 是 watch_later 选项 → `FILE_LOADED` 后强制重放
+  （`applyVideoRotate(true)`）；CUDA 路径在 `FILE_LOADED` 把它重置回 `no`，避免
+  watch_later 残留与 `vf_rot` 双重旋转。缩略图本来就使用同一选项。
 
 ### 3D 下的 VSR auto 倍率（2026-10-26，**按每眼算**）
 
@@ -980,6 +1194,18 @@ GPU 占用：1080p 每眼 SBS（VSR 直通）+ VFG×2 @60fps = **13%**（RTX 506
   `↑`/`↓`（音量 ±）、`Ctrl+←: Previous`、`Ctrl+→: Next`（中文“上一个/下一个”）。
   OSD panel 宽高按内容（`contentWidth` 在 Repeater delegate 内，不能放 root），
   左下/右眼两份 + 交叉视差不变。
+- **面板缩放基准 = 窗口高度（720p 设计基准，2026-12-15 用户定）**：3D 眼镜是**每眼全高**、
+  整窗常为 32:9，不能按普通 16:9 显示器的半屏宽度来排版。`StereoHotkeyHelp.qml` 用
+  `heightScale = root.height / 720`（QML 逻辑高度；QML 自动乘 DPR，因此物理面板尺寸
+  正比于物理窗口高度：1080p-tall 输出 = 720p 设计的 1.5× = 1080/720）。**不做宽度钳制**
+  （用户 2026-12-15 定：实际眼镜每眼宽度比测试用 16:9 显示器大得多，显示器只用来验证功能；
+  早期试过的 `fitScale` 已删）。
+  ⚠ **不要为此改两列布局、键列宽或选项间距**（用户明确反对；面板本来按 720p 两列设计）。
+  其它 3D OSD 面板（StereoMessage/StereoProgress/StereoVolume/Toast）已套用同一规则
+  （2026-12-15）：口径集中在 `Theme.osdScale(windowHeight)`（`Theme.osdDesignHeight = 720`），
+  每个 per-eye delegate 用 `Item { anchors.fill: parent; scale: Theme.osdScale(root.height);
+  transformOrigin: Item.Bottom }` 包住整块面板（面板/文字/底边距/±12 视差一起缩放）；
+  这些小面板（300×56 等）也不做宽度钳制。help 面板的视差也乘 `heightScale` 保持一致。
 - ⚠ **3D 快捷键帮助面板的 i18n 输入**：`StereoHotkeyHelp.qml` 不在 client 根目录的 `ui/*.qml`
   glob 里，`scripts/update-translations.sh` 已显式加入；否则 OSD 全部回退
   英文（2026-10-25 修）。当前 zh_CN OSD：热键/左右并排/上下/正常眼序/
@@ -1901,6 +2127,13 @@ popupOk, allowRepeat, helpKey}`：
 - RPC 热切换：`{"command":["command","vf-command","rife","fps","X"]}`、seek（socket `/tmp/vsr-player.sock`）
 - VSR 帧对截图（正式调试命令）：`vf-command @vsr dump-both <in.png>|<out.png>`——同一处理帧的 VSR 输入/输出双侧 PNG（mpv 自带 screenshot 只截 filter 后帧，不能截 VSR 输入）
 - 渲染节拍：`VSR_LOG_VIDEO=1` + stderr 时间戳；帧序列提取：untimed benchmark + each-frame 截图（暂停+截图不可靠，retained 旧帧）
+- ⚠ **`get-render-stats` / OSD 的 `rendered` 暂停后必为 0**（2026-12-14 自己踩了一次，误判成 bug）：
+  `pause` 属性观察器只要值翻转（暂停或恢复）就 `resetSegmentCounters()` → `renderedFrames_.store(0)`；
+  且 `notifyFrameRendered()` 在 `!playing_` 时**故意不计数**（暂停时 mpv 的 OSD 重绘/重复帧也
+  产生 `uf>0`，计数会与 `osd-msg1` 推送自激，实测每秒虚增 10 帧）。**要读计数必须播放中读**
+  （.245 实测：播放 6s→23、8s→42、一暂停→0）。`paint`/`updates`/`swaps` 不受影响。
+  另：`mpv_render_context_update()`（`vo_libmpv.c:472`）只读 `ctx->next_frame`、**不消费**，
+  所以 `requestRender()` 与 `updatePaintNode()` 各调一次不会互相偷帧 flag（曾经误以为会）。
 - **读回真实 OSD 文本**（无需截图/目检）：`--benchmark` 启动会调 `showOsd()` → OSD 文本被推给 mpv 的
   `osd-msg1`（普通模式只在 OSD 可见时推）→ `{"command":["get_property","osd-msg1"]}` 经 RPC 读回。
   2026-10-18 用它验证 OSD 标签 i18n（中文/英文标签一眼可见）
@@ -1979,6 +2212,18 @@ popupOk, allowRepeat, helpKey}`：
 - **客户端**：`PlayerViewModel::setEyeState(mode, layout, half)`（layout/half < 0 =
   保持当前值）；链串带 `@eye:eye:mode=…:layout=…:half=…` 初值；
   `syncVfOptions()` 与 `replayStereoMap()` 都会重放（**链重建抹运行期 vf-command**）。
+- **非 CUDA 路径的单眼输出**：没有 `vf_eye`，改用 mpv VO 的 `video-crop`（裁出左/右
+  或上/下半幅；官方文档明确支持 hwdec）＋ `video-aspect-override` 换算
+  （`PlayerViewModel::applyEyeCrop()` / `applyAspect()` 的 `eyeMode` 分支）：
+  - `full`：裁出的半幅就是源眼。`aspect=no` 不覆盖；用户选每眼比例 R 时整帧覆盖值
+    用 `R*2`（sbs）/`R*0.5`（tab），使裁后眼按 R 显示；
+  - `half`：源眼被压扁，整帧覆盖值用 `N*2`/`N*0.5`（N = 源整帧宽高比）；连 `no`
+    也要合成这个值才能还原眼画幅（CUDA 路径因 `vf_eye` 真拉伸，`no` 保持 `no`）；
+  - `applyEyeCrop()` 同样在 `FILE_LOADED` 强制重放（watch_later 会按文件存
+    `video-crop`）；`applyAspect()` 在 `setEyeState`/`setStereoMap` 里与 AI 可用性
+    无关地调用（非 CUDA 也需要 3D/单眼的每眼比例换算）；
+  - 缩略图单眼裁剪不再用 `aiAvailable_` 把关（`PreviewThumbnailer` 自己的 lavfi crop
+    与 AI 无关；之前非 CUDA 的缩略图不会跟随单眼）。
 - **UI**：右键菜单一级的「3D」小块 = 三条入口
   **输出方式**（关闭 / 眼镜 3D / 单眼 2D）、**片源格式**（左右·全/半、上下·全/半）、
   **输出选项**（左眼 / 右眼）；输出方式里第三项文案 = **2D 输出**（不是"单眼 2D"）。

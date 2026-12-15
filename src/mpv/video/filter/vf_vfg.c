@@ -769,6 +769,15 @@ static struct mp_image *vfg_make_output(struct mp_filter *f, struct priv *p,
     mp_image_sethwfmt(out, IMGFMT_CUDA, vfx_imgfmt_from_bits(out_bits));
     mp_image_params_guess_csp(&out->params);
     out->params.color = src->params.color;   // HDR 元数据（vf_vsr 同款）
+    // Dolby Vision input was reshaped by the stage_input() conversion; the
+    // output must not be DV-mapped again (and `src->params.repr.dovi` points
+    // into the input frame's buffer).
+    if (dovi_from_image(src)) {
+        out->params.repr.sys    = PL_COLOR_SYSTEM_RGB;
+        out->params.repr.levels = PL_COLOR_LEVELS_FULL;
+        out->params.repr.dovi   = NULL;
+        out->params.no_dovi     = true;
+    }
     out->params.p_w = src->params.p_w;       // 像素宽高比（aspect override）
     out->params.p_h = src->params.p_h;
     out->w = p->out_w;
@@ -831,7 +840,7 @@ static bool stage_input(struct mp_filter *f, struct priv *p,
                                  p->video_w, p->video_h,
                                  p->vfg.in_pixels[idx],
                                  p->vfg.in_pitch[idx],
-                                 p->cuda_stream)) {
+                                 p->cuda_stream, dovi_from_image(cur))) {
             MP_ERR(f, "vfg: yuv_to_rgba_convert failed\n");
             return false;
         }

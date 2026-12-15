@@ -226,6 +226,9 @@ sources = files(
     'video/decode/vd_lavc.c',
     'video/filter/refqueue.c',
     'video/filter/vf_format.c',
+    # Dolby Vision -> PQ/BT.2020 in software (no CUDA needed): used by
+    # AMD/Intel machines (no VFX chain) and by the seek-preview worker.
+    'video/filter/vf_dovi.c',
     'video/filter/vf_sub.c',
     # vf_vsr.c 不在这里：它和 VFX/CUDA 那批滤镜一起被下面的 -Dno_rtx 开关门控
     # （之前重复列在无条件清单里，no-rtx 构建仍会把它编进来 → 链接报 cuMemAlloc
@@ -1376,6 +1379,13 @@ if features['vulkan']
                      'video/out/vulkan/context.c',
                      'video/out/vulkan/utils.c',
                      'video/filter/vf_gpu_vulkan.c')
+    # Dolby Vision reshape on the GPU with a DMA-BUF output (zero copy into the
+    # VO on machines without CUDA). Unlike vf_hwup/vsr it must also exist in
+    # no-rtx builds, so it is gated on Vulkan only. vk_upload.c is the shared
+    # device/slot/export plumbing both this and vf_vkup are built on.
+    sources += files('video/filter/vf_dovi_vk.c',
+                     'video/filter/vf_vkup.c',
+                     'video/filter/vk_upload.c')
 endif
 
 if features['vulkan'] and features['android']
