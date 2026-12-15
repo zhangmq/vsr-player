@@ -10,6 +10,8 @@ NVIDIA Video Effects SDK 提供的全部能力都接进了 mpv 内的一条 GPU 
 - **HDR** —— 整条链端到端保持 **10-bit RGB10A2**（`cuda[x2bgr10]`），HDR 与 10-bit SDR 片源在
   进入 AI 环节之前不会被压成 8-bit；**HDR10 输出**在 HDR 内容遇到支持 HDR 的显示器时自动启用，
   **SDR→HDR10 上变换**（VFX TrueHDR，`vf_truehdr`）则放在一个需显式开启的开关后面
+- **Dolby Vision** —— Profile 5/8（以及 Profile 7 的 base layer）在滤镜链里 reshape 到
+  PQ/BT.2020，CUDA、Vulkan 与软件路径都支持
 - **冻结的遗留后端** —— RIFE（TensorRT）插帧（`vf_rife`）只作为**源码构建选项**保留
   （`-Dfruc_backend=rife`）：不提供预编译包，也不再继续开发
 
@@ -101,6 +103,21 @@ demux → decode → [deint] → [vf_hwup] → [vf_eye] → [vf_rot] → [vf_vsr
 在 Linux 上无法从 Qt 读取显示能力（`QRhiSwapChain::hdrInfo()` 是硬编码的默认值；`isFormatSupported()`
 只报告合成器整体的支持情况）。唯一可靠的来源是通过 `wp_color_management_v1` 拿到的 surface preferred
 描述（`gamut_area` / 传输函数）；读不到时，播放器会有意保持在 SDR。
+
+## Dolby Vision
+
+Dolby Vision 在进入 VO 之前就在我们的滤镜链里完成 reshape——mpv 的 `vo_gpu` 后端会无视 RPU。
+Profile 5/8 与 Profile 7 的 base layer 使用同一套数学；结果标记为 PQ/BT.2020 并清掉 RPU 映射，
+避免下游再次套用。Profile 7 的增强层不解码。
+
+- **CUDA** —— reshape 在现有的 YUV→RGB 转换里完成，不额外下载帧。
+- **Vulkan / AMD 与 Intel** —— `vf_dovi_vk` 把软件帧或 VAAPI 帧以 DMA-BUF 导入，用 libplacebo
+  完成 reshape，再导出一张 PQ/BT.2020 RGB10 的 DMA-BUF 交给 VO 直接采样。设备具备所需
+  DMA-BUF 扩展时按文件选用；否则落到 FFmpeg 的 libplacebo 链或 `vf_dovi`。
+- **软件回退** —— `vf_dovi` 在 CPU 上做同一套 reshape；GPU 探针失败时，预览缩略图也走它。
+
+链按文件选择：非 Dolby Vision 片源不会多挂一个软件滤镜，硬解帧因此保持在零拷贝路径上。旋转与
+单眼输出后 Dolby Vision 的映射也会保留。
 
 ## 自动缩放的 3D 片源
 
