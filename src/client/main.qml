@@ -370,6 +370,7 @@ Item {
             anchorTarget: bottomBar.speedBtn
             speed: viewModel.speed
             onSpeedAdjusted: function(v) { viewModel.setSpeed(v) }
+            onSpeedStep: function(dir) { viewModel.stepSpeed(dir) }
             onOpened: uiLayer.closeOtherPopups(speedPopup)
         }
 

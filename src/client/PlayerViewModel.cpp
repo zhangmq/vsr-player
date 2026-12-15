@@ -2309,6 +2309,13 @@ void PlayerViewModel::setSpeed(double speed) {
     mpv_->setPropertyDoubleAsync("speed", speed);
 }
 
+void PlayerViewModel::stepSpeed(int direction)
+{
+    if (direction == 0) return;
+    const double delta = direction > 0 ? 0.1 : -0.1;
+    setSpeed(std::round((speed_.load() + delta) * 100.0) / 100.0);
+}
+
 void PlayerViewModel::setFullscreen(bool fs) {
     if (fullscreen_ != fs) {
         fullscreen_ = fs;
