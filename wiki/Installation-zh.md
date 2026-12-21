@@ -47,7 +47,7 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 
 | | standard（薄包，约 7 MB） | full（自包含，约 86 MB） |
 |---|---|---|
-| 包内携带 | **薄包（约 7 MB）**：`vsr-player`、`mpv-vsr`、`libmpv.so.2`、两个 Wayland 辅助模块（`libvsr-color-feedback`、`libvsr-idle-wayland`）、`deps.manifest`（系统必须提供什么的可机读清单）、`dep-hints.sh`（按发行版给出安装指引）、`VSR-FFMPEG-MAJOR`（构建期 FFmpeg 主版本）、图标字体、翻译、许可证、桌面资源、`COMPONENTS.md` | 同样的内容 **+ 所有在发行版升级中真实出过问题的东西**：FFmpeg ×7、CUDA 运行时、Qt6（库 / 平台插件 / QML 模块）、光盘媒体栈、libplacebo 及其着色器栈、libmujs、libsndio |
+| 包内携带 | **薄包（约 7 MB）**：`vsr-player`、`mpv-vsr`、`libmpv.so.2`、`libdisplay-info.so.<N>`（EDID 解析）、两个 Wayland 辅助模块（`libvsr-color-feedback`、`libvsr-idle-wayland`）、`deps.manifest`（系统必须提供什么的可机读清单）、`dep-hints.sh`（按发行版给出安装指引）、`VSR-FFMPEG-MAJOR`（构建期 FFmpeg 主版本）、图标字体、翻译、许可证、桌面资源、`COMPONENTS.md` | 同样的内容 **+ 所有在发行版升级中真实出过问题的东西**：FFmpeg ×7、CUDA 运行时、Qt6（库 / 平台插件 / QML 模块）、光盘媒体栈、libplacebo 及其着色器栈、libmujs、libsndio |
 | 来自系统 | **其余全部**：FFmpeg 9.x（`libav*`，精确 soname 如 `libavcodec.so.63`，由 `deps.manifest` 校验）、CUDA 驱动/运行时、Vulkan loader、Wayland/X11 客户端库、音频栈（PipeWire/Pulse/ALSA/JACK）、媒体栈（libcdio/libdvd/libbluray）、libplacebo、libass、libarchive 等，以及 **Qt ≥ 6.12** | 只保留无法携带的 ABI：glibc/C++ 运行时、NVIDIA 驱动、Vulkan loader、DRM/GBM、X11/Wayland 客户端库、音频服务器库 |
 | VFX 运行时 | **从不打包**（NVIDIA 的 SLA 禁止再分发）—— `install.sh` 从 NVIDIA 索引下载，或你自行放到 `~/.local/lib/vsr-player/` | 同上 |
 | 适用 | 使用 FFmpeg 9.x 与 Qt ≥ 6.12 的滚动发行版（Arch/CachyOS/Fedora…） | Qt < 6.12 的发行版，或希望 Qt 自包含时 |

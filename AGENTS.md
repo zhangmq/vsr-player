@@ -738,6 +738,16 @@ Popup（窗口 overlay，按 `Popup.z` 排序）：
   争同一块区域，纯属噪音——现在统一 90，顺序由声明顺序决定。只有"全屏帮助"这种确实要压在所有 OSD
   之上的才单独给一层（100）。
 - 新增面板/浮层设 z 时，检查 tooltip 的 z 是否仍比它高。
+- **小窗口下的弹窗定位（2026-12-21 用户报"VFX 面板在小窗口跑出窗口/显示不全"）**：
+  `PopupBase.positionToTarget()` 的 x/y 必须夹在
+  `[screenMargin, parentSize - popupSize - screenMargin]`；上界不能小于下界（弹窗比窗口
+  大时只会钉在 margin 上，不能变成负数）。窗口 resize 或弹窗尺寸变化时要重新定位。
+  内容超过窗口时由具体弹窗负责：`QualityPopup`/`TrueHdrAdvancedPopup` 宽度按窗口收窄，
+  内容放进 `Flickable`（带 `ScrollBar`）滚动；`QualityPopup` 的按钮行用 `Flow` 自动换行。
+  不要假设窗口至少 360×640；正常尺寸下布局与位置保持原样。
+  ⚠ **自定义 `ScrollBar` 的 `contentItem` 后，Basic 样式自带的自动隐藏就失效了**（它写在
+  默认 `contentItem` 的 `opacity` 里）；必须显式写 `visible: size > 0 && size < 1.0`，
+  否则窗口够大时滚动条也一直可见（2026-12-21 用户报）。
 
 ### 渲染循环（Qt Quick）
 
@@ -1208,11 +1218,15 @@ GPU 占用：1080p 每眼 SBS（VSR 直通）+ VFG×2 @60fps = **13%**（RTX 506
   （用户 2026-12-15 定：实际眼镜每眼宽度比测试用 16:9 显示器大得多，显示器只用来验证功能；
   早期试过的 `fitScale` 已删）。
   ⚠ **不要为此改两列布局、键列宽或选项间距**（用户明确反对；面板本来按 720p 两列设计）。
-  其它 3D OSD 面板（StereoMessage/StereoProgress/StereoVolume/Toast）已套用同一规则
+  其它 3D OSD 面板（StereoMessage/StereoProgress/StereoVolume/Toast）的 **3D 实例** 套用同一规则
   （2026-12-15）：口径集中在 `Theme.osdScale(windowHeight)`（`Theme.osdDesignHeight = 720`），
   每个 per-eye delegate 用 `Item { anchors.fill: parent; scale: Theme.osdScale(root.height);
   transformOrigin: Item.Bottom }` 包住整块面板（面板/文字/底边距/±12 视差一起缩放）；
   这些小面板（300×56 等）也不做宽度钳制。help 面板的视差也乘 `heightScale` 保持一致。
+  ⚠ **只对 3D 生效（2026-12-21 用户纠正）**：StereoMessage/Toast/StereoVolume 同时用于普通
+  2D 播放，2D 实例不能乘高度缩放（保持 scale=1，沿用 Qt 的 DPI 缩放）。`StereoVolume` 拆成
+  `volumeOsd2d` / `volumeOsd3d` 两个实例；StereoMessage/Toast 按 `perEye` 条件决定是否缩放；
+  不要为了少一个实例把 2D 和 3D 合并回同一个实例。
 - ⚠ **3D 快捷键帮助面板的 i18n 输入**：`StereoHotkeyHelp.qml` 不在 client 根目录的 `ui/*.qml`
   glob 里，`scripts/update-translations.sh` 已显式加入；否则 OSD 全部回退
   英文（2026-10-25 修）。当前 zh_CN OSD：热键/左右并排/上下/正常眼序/
@@ -1896,12 +1910,13 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
 - **构建陷阱**：`build_mpv.sh` 输出被 grep 过滤，编译失败看不到——确认最后一行 "Done"；别 `cd build` 后还用相对路径；系统库升级（FFmpeg/Qt/TRT）后必须全量重建（soname 变更直接启动失败）。
 - **standard / full 分层（2026-10-26 用户定，已实现）**：`build_release.sh` 两个变体
   按"谁依赖系统库"切分，**不是按体积随意砍**：
-  - **standard（默认，6.3 MB tarball）**：只捆 `libmpv` + 光盘媒体栈（libcdio/libdvd/libbluray）
-    + 我们自己的 wayland 模块；**FFmpeg ×7、CUDA runtime（libnvrtc/builtins/cudart）、
-    Qt 一律用系统**。要求：系统 Qt ≥ 6.12、FFmpeg soname 与构建机一致（当前
+  - **standard（默认，薄包）**：只捆 `libmpv` + `libdisplay-info` + 我们自己的 wayland
+    模块（以及构建机 Qt 恰为 6.12.0 时的修复库）；**FFmpeg ×7、光盘媒体栈、
+    CUDA runtime（libnvrtc/builtins/cudart）、Qt 一律用系统**。要求：系统 Qt ≥ 6.12、FFmpeg soname 与构建机一致（当前
     `libavcodec.so.63` 等 7 个）、CUDA runtime 可解析（本机 `/opt/cuda`，已在
     `/etc/ld.so.conf.d/cuda.conf` 里）。适合滚动发行版用户（系统本来就是新的）。
-  - **full（~70 MB）**：在 standard 之上再捆 FFmpeg ×7 + CUDA runtime + 最小 Qt
+  - **full**：在 standard 之上再捆 FFmpeg ×7 + CUDA runtime + 最小 Qt + 光盘媒体栈
+    + libplacebo / libmujs / libsndio
     （库闭包 + 3 个平台插件 + wayland-* 插件 + `qml/QtQuick`(含 Controls/Dialogs/
     Layouts/Shapes)+`qml/QtQml`）；用户侧只需驱动 + Vulkan loader + 基础 C 运行库。
     面向 Qt < 6.12 / 老 FFmpeg / 无 CUDA toolkit 的发行版。**不对外分发**（按需构建）。
@@ -1931,8 +1946,15 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     | 会跳但**不能**改 NEEDED | `libnvrtc.so.13`（符号版本命名空间就是 soname） | 保持带版本；靠系统，跳了由 compat 链接兜底 |
     | soname=API 版本、跨版本会**静默**串 | `libplacebo.so.360`（`pl_log_create` 的 api_ver 在库里是 "historical, ignored currently"，`/usr/include/libplacebo/log.h:69`） | **两变体都捆**（含 shaderc/glslang/SPIRV-Tools/dovi 闭包） |
     | 记成**绝对路径** | `libmujs.so`（无 SONAME → NEEDED 写成 `/usr/lib/libmujs.so`） | **两变体都捆** + `rewrite-needed.py` 改成 basename |
+    | soname 随上游小版本跳、纯 CPU 小库 | `libdisplay-info.so.3 → .so.4`（2026-12-21 系统升级后 standard/full 都起不来） | **两变体都捆**（`build_release.sh` 4b4 从 libmpv NEEDED 推导 soname；~240 KB MIT） |
     | soname 长期稳定 | glibc / libX11 / libwayland / libcuda / libvulkan / `libQt6*.so.6` | 用系统（标准做法） |
     | soname 少见跳、无符号版本 | libass/libzimg/libluajit/librubberband/libuchardet/libsixel/libcaca | 用系统；真跳了 compat 链接兜底（它们无 VERNEED，改动安全） |
+  - **2026-12-21 libdisplay-info 事故**：系统滚动升级 `libdisplay-info 0.3.0 → 0.4.0`
+    （SONAME `.so.3 → .so.4`）后，已装的 0.8.3 `standard` 与 `full` 启动都报
+    `libdisplay-info.so.3: cannot open shared object file`（full 当时也把它归为系统库）。
+    重启不能恢复已被替换的 `.so.3`。修法 = 两变体都从 `libmpv` 的 NEEDED 推导 soname 并
+    捆进 `lib/vsr-player/`（`build_release.sh` 4b4），同时从 `ALLOW` 移除 `libdisplay-info`
+    以免以后又静默回落到系统库。它是纯 CPU 的 MIT 小库，没有驱动耦合，捆绑没有 ABI 冲突。
   - **为什么必须这么处理（引用）**：`DT_NEEDED` 记的是库的 **SONAME**
     （[Oracle: Recording a Shared Object Name](https://docs.oracle.com/cd/E19253-01/817-1984/6mhm7pl4u/index.html)、
     [Debian policy：库由 SONAME 标识](http://www.debian.org/doc/debian-policy/policy.pdf)），
@@ -1945,8 +1967,9 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     AppImage/manylinux 的 auditwheel）；发行版本身靠"soname 版本共存"（如 Ubuntu 的
     [libplacebo360](https://packages.ubuntu.com/search?lang=zh-tw&keywords=libplacebo360) 包）让不同代共享。
   - **发版规则与「组件版本表」（2026-10-26 用户定，已实现）**：
-    **标准版不带任何第三方依赖**（只带我们自己的产物：`libmpv.so.2` + 2 个
-    `libvsr-*.so`），**完整版（full）带全部依赖**（ffmpeg / CUDA / Qt / libplacebo
+    **标准版原则上不带第三方依赖**（只带我们自己的产物：`libmpv.so.2` + 2 个
+    `libvsr-*.so`；**例外**：2026-12-21 起 `libdisplay-info.so.<N>` 两变体都带），
+    **完整版（full）带全部依赖**（ffmpeg / CUDA / Qt / libplacebo
     及其 shader 栈 / libmujs / 光盘栈）。每次打包由 `scripts/gen-components.sh`
     从**产物本身**推导出 `COMPONENTS.md`（readelf NEEDED + 构建机解析结果，
     不是手写清单，所以不会过期）：

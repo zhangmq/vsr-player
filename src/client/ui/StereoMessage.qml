@@ -55,11 +55,11 @@ Item {
             width: root.perEye ? root.width / 2 : root.width
             height: root.height
 
-            // Scale the whole OSD (panel, text, margin and parallax offset)
-            // from the window height; see Theme.osdScale.
+            // Height scaling is for the 3D per-eye panels only; the 2D
+            // instance keeps Qt's normal DPI scaling (scale 1).
             Item {
                 anchors.fill: parent
-                scale: Theme.osdScale(root.height)
+                scale: root.perEye ? Theme.osdScale(root.height) : 1
                 transformOrigin: Item.Bottom
 
                 Rectangle {

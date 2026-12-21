@@ -784,12 +784,12 @@
         <translation>清空播放列表</translation>
     </message>
     <message>
-        <location filename="../ui/PlaylistPanel.qml" line="166"/>
+        <location filename="../ui/PlaylistPanel.qml" line="167"/>
         <source> (empty folder)</source>
         <translation>（空文件夹）</translation>
     </message>
     <message>
-        <location filename="../ui/PlaylistPanel.qml" line="167"/>
+        <location filename="../ui/PlaylistPanel.qml" line="168"/>
         <source> (unplayable)</source>
         <translation>（无法播放）</translation>
     </message>
@@ -797,92 +797,92 @@
 <context>
     <name>QualityPopup</name>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="23"/>
-        <location filename="../ui/QualityPopup.qml" line="36"/>
+        <location filename="../ui/QualityPopup.qml" line="32"/>
+        <location filename="../ui/QualityPopup.qml" line="45"/>
         <source>Off</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="24"/>
+        <location filename="../ui/QualityPopup.qml" line="33"/>
         <source>Auto</source>
         <translation>自动</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="25"/>
+        <location filename="../ui/QualityPopup.qml" line="34"/>
         <source>2×</source>
         <translation>2×</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="26"/>
+        <location filename="../ui/QualityPopup.qml" line="35"/>
         <source>3×</source>
         <translation>3×</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="27"/>
+        <location filename="../ui/QualityPopup.qml" line="36"/>
         <source>4×</source>
         <translation>4×</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="30"/>
-        <location filename="../ui/QualityPopup.qml" line="37"/>
+        <location filename="../ui/QualityPopup.qml" line="39"/>
+        <location filename="../ui/QualityPopup.qml" line="46"/>
         <source>Low</source>
         <translation>低</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="31"/>
-        <location filename="../ui/QualityPopup.qml" line="38"/>
+        <location filename="../ui/QualityPopup.qml" line="40"/>
+        <location filename="../ui/QualityPopup.qml" line="47"/>
         <source>Medium</source>
         <translation>中</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="32"/>
-        <location filename="../ui/QualityPopup.qml" line="39"/>
+        <location filename="../ui/QualityPopup.qml" line="41"/>
+        <location filename="../ui/QualityPopup.qml" line="48"/>
         <source>High</source>
         <translation>高</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="33"/>
-        <location filename="../ui/QualityPopup.qml" line="40"/>
+        <location filename="../ui/QualityPopup.qml" line="42"/>
+        <location filename="../ui/QualityPopup.qml" line="49"/>
         <source>Ultra</source>
         <translation>超高</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="75"/>
+        <location filename="../ui/QualityPopup.qml" line="104"/>
         <source>Scale</source>
         <translation>缩放</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="96"/>
+        <location filename="../ui/QualityPopup.qml" line="125"/>
         <source>Upscale quality</source>
         <translation>超分质量</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="117"/>
+        <location filename="../ui/QualityPopup.qml" line="146"/>
         <source>Force denoise (active when scale=1)</source>
         <translation>强制降噪（scale=1时生效）</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="138"/>
+        <location filename="../ui/QualityPopup.qml" line="167"/>
         <source>Frame interpolation</source>
         <translation>帧插值</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="164"/>
+        <location filename="../ui/QualityPopup.qml" line="193"/>
         <source>Interpolation quality</source>
         <translation>插帧质量</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="191"/>
+        <location filename="../ui/QualityPopup.qml" line="220"/>
         <source>Max interpolation frame rate</source>
         <translation>插帧最大帧率</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="219"/>
+        <location filename="../ui/QualityPopup.qml" line="248"/>
         <source>SDR → HDR10</source>
         <translation>SDR → HDR10</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="235"/>
+        <location filename="../ui/QualityPopup.qml" line="264"/>
         <source>Advanced</source>
         <translation>高级</translation>
     </message>
@@ -1107,47 +1107,47 @@
 <context>
     <name>TrueHdrAdvancedPopup</name>
     <message>
-        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="57"/>
+        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="89"/>
         <source>SDR → HDR10</source>
         <translation>SDR → HDR10</translation>
     </message>
     <message>
-        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="66"/>
+        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="98"/>
         <source>Target peak (Luminance)</source>
         <translation>目标峰值（亮度）</translation>
     </message>
     <message>
-        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="71"/>
+        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="103"/>
         <source>Auto</source>
         <translation>自动</translation>
     </message>
     <message>
-        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="72"/>
+        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="104"/>
         <source>Manual</source>
         <translation>手动</translation>
     </message>
     <message>
-        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="82"/>
+        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="114"/>
         <source> nit</source>
         <translation> nit</translation>
     </message>
     <message>
-        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="94"/>
+        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="126"/>
         <source>Saturation</source>
         <translation>饱和度</translation>
     </message>
     <message>
-        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="103"/>
+        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="135"/>
         <source>Contrast</source>
         <translation>对比度</translation>
     </message>
     <message>
-        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="112"/>
+        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="144"/>
         <source>Middle gray</source>
         <translation>中灰</translation>
     </message>
     <message>
-        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="125"/>
+        <location filename="../ui/TrueHdrAdvancedPopup.qml" line="157"/>
         <source>Debanding</source>
         <translation>抗色带</translation>
     </message>
@@ -1233,7 +1233,7 @@
         <translation>蓝光镜像 (*.iso)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="830"/>
+        <location filename="../main.qml" line="841"/>
         <source>请戴上眼镜观看</source>
         <translation>请戴上眼镜观看</translation>
     </message>

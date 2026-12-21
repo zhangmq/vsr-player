@@ -18,6 +18,7 @@
 #   ├── mpv-vsr               # CLI 二进制（RPATH 同款）
 #   ├── lib/vsr-player/       # 安装 → ~/.local/lib/vsr-player/（与 VFX 汇合）
 #   │   ├── libmpv.so.2       #    libmpv + 闭包捆绑依赖（RPATH 同款）
+#   │   ├── libdisplay-info.so.<N>  # 两个变体都带（EDID 解析；见 4b4）
 #   │   ├── deps.manifest     #    完整系统依赖清单（standard 的"不符合就不能用"契约）
 #   │   ├── VSR-FFMPEG-MAJOR   #    构建期 FFmpeg 主版本（install.sh 的跨 major 告警）
 #   │   ├── 光盘媒体栈         #    libcdio*/libdvd*/libbluray（cdda/蓝光/ISO）· 仅 full
@@ -41,14 +42,16 @@ PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_ROOT"
 
 # ── 变体 + 插帧后端 ──────────────────────────────────────────────────
-# standard（默认）：薄包。只带 libmpv + 两个修补过的 Qt 库 + 两个 Wayland 模块；
-#                   **所有系统级依赖一律由系统提供**（FFmpeg/CUDA/Qt/光盘栈/libplacebo/
+# standard（默认）：薄包。只带 libmpv + libdisplay-info + 两个修补过的 Qt 库
+#                   + 两个 Wayland 模块；
+#                   **其余系统级依赖一律由系统提供**（FFmpeg/CUDA/Qt/光盘栈/libplacebo/
 #                   libsndio…），并把完整依赖清单写进 lib/vsr-player/deps.manifest。
 #                   契约：清单里任一项在目标系统解析不到 → install.sh 明确失败
 #                   （"不符合就不能用"），不做静默降级。
 # full：额外捆绑 FFmpeg ×7 + CUDA runtime（libnvrtc/builtins/cudart）+ 最小 Qt
 #       + 光盘媒体栈 + libplacebo（含 shader 栈）+ libmujs + libsndio ——
-#       即"已知会因发行版升级而坏"的那批；驱动/Vulkan/音频会话/X11/Wayland
+#       即"已知会因发行版升级而坏"的那批（libdisplay-info 两变体都带，见 4b4）；
+#       驱动/Vulkan/音频会话/X11/Wayland
 #       这些系统级 ABI 仍由系统提供。VFX SDK 两个变体都**不捆**（NVIDIA 许可禁止）。
 # 依赖收集 = 传递闭包 + 系统白名单：非白名单的 NEEDED 自动捆绑，
 # 因此系统 soname 升级（如 libcdio .so.19→.so.21）不会漏收。
@@ -354,6 +357,17 @@ if [ "$VARIANT" = full ] && [ -n "$SNDIO_SO" ]; then
     echo "  ✓ $SNDIO_SO（音频后端，SONAME 易变）"
 fi
 
+# 4b4. libdisplay-info: direct libmpv dependency, pure-CPU EDID parser (~240 KB,
+# MIT, no driver coupling). Its SONAME went .so.3 -> .so.4 on 2026-12-21 and
+# broke every installed standard and full package at the dynamic loader because
+# both relied on the system copy. Carry it in both variants and derive the
+# SONAME from NEEDED so the next bump is followed automatically.
+DISPLAY_INFO_SO="$(needed_of "$LIB/libmpv.so.2" | grep -E '^libdisplay-info\.so\.[0-9]+$' | head -1)"
+if [ -n "$DISPLAY_INFO_SO" ]; then
+    collect "$DISPLAY_INFO_SO" /usr/lib >/dev/null
+    echo "  ✓ $DISPLAY_INFO_SO（EDID 解析，两变体都携带）"
+fi
+
 # libmujs has no SONAME, so linking records the absolute /usr/lib/libmujs.so.
 # Rewrite that to a bare filename in both variants: full resolves the bundled
 # copy through the $ORIGIN RPATH, standard resolves the system copy through the
@@ -407,7 +421,7 @@ fi
 #     白名单 = 由系统/驱动提供：glibc 家族、驱动、Vulkan/图形/输入、字体栈、
 #     音频后端、系统服务、压缩/加密基础库，以及 FFmpeg 的可选编解码依赖。
 ALLOW='ld-linux|libc\.so|libm\.so|libpthread|libdl\.so|librt\.so|libgcc_s|libmvec|libresolv|libutil|libnsl'
-ALLOW+='|libcuda|libnvidia|libvulkan|libX|libxcb|libwayland|libxkbcommon|libEGL|libGL|libGLX|libgbm|libdrm|libdisplay-info|libpciaccess|libv4l'
+ALLOW+='|libcuda|libnvidia|libvulkan|libX|libxcb|libwayland|libxkbcommon|libEGL|libGL|libGLX|libgbm|libdrm|libpciaccess|libv4l'
 ALLOW+='|libasound|libpulse|libpipewire|libjack|libsndio|libopenal|libSDL|libdecor'
 ALLOW+='|libdbus|libsystemd|libselinux|libudev|libcap|libacl|libattr|libproxy|libpxbackend'
 ALLOW+='|libfontconfig|libfreetype|libharfbuzz|libicu|libxml2|libexpat|libz\.so|libbz2|libpng|libbrotli|libgraphite|libfribidi|libthai|libdatrie|libsharpyuv'
