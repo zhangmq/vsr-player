@@ -738,6 +738,16 @@ Popup（窗口 overlay，按 `Popup.z` 排序）：
   争同一块区域，纯属噪音——现在统一 90，顺序由声明顺序决定。只有"全屏帮助"这种确实要压在所有 OSD
   之上的才单独给一层（100）。
 - 新增面板/浮层设 z 时，检查 tooltip 的 z 是否仍比它高。
+- **小窗口下的弹窗定位（2026-12-21 用户报"VFX 面板在小窗口跑出窗口/显示不全"）**：
+  `PopupBase.positionToTarget()` 的 x/y 必须夹在
+  `[screenMargin, parentSize - popupSize - screenMargin]`；上界不能小于下界（弹窗比窗口
+  大时只会钉在 margin 上，不能变成负数）。窗口 resize 或弹窗尺寸变化时要重新定位。
+  内容超过窗口时由具体弹窗负责：`QualityPopup`/`TrueHdrAdvancedPopup` 宽度按窗口收窄，
+  内容放进 `Flickable`（带 `ScrollBar`）滚动；`QualityPopup` 的按钮行用 `Flow` 自动换行。
+  不要假设窗口至少 360×640；正常尺寸下布局与位置保持原样。
+  ⚠ **自定义 `ScrollBar` 的 `contentItem` 后，Basic 样式自带的自动隐藏就失效了**（它写在
+  默认 `contentItem` 的 `opacity` 里）；必须显式写 `visible: size > 0 && size < 1.0`，
+  否则窗口够大时滚动条也一直可见（2026-12-21 用户报）。
 
 ### 渲染循环（Qt Quick）
 
@@ -853,6 +863,14 @@ OSD 以前是 `00:03:12 / 01:18:30`，现在与其它处一致（`3:12 / 1:18:30
 - **播放列表面板"空白"根因与修法（2026-10-21）**：`PlaylistPanel` 是 `Drawer`（Popup）。关闭时 popup 内容从场景树摘除；**关闭期间**播放列表增删（换片/追加/目录展开）后，ListView 的 delegate 保持旧几何（实测 120→20 条重开后 delegate y 仍是 4326..4872，而 contentHeight=840）→ 视口内没有任何条目 = 面板空白，且**不自愈**（第一次滚轮才跳回）。修法：ListView 放进 `Loader`，`onOpened` 创建 / `onClosed` 销毁（每次打开都是全新布局）；另加 `clampScroll()`（`contentHeight/height/count` 变化时 `Qt.callLater` 夹 contentY，`boundsBehavior: StopAtBounds`）与滚轮 handler 对**全部** wheel 帧 `accept`、写入前 `cancelFlick()`（避免手写 contentY 与 Flickable 的 wheel flick 两套滚动互相打断）。验证：修复前重开截图为空，修复后显示 20 条；120 条滚到底 contentY=4368、末条 120 可见。新 ListView 全新建局 → 每次打开都会重建；`onLoaded` 里 `positionViewAtIndex(currentIndex, ListView.Center)` 把当前播放条目居中（实测 index 61/120 → contentY=2205，前后各 ~16 条可见），无 current（`currentIndex<0`）时回到顶部。
 - **两个拖放区（2026-10-21 确认）**：A = 窗口级 `DropArea`（`main.qml`）→ mode 0，**完全重置**播放列表（首条 replace 播放、其余 append 排队）；B = `PlaylistPanel` 的 `DropArea` → mode 1，**追加**（不打断当前播放）。面板打开时 B 在 popup overlay（`QQuickOverlay` 是 contentItem 的子项、创建在 QML 根之后）里叠在 A 之上，Qt 的拖放投递按 `paintOrderChildItems()` **从上到下找第一个接受者**（`qquickdeliveryagent.cpp: deliverDragEvent`），所以两个区不会同时触发。**追加目录**同样走 mpv 原生语义：`loadfile <dir> append` 只留一个目录条目、点击才展开（实测：追加后列表 = `[/tmp/vsr-dir-test]`，点击 → 4 条目并播放首条）。
   菜单侧同语义（2026-10-21）：右键菜单 = "Add files to playlist"（FileDialog mode 1）+ "Add folder to playlist"（FolderDialog mode 1，同一 `folderDialog` 实例靠 `mode` 属性区分标题与 `onAccepted`）；"打开文件/文件夹"仍分开（平台对话框不能同时选文件与目录），但两者与追加共用 `openFiles` 单一入口，目录路径一律交给 mpv。
+
+### 设置与按文件记忆（2026-12-22）
+
+- **全局 QSettings**（`~/.config/vsr-player/vsr-player.conf`）：VFX/TrueHDR 参数、`loopMode`、`aspect`、`deintMode`、`rotMode`、`volume`、`discMenuBoot`、界面开关、`stereoScreen`/`stereoOutput` 等。**`speed` 不再持久化**（session-only；启动默认 1.0，`-- --speed` 可作初始值），旧 `speed` 键启动时删除。**`volume` 是全局**，退出/音量弹窗关闭时保存。
+- **`watch_later` 只记位置**：`MpvController` 设置 `watch-later-options=start`；其余 per-file 选项（volume/speed/edition/aid/vid/sid/sub-delay/sub-visibility/deinterlace/aspect/rotate/crop…）不再由 mpv 读写。旧 watch_later 文件里的非 `start` 选项在 `PlayerViewModel::loadSettings()` 启动迁移时剥掉（保留 `start=` 和注释/redirect 行）——mpv 读取旧文件时不会按新列表过滤，不迁移会在升级后第一次播放被旧值覆盖。
+- **按文件记忆 = `track-memory.json`**（LRU 10）：`aid/vid/sid`、外部字幕 `subs/sel`、`subVisible`、`subDelay`、`audioDelay`、手动网络流 `edition`。`subVisible` 现在真的保存/恢复（之前只存在 watch_later 且注释与实现不符）；`edition` 只记网络流手动选择（自动流不记；光盘 title 不持久化，保持 disc-menu 启动策略）。`clearSubtitleMemory()` 走 `trackMem_`/JSON，不再碰旧 QSettings 键。
+- **`blurayDevice` 删除**：v0.5.0 遗留的全局兜底（只读不写）；当前 ISO 直接交给 mpv 展开、条目 URL 自带设备，不再兼容旧裸 `bd://` 快照。
+- **`volume` 的全局语义**：`watch_later` 不再存 volume，mpv 不会按文件覆盖；`onFileLoaded` 仍用 mpv 实际音量同步 `requestedVolume_`（兼容 `-- --volume`）。
 
 ### 无参数启动"概率性自动播放"（2026-11-15 报告 + 当天定位并修复）
 
@@ -984,9 +1002,9 @@ OSD 以前是 `00:03:12 / 01:18:30`，现在与其它处一致（`3:12 / 1:18:30
 - **非 CUDA 路径的旋转走 mpv `video-rotate`**（没有 CUDA 时链上没有 `vf_rot`）：
   `PlayerViewModel::setRotMode()` 在 `!aiAvailable` 时设 `video-rotate`（不改滤镜链；
   VO 采样时旋转，软/硬解帧都零拷贝，语义 = 菜单角度叠加文件 rotate 元数据）。
-  `video-rotate` 是 watch_later 选项 → `FILE_LOADED` 后强制重放
-  （`applyVideoRotate(true)`）；CUDA 路径在 `FILE_LOADED` 把它重置回 `no`，避免
-  watch_later 残留与 `vf_rot` 双重旋转。缩略图本来就使用同一选项。
+  `FILE_LOADED` 后强制重放（`applyVideoRotate(true)`）以保证全局旋转生效；
+  CUDA 路径在 `FILE_LOADED`
+  把它重置回 `no`，避免 `vf_rot` 与显示层旋转叠加。缩略图本来就使用同一选项。
 
 ### 3D 下的 VSR auto 倍率（2026-10-26，**按每眼算**）
 
@@ -1208,11 +1226,15 @@ GPU 占用：1080p 每眼 SBS（VSR 直通）+ VFG×2 @60fps = **13%**（RTX 506
   （用户 2026-12-15 定：实际眼镜每眼宽度比测试用 16:9 显示器大得多，显示器只用来验证功能；
   早期试过的 `fitScale` 已删）。
   ⚠ **不要为此改两列布局、键列宽或选项间距**（用户明确反对；面板本来按 720p 两列设计）。
-  其它 3D OSD 面板（StereoMessage/StereoProgress/StereoVolume/Toast）已套用同一规则
+  其它 3D OSD 面板（StereoMessage/StereoProgress/StereoVolume/Toast）的 **3D 实例** 套用同一规则
   （2026-12-15）：口径集中在 `Theme.osdScale(windowHeight)`（`Theme.osdDesignHeight = 720`），
   每个 per-eye delegate 用 `Item { anchors.fill: parent; scale: Theme.osdScale(root.height);
   transformOrigin: Item.Bottom }` 包住整块面板（面板/文字/底边距/±12 视差一起缩放）；
   这些小面板（300×56 等）也不做宽度钳制。help 面板的视差也乘 `heightScale` 保持一致。
+  ⚠ **只对 3D 生效（2026-12-21 用户纠正）**：StereoMessage/Toast/StereoVolume 同时用于普通
+  2D 播放，2D 实例不能乘高度缩放（保持 scale=1，沿用 Qt 的 DPI 缩放）。`StereoVolume` 拆成
+  `volumeOsd2d` / `volumeOsd3d` 两个实例；StereoMessage/Toast 按 `perEye` 条件决定是否缩放；
+  不要为了少一个实例把 2D 和 3D 合并回同一个实例。
 - ⚠ **3D 快捷键帮助面板的 i18n 输入**：`StereoHotkeyHelp.qml` 不在 client 根目录的 `ui/*.qml`
   glob 里，`scripts/update-translations.sh` 已显式加入；否则 OSD 全部回退
   英文（2026-10-25 修）。当前 zh_CN OSD：热键/左右并排/上下/正常眼序/
@@ -1502,8 +1524,9 @@ RPC：`preview <png> <秒>`、`get-preview-state`、`get-chapters`、`get|set-pr
 **mpv 怎么做的**（全部在它的输出链里，**不经过 `--vf`**）：
 
 - 选项 `--deinterlace=no|yes|auto`（默认 **no**）+ `--deinterlace-field-parity=tff|bff|auto`
-  （`options/options.c:467` 的 `filter_conf`）；同时列在 `watch_later_options`
-  （`options/options.c:1174`）→ **按文件记忆**。
+  （`options/options.c:467` 的 `filter_conf`）。mpv 默认还把它列在 `watch_later_options`，
+  但本项目把 `watch-later-options` 收窄为 `start`，所以 `deinterlace` 只由全局设置控制，
+  并在 `FILE_LOADED` 重放。
 - 实现 = 输出链里固定的 `deint` **pre-filter 节点**（`filters/f_auto_filters.c:56`，
   插入点 `filters/f_output_chain.c:705`）。链序 `pre_filters(userdeint) →
   user_filters(--vf) → post_filters(autorotate)`，即
@@ -1565,8 +1588,7 @@ reason=max-fps` 是**正常现象**（59.94 × 2 > 60），不是插帧坏掉。
     点面板的响应会晚一帧（popupItem 尺寸在开面板当帧还是旧值），测试里
     等 0.15–0.2 s 再断言。
 - 时机：`loadSettings()` 读 `deintMode`（夹 0..2）→ `applyPlaybackSettings()` 下发 →
-  **`FILE_LOADED` 里再下发一次**（mpv 把 `deinterlace` 记进 watch_later，换片时会
-  用该文件上次的值复位，全局开关必须盖回去）。`-- --deinterlace=no|yes|auto`
+  **`FILE_LOADED` 里再下发一次**（换片/链重建后保证全局开关生效）。`-- --deinterlace=no|yes|auto`
   优先于持久化值（本会话生效、不写回设置），见 `main.cpp` 的 passthrough 解析。
 - 实测（合成的 25i TFF h264，1280×720；另一个 1080p59.94 逐行素材）：
   `no` → `deinterlace-active=no`、帧率 25（VFG×2→50）；`auto`/`yes` → active=yes、
@@ -1631,7 +1653,9 @@ reason=max-fps` 是**正常现象**（59.94 × 2 > 60），不是插帧坏掉。
   `demuxer-cache-state/underrun`。`container-fps` 未知时性能路径不触发（仅测试覆盖
   `VSR_NETWORK_LOW_FPS_THRESHOLD` 可强制）。`VSR_NETWORK_AUTO_DOWNGRADE=1` 仅启动时强制
   开启。
-- 手动选 edition 只 pin 当前文件；换文件复位自动模式。Tracks → Network stream 顶部
+- 手动选 edition 按文件记在 `track-memory.json`（只记网络流手动选择，自动流不记）；
+  换到别的文件复位自动模式；光盘 title 不持久化（保持 disc-menu 启动策略）。
+  Tracks → Network stream 顶部
   “Automatic stream” 恢复自动；自动模式下当前流不勾选，右侧标 `Current`。
 - yt-dlp 2026.12.12 的 YouTube EJS 解析默认只启用 Deno；只有 Node 的机器需在
   `~/.config/yt-dlp/config` 写 `--js-runtimes node`（Node ≥22）。缺 runtime 的现象是
@@ -1896,12 +1920,13 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
 - **构建陷阱**：`build_mpv.sh` 输出被 grep 过滤，编译失败看不到——确认最后一行 "Done"；别 `cd build` 后还用相对路径；系统库升级（FFmpeg/Qt/TRT）后必须全量重建（soname 变更直接启动失败）。
 - **standard / full 分层（2026-10-26 用户定，已实现）**：`build_release.sh` 两个变体
   按"谁依赖系统库"切分，**不是按体积随意砍**：
-  - **standard（默认，6.3 MB tarball）**：只捆 `libmpv` + 光盘媒体栈（libcdio/libdvd/libbluray）
-    + 我们自己的 wayland 模块；**FFmpeg ×7、CUDA runtime（libnvrtc/builtins/cudart）、
-    Qt 一律用系统**。要求：系统 Qt ≥ 6.12、FFmpeg soname 与构建机一致（当前
+  - **standard（默认，薄包）**：只捆 `libmpv` + `libdisplay-info` + 我们自己的 wayland
+    模块（以及构建机 Qt 恰为 6.12.0 时的修复库）；**FFmpeg ×7、光盘媒体栈、
+    CUDA runtime（libnvrtc/builtins/cudart）、Qt 一律用系统**。要求：系统 Qt ≥ 6.12、FFmpeg soname 与构建机一致（当前
     `libavcodec.so.63` 等 7 个）、CUDA runtime 可解析（本机 `/opt/cuda`，已在
     `/etc/ld.so.conf.d/cuda.conf` 里）。适合滚动发行版用户（系统本来就是新的）。
-  - **full（~70 MB）**：在 standard 之上再捆 FFmpeg ×7 + CUDA runtime + 最小 Qt
+  - **full**：在 standard 之上再捆 FFmpeg ×7 + CUDA runtime + 最小 Qt + 光盘媒体栈
+    + libplacebo / libmujs / libsndio
     （库闭包 + 3 个平台插件 + wayland-* 插件 + `qml/QtQuick`(含 Controls/Dialogs/
     Layouts/Shapes)+`qml/QtQml`）；用户侧只需驱动 + Vulkan loader + 基础 C 运行库。
     面向 Qt < 6.12 / 老 FFmpeg / 无 CUDA toolkit 的发行版。**不对外分发**（按需构建）。
@@ -1931,8 +1956,15 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     | 会跳但**不能**改 NEEDED | `libnvrtc.so.13`（符号版本命名空间就是 soname） | 保持带版本；靠系统，跳了由 compat 链接兜底 |
     | soname=API 版本、跨版本会**静默**串 | `libplacebo.so.360`（`pl_log_create` 的 api_ver 在库里是 "historical, ignored currently"，`/usr/include/libplacebo/log.h:69`） | **两变体都捆**（含 shaderc/glslang/SPIRV-Tools/dovi 闭包） |
     | 记成**绝对路径** | `libmujs.so`（无 SONAME → NEEDED 写成 `/usr/lib/libmujs.so`） | **两变体都捆** + `rewrite-needed.py` 改成 basename |
+    | soname 随上游小版本跳、纯 CPU 小库 | `libdisplay-info.so.3 → .so.4`（2026-12-21 系统升级后 standard/full 都起不来） | **两变体都捆**（`build_release.sh` 4b4 从 libmpv NEEDED 推导 soname；~240 KB MIT） |
     | soname 长期稳定 | glibc / libX11 / libwayland / libcuda / libvulkan / `libQt6*.so.6` | 用系统（标准做法） |
     | soname 少见跳、无符号版本 | libass/libzimg/libluajit/librubberband/libuchardet/libsixel/libcaca | 用系统；真跳了 compat 链接兜底（它们无 VERNEED，改动安全） |
+  - **2026-12-21 libdisplay-info 事故**：系统滚动升级 `libdisplay-info 0.3.0 → 0.4.0`
+    （SONAME `.so.3 → .so.4`）后，已装的 0.8.3 `standard` 与 `full` 启动都报
+    `libdisplay-info.so.3: cannot open shared object file`（full 当时也把它归为系统库）。
+    重启不能恢复已被替换的 `.so.3`。修法 = 两变体都从 `libmpv` 的 NEEDED 推导 soname 并
+    捆进 `lib/vsr-player/`（`build_release.sh` 4b4），同时从 `ALLOW` 移除 `libdisplay-info`
+    以免以后又静默回落到系统库。它是纯 CPU 的 MIT 小库，没有驱动耦合，捆绑没有 ABI 冲突。
   - **为什么必须这么处理（引用）**：`DT_NEEDED` 记的是库的 **SONAME**
     （[Oracle: Recording a Shared Object Name](https://docs.oracle.com/cd/E19253-01/817-1984/6mhm7pl4u/index.html)、
     [Debian policy：库由 SONAME 标识](http://www.debian.org/doc/debian-policy/policy.pdf)），
@@ -1945,8 +1977,9 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     AppImage/manylinux 的 auditwheel）；发行版本身靠"soname 版本共存"（如 Ubuntu 的
     [libplacebo360](https://packages.ubuntu.com/search?lang=zh-tw&keywords=libplacebo360) 包）让不同代共享。
   - **发版规则与「组件版本表」（2026-10-26 用户定，已实现）**：
-    **标准版不带任何第三方依赖**（只带我们自己的产物：`libmpv.so.2` + 2 个
-    `libvsr-*.so`），**完整版（full）带全部依赖**（ffmpeg / CUDA / Qt / libplacebo
+    **标准版原则上不带第三方依赖**（只带我们自己的产物：`libmpv.so.2` + 2 个
+    `libvsr-*.so`；**例外**：2026-12-21 起 `libdisplay-info.so.<N>` 两变体都带），
+    **完整版（full）带全部依赖**（ffmpeg / CUDA / Qt / libplacebo
     及其 shader 栈 / libmujs / 光盘栈）。每次打包由 `scripts/gen-components.sh`
     从**产物本身**推导出 `COMPONENTS.md`（readelf NEEDED + 构建机解析结果，
     不是手写清单，所以不会过期）：
@@ -2264,8 +2297,8 @@ popupOk, allowRepeat, helpKey}`：
     用 `R*2`（sbs）/`R*0.5`（tab），使裁后眼按 R 显示；
   - `half`：源眼被压扁，整帧覆盖值用 `N*2`/`N*0.5`（N = 源整帧宽高比）；连 `no`
     也要合成这个值才能还原眼画幅（CUDA 路径因 `vf_eye` 真拉伸，`no` 保持 `no`）；
-  - `applyEyeCrop()` 同样在 `FILE_LOADED` 强制重放（watch_later 会按文件存
-    `video-crop`）；`applyAspect()` 在 `setEyeState`/`setStereoMap` 里与 AI 可用性
+  - `applyEyeCrop()` 同样在 `FILE_LOADED` 强制重放，保证换片后每眼裁剪生效；
+    `applyAspect()` 在 `setEyeState`/`setStereoMap` 里与 AI 可用性
     无关地调用（非 CUDA 也需要 3D/单眼的每眼比例换算）；
   - 缩略图单眼裁剪不再用 `aiAvailable_` 把关（`PreviewThumbnailer` 自己的 lavfi crop
     与 AI 无关；之前非 CUDA 的缩略图不会跟随单眼）。

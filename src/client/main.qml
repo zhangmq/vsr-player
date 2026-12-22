@@ -768,13 +768,24 @@ Item {
     }
 
 
-    // 音量提示：独立于 3D 快捷键帮助面板。只在**快捷键**改音量时出现
-    //（视 trigger 源是 volumeNudged，UI 滑杆拖动不弹）；3D 左右眼各一份。
+    // Volume OSD: separate from the 3D hotkey help panel and only shown for
+    // keyboard volume changes (volumeNudged). 2D and 3D use separate instances;
+    // only the 3D instance scales with the window height.
     StereoVolume {
-        id: volumeOsd
+        id: volumeOsd2d
         anchors.fill: parent
         z: 90
-        active: !controlMode
+        active: !controlMode && !stereo.active
+        perEye: false
+        volume: viewModel.volume
+        muted: viewModel.muted
+    }
+    StereoVolume {
+        id: volumeOsd3d
+        anchors.fill: parent
+        z: 90
+        active: !controlMode && stereo.active
+        perEye: true
         volume: viewModel.volume
         muted: viewModel.muted
     }

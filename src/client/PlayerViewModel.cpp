@@ -52,6 +52,58 @@ int64_t steadyNowMs() {
                std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+/// Older versions let mpv write its full default watch-later option list. Those
+/// files are read by mpv even after `--watch-later-options=start`, so strip the
+/// stale options once and keep only the resume position (plus comments used by
+/// mpv's redirect entries). Position memory stays with mpv; all other per-file
+/// state lives in track-memory.json.
+static void migrateLegacyWatchLaterFiles() {
+    const std::string dir = MpvController::watchLaterDir();
+    if (dir.empty())
+        return;
+    QDir d(QString::fromStdString(dir));
+    if (!d.exists())
+        return;
+    int rewritten = 0;
+    int removed = 0;
+    const QFileInfoList files = d.entryInfoList(QDir::Files);
+    for (const QFileInfo &fi : files) {
+        QFile in(fi.absoluteFilePath());
+        if (!in.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        QTextStream ts(&in);
+        QStringList keep;
+        bool changed = false;
+        while (!ts.atEnd()) {
+            const QString line = ts.readLine();
+            const QString trimmed = line.trimmed();
+            if (trimmed.startsWith(QLatin1Char('#')) || trimmed.startsWith(QStringLiteral("start=")))
+                keep << line;
+            else if (!trimmed.isEmpty())
+                changed = true;
+        }
+        in.close();
+        if (!changed)
+            continue;
+        if (keep.isEmpty()) {
+            if (QFile::remove(fi.absoluteFilePath()))
+                removed++;
+            continue;
+        }
+        QSaveFile out(fi.absoluteFilePath());
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Text))
+            continue;
+        QTextStream os(&out);
+        for (const QString &line : keep)
+            os << line << '\n';
+        if (out.commit())
+            rewritten++;
+    }
+    if (rewritten || removed)
+        MLOG_INFO("watch-later: stripped stale options from %d file(s), removed %d option-only file(s)",
+                  rewritten, removed);
+}
+
 /// Video metadata parsed from mpv's composed edition title. mpv builds the
 /// codec descriptor from the actual stream params, but yt-dlp format labels
 /// often already carry the resolution, so mpv skips the duplicate dimensions:
@@ -1200,6 +1252,19 @@ void PlayerViewModel::saveSettings(const char *key, const QVariant &value) {
 
 void PlayerViewModel::loadSettings() {
     settingsEnabled_ = true;
+    migrateLegacyWatchLaterFiles();
+    // Speed is session-only now. Drop the old global key once so a stale value
+    // cannot come back through a manual config copy.
+    if (settings_.contains("speed")) {
+        settings_.remove("speed");
+        settings_.sync();
+        MLOG_INFO("settings: dropped legacy speed key (speed is session-only)");
+    }
+    if (settings_.contains("blurayDevice")) {
+        settings_.remove("blurayDevice");
+        settings_.sync();
+        MLOG_INFO("settings: dropped legacy blurayDevice key");
+    }
     // 一次性迁移/清理：旧版本把播放列表（~300 KB）和轨道记忆（~1.2 MB）存在
     // 主配置 INI 里，任何一次配置写入都要重写整个 1.5 MB 文件（实测 19 ms，
     // GUI/渲染线程 → 卡顿）。轨道记忆在 loadTrackMemory() 里迁到独立 JSON；
@@ -1368,7 +1433,14 @@ void PlayerViewModel::discNavMouse(const QString &action, double nx, double ny) 
 void PlayerViewModel::applyPlaybackSettings() {
     if (!mpv_) return;
     setVolume(settings_.value("volume", 1.0).toDouble());
-    setSpeed(settings_.value("speed", 1.0).toDouble());
+    // Speed is session-only: start from mpv's current value (so `-- --speed`
+    // still works), never from QSettings, and never write it back.
+    {
+        double initialSpeed = mpv_->propertyDouble("speed");
+        if (initialSpeed < 0.1 || initialSpeed > 4.0)
+            initialSpeed = 1.0;
+        setSpeed(initialSpeed);
+    }
     setLoopMode(settings_.value("loopMode", 0).toInt());
     {
         // 存储值只保留 mpv 的四个档位（16:9 / 4:3 / 2.35:1 / no）；旧版本存过
@@ -1398,30 +1470,11 @@ void PlayerViewModel::applyPlaybackSettings() {
     applyDiscOptions();
 }
 
-/// bd:// 条目依赖全局选项 bluray-device —— 启动恢复前必须先设回去，
-/// 否则 mpv 会去开"默认光驱"（不存在）→ 条目全部打不开。
-void PlayerViewModel::restoreBlurayDevice(const QStringList &files) {
-    if (!mpv_) return;
-    int bdCount = 0;
-    for (const QString &f : files)
-        if (f.startsWith("bd://")) bdCount++;
-    if (!bdCount) return;
-    const QString dev = settings_.value("blurayDevice").toString();
-    if (dev.isEmpty()) return;
-    blurayDevice_ = dev;
-    // 启动阶段（core 空闲、无解码线程等 DR）同步写安全，见 AGENTS 的
-    // "GUI 线程不得同步调 mpv API" 例外条款。
-    mpv_->setPropertyString("bluray-device", dev.toStdString());
-    MLOG_INFO("bluray: restored device %s for %d bd:// entr(ies)",
-              qUtf8Printable(QFileInfo(dev).fileName()), bdCount);
-}
-
 void PlayerViewModel::restorePlaylist() {
     if (!mpv_) return;
     int cur = 0;
     QStringList files = restoredFiles(&cur);
     if (files.isEmpty()) return;
-    restoreBlurayDevice(files);
     // 快照存在 → loadlist 一次性展开（条目名来自 #EXTINF）；否则退回逐条 loadfile。
     const QString snap = playlistSnapshotPath();
     if (QFile::exists(snap)) {
@@ -1447,7 +1500,6 @@ void PlayerViewModel::restorePlaylistIdle() {
     int cur = -1;
     const QStringList files = restoredFiles(&cur);
     if (files.isEmpty()) return;
-    restoreBlurayDevice(files);
     // `loadlist` = mpv 原生"把播放列表文件展开进当前列表"：条目名来自
     // #EXTINF（demux_playlist），与 ISO 展开同一套机制。缺快照时退回逐条 append。
     const QString snap = playlistSnapshotPath();
@@ -2265,8 +2317,8 @@ void PlayerViewModel::applyVideoRotate(bool force) {
     // With CUDA the rotation goes through vf_rot inside the filter chain (so
     // VSR/VFG see the rotated frame). Without CUDA there is no equivalent
     // filter for hardware frames, so use mpv's display-level rotation — the
-    // same option PreviewThumbnailer already sets for thumbnails. video-rotate
-    // is a watch_later option, hence the forced re-apply on every file load.
+    // same option PreviewThumbnailer already sets for thumbnails. Re-apply on
+    // every file load so the global rotation wins over any per-file state.
     const std::string want = aiAvailable_.load()
         ? std::string("no")
         : std::to_string(rotMode_.load());
@@ -2304,7 +2356,6 @@ void PlayerViewModel::setSpeed(double speed) {
     if (speed < 0.1) speed = 0.1;
     if (speed > 4.0) speed = 4.0;
     if (speed_.load() != speed) { speed_.store(speed); emit speedChanged(); }
-    saveSettings("speed", speed);
     // async（主线程 UI 操作——同步 set 死锁风险同 FILE_LOADED 根因）
     mpv_->setPropertyDoubleAsync("speed", speed);
 }
@@ -2641,12 +2692,14 @@ void PlayerViewModel::setEdition(int id) {
     // A manual choice pins the stream for this file: the auto-downgrade
     // watchdog must not override it later.
     if (networkSource_) {
+        manualEdition_ = id;
         if (!editionPinned_) {
             editionPinned_ = true;
             emit networkSelectionAutoChanged();
         }
         autoSwitchPending_ = -1;
         resetNetworkAutoMeasure();
+        saveTrackMemory();
     }
     mpv_->setPropertyInt64Async("edition", id);
     // On a disc, setting the property jumps the disc VM *and* pins mpv's `edition`
@@ -2784,12 +2837,13 @@ void PlayerViewModel::scanSubtitleFiles(const QString &videoPath) {
     if (subtitleFiles_ != files) { subtitleFiles_ = files; emit subtitleFilesChanged(); }
 }
 
-// ── 轨道记忆（按文件，QSettings trackMem map + trackMemOrder LRU）──
+// ── 轨道记忆（按文件，track-memory.json + trackMemOrder LRU）──
 // 即时落盘：每个轨道设置动作（selectTrack/toggleSubtitles/
 // adjustSubDelay/sub-add）完成后同步写盘——保存点在动作处乐观更新
 //（selected 标志翻转 / pendingSubs_ 暂存），记忆永远反映最近一次
 // 用户操作，无需等待 mpv 异步回写。内容 = 弹框全部设置项：
-// aid/sid/vid 选中 + 外部字幕（subs/sel）+ subVisible/subDelay。
+// aid/sid/vid 选中 + 外部字幕（subs/sel）+ subVisible + subDelay/audioDelay
+// + 手动网络流 edition。
 // 容量上限 10 个文件（trackMemOrder 头部 = 最近使用，超限淘汰尾部；
 // 恢复即使用，同样前移）。不参与播放器全局设置的开机加载/关闭落盘
 // 生命周期（loadSettings/applyPlaybackSettings/main.cpp 退出路径）。
@@ -2916,9 +2970,14 @@ void PlayerViewModel::saveTrackMemory() {
     }
     if (!mem.contains("sel") && !pendingSubs_.isEmpty())
         mem["sel"] = pendingSubs_.constLast();
-    // 字幕/音频偏移（可见性无独立配置：是否显示由 sid 决定，2026-08-06）
+    // Subtitle/audio delay and subtitle visibility (all per-file).
     mem["subDelay"] = subDelay_;
     mem["audioDelay"] = audioDelay_;
+    mem["subVisible"] = subVisible_;
+    // Only a manual network-stream pick is remembered. Auto-selected streams
+    // stay auto, and disc titles follow the disc-menu boot policy.
+    if (networkSource_ && manualEdition_ >= 0)
+        mem["edition"] = manualEdition_;
     // LRU：trackMem 按 path 键存内容；trackMemOrder 记录访问序
     //（头部 = 最近使用）。超上限（10）淘汰最久未用。
     loadTrackMemory();
@@ -2967,7 +3026,7 @@ void PlayerViewModel::restoreTrackMemory(const QString &path) {
         mpv_->setPropertyStringAsync("vid", std::to_string(mem["vid"].toInt()));
     if (mem.contains("sid"))
         mpv_->setPropertyStringAsync("sid", std::to_string(mem["sid"].toInt()));
-    // 字幕偏移（可见性无独立记忆——是否显示由 sid 决定）
+    // 字幕偏移
     if (mem.contains("subDelay"))
         mpv_->setPropertyDoubleAsync("sub-delay", mem["subDelay"].toDouble());
     if (mem.contains("audioDelay"))
@@ -2989,6 +3048,38 @@ void PlayerViewModel::restoreTrackMemory(const QString &path) {
             mpv_->commandAsync({"sub-add", p.toUtf8().constData(), "select", nullptr});
         else
             mpv_->commandAsync({"sub-add", p.toUtf8().constData(), nullptr});
+    }
+    // Manual network-stream choice (per file). Restored before the auto
+    // subtitle fallback so the stream pin and subtitle selection stay
+    // independent; `editionPinned_` also makes the UI show the chosen stream
+    // instead of "Automatic".
+    if (networkSource_ && mem.contains("edition")) {
+        const int edition = mem["edition"].toInt();
+        if (edition >= 0) {
+            manualEdition_ = edition;
+            if (!editionPinned_) {
+                editionPinned_ = true;
+                emit networkSelectionAutoChanged();
+            }
+            mpv_->setPropertyInt64Async("edition", edition);
+        }
+    }
+    // If the entry only contains edition/delay/visibility (no track pick),
+    // still run the normal automatic subtitle policy.
+    const bool hasTrackSelection = mem.contains("aid") || mem.contains("vid") ||
+                                   mem.contains("sid") || mem.contains("subs") ||
+                                   mem.contains("sel");
+    if (!hasTrackSelection)
+        autoSelectSubtitle();
+    // Subtitle visibility is per-file too. Apply it last so it wins over the
+    // automatic selection above (a remembered "off" must stay off).
+    if (mem.contains("subVisible")) {
+        const bool visible = mem["subVisible"].toBool();
+        if (subVisible_ != visible) {
+            subVisible_ = visible;
+            emit subVisibleChanged();
+        }
+        mpv_->setPropertyFlagAsync("sub-visibility", visible);
     }
 }
 
@@ -3041,8 +3132,8 @@ void PlayerViewModel::noteExternalSubAdded(const QString &path) {
 
 void PlayerViewModel::clearSubtitleMemory() {
     if (!settingsEnabled_ || lastPath_.isEmpty()) return;
-    QVariantMap all = settings_.value("trackMem").toMap();
-    QVariantMap mem = all.value(lastPath_).toMap();
+    loadTrackMemory();
+    QVariantMap mem = trackMem_.value(lastPath_).toMap();
     if (!mem.isEmpty()) {
         // 只清除字幕相关项（音轨/视频轨记忆保留）
         mem.remove("sid");
@@ -3053,15 +3144,12 @@ void PlayerViewModel::clearSubtitleMemory() {
         if (mem.isEmpty()) {
             // 字幕项全清 → 条目整体删除（trackMemOrder 同步移除，避免
             // 空条目残留在 LRU 序里）
-            all.remove(lastPath_);
-            QStringList order = settings_.value("trackMemOrder").toStringList();
-            order.removeAll(lastPath_);
-            settings_.setValue("trackMemOrder", order);
+            trackMem_.remove(lastPath_);
+            trackMemOrder_.removeAll(lastPath_);
         } else {
-            all[lastPath_] = mem;
+            trackMem_[lastPath_] = mem;
         }
-        settings_.setValue("trackMem", all);
-        settings_.sync();
+        writeTrackMemory();
     }
     // ── 运行时清除：当前播放的字幕设置同步重置为默认 ────────────
     // 全部外部字幕轨移除（sub-remove 按轨 id）+ 字幕轨关闭 +
@@ -3718,8 +3806,8 @@ void PlayerViewModel::onFileLoadedFromEventThread() {
     if (!mpv_) return;
     std::string p = mpv_->propertyString("path");
     bool paused = mpv_->propertyFlag("pause");
-    // mpv 可能按 watch_later 恢复"按文件音量"；观察器会把它作为一次正常
-    // 通知送上来（UI 单一写入者），这里只把"下发目标"同步过去。
+    // Sync the requested target from mpv's actual volume (e.g. a passthrough
+    // --volume). The property observer remains the single UI writer.
     const double loadedVolume = mpv_->propertyDouble("volume") / 100.0;
     int64_t drops = mpv_->propertyInt64("frame-drop-count");
     // 直播/线性流 ⇔ **不能 seek**。只此一条，不再把 `partially-seekable` 当直播信号。
@@ -3760,6 +3848,7 @@ void PlayerViewModel::onFileLoadedFromEventThread() {
             editionPinned_ = false;
             emit networkSelectionAutoChanged();
         }
+        manualEdition_ = -1;
         autoSwitchPending_ = -1;
         autoExhausted_ = false;
         resetNetworkAutoMeasure();
@@ -3793,18 +3882,14 @@ void PlayerViewModel::onFileLoadedFromEventThread() {
         updatePreviewSource();         // 换文件 → 预览实例 loadfile（懒创建）
         syncVfOptions();               // 链重建后重放运行时 vf 状态（fps/vsr 防 UI 修改丢失）
         refreshHwDecodeAvailability(); // 换片后重算"该文件能否硬解"（软解回退不改偏好）
-        applyDeinterlace();            // 覆盖 watch_later 里按文件记的 deinterlace
-        // 同理重放画面比例：mpv 的 watch_later 会按文件保存 `video-aspect-override`
-        //（用户实测：本地片看过之后打开网络流，画面被拉伸，菜单里点一下
-        //  「不覆盖」才恢复）。不重放的话，旧会话存下的比例（含 3D 每眼换算出的
-        //  4.7 之类）会盖住当前设置，表现为"偶尔拉伸"。
+        applyDeinterlace();            // re-apply the global deinterlace after load
+        // Re-apply the global aspect after load. It can also be a per-eye
+        // value derived from the 3D layout; without this, a stale value can
+        // make the picture stretch after switching files.
         applyAspect();
-        // video-rotate / video-crop are watch_later options too; force our
-        // option-level state back after mpv restored the per-file values.
+        // Re-apply option-level rotation/crop after the filter chain is rebuilt.
         applyVideoRotate(true);
         applyEyeCrop(true);
-                                       //（mpv 把它列在 watch_later_options → 换片时会
-                                       //  用该文件上次的值复位，全局开关必须盖回去）
     }, Qt::QueuedConnection);
 }
 
@@ -4943,8 +5028,10 @@ void PlayerViewModel::setEditionAuto() {
         return;
     if (!editionPinned_ && autoSwitchPending_ < 0) return;
 
+    manualEdition_ = -1;
     editionPinned_ = false;
     emit networkSelectionAutoChanged();
+    saveTrackMemory();
     autoExhausted_ = false;
     autoSwitchPending_ = -1;
     resetNetworkAutoMeasure();

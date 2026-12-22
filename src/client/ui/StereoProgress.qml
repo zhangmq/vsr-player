@@ -48,11 +48,10 @@ Item {
             width: stereo.active ? root.width / 2 : root.width
             height: root.height
 
-            // Scale the whole OSD (panel, text, margin and parallax offset)
-            // from the window height; see Theme.osdScale.
+            // Height scaling is for the 3D panels only.
             Item {
                 anchors.fill: parent
-                scale: Theme.osdScale(root.height)
+                scale: stereo.active ? Theme.osdScale(root.height) : 1
                 transformOrigin: Item.Bottom
 
                 Rectangle {

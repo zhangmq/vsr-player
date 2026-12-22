@@ -17,7 +17,16 @@ PopupBase {
     signal frucQualityPicked(int v)
     signal frucMaxFpsPicked(int v)
 
-    width: 360
+    // Keep the panel inside the window: it is 360 px wide and as tall as its
+    // content at normal sizes, but narrows and scrolls in a small window.
+    readonly property real maxPopupWidth: root.parent
+        ? Math.max(0, root.parent.width - 2 * root.screenMargin) : 360
+    readonly property real maxPopupHeight: root.parent
+        ? Math.max(0, root.parent.height - 2 * root.screenMargin) : 0
+    width: Math.min(360, maxPopupWidth)
+    readonly property real fullHeight: contentColumn.implicitHeight
+        + topPadding + bottomPadding
+    height: Math.min(fullHeight, maxPopupHeight > 0 ? maxPopupHeight : fullHeight)
 
     readonly property var scaleModel: [
         {label: qsTr("Off"), value: -1},
@@ -67,173 +76,194 @@ PopupBase {
     signal upHdrEnabledPicked(bool v)
     signal advancedRequested()
 
-    Column {
-        spacing: 12; anchors { left: parent.left; right: parent.right }
-        enabled: root.aiAvailable && !root.vfxUnavailable   // 禁用 = 子项收不到鼠标事件
-        opacity: (root.aiAvailable && !root.vfxUnavailable) ? 1.0 : 0.4
-
-        Text { text: qsTr("Scale"); color: Theme.textSecondary; font.pixelSize: 13 }
-        Row { spacing: 6; anchors { left: parent.left; right: parent.right }
-            Repeater {
-                model: root.scaleModel
-                delegate: Rectangle {
-                    width: 56; height: 32; radius: 4
-                    color: sHover.containsMouse ? Theme.controlHover
-                         : (root.scal === modelData.value ? Theme.accentSoft : "transparent")
-                    Text { anchors.centerIn: parent
-                        text: modelData.label
-                        color: root.scal === modelData.value ? Theme.accent : Theme.text
-                        font.pixelSize: 13 }
-                    MouseArea { id: sHover; anchors.fill: parent; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { root.scalPicked(modelData.value); } }
-                }
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: contentColumn.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+            visible: size > 0 && size < 1.0
+            contentItem: Rectangle {
+                implicitWidth: 6
+                radius: 3
+                color: Theme.thumb
+                opacity: parent.pressed ? 1.0 : (parent.hovered ? 0.7 : 0.5)
             }
         }
 
-        Rectangle { width: parent.width; height: 1; color: Theme.hairline }
+        Column {
+            id: contentColumn
+            width: flick.width
+            spacing: 12
+            enabled: root.aiAvailable && !root.vfxUnavailable   // 禁用 = 子项收不到鼠标事件
+            opacity: (root.aiAvailable && !root.vfxUnavailable) ? 1.0 : 0.4
 
-        Text { text: qsTr("Upscale quality"); color: Theme.textSecondary; font.pixelSize: 13 }
-        Row { spacing: 6; anchors { left: parent.left; right: parent.right }
-            Repeater {
-                model: root.levelModel
-                delegate: Rectangle {
-                    width: 70; height: 32; radius: 4
-                    color: qHover.containsMouse ? Theme.controlHover
-                         : (root.quality === modelData.value ? Theme.accentSoft : "transparent")
-                    Text { anchors.centerIn: parent
-                        text: modelData.label
-                        color: root.quality === modelData.value ? Theme.accent : Theme.text
-                        font.pixelSize: 13 }
-                    MouseArea { id: qHover; anchors.fill: parent; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { root.qualityPicked(modelData.value); } }
+            Text { text: qsTr("Scale"); color: Theme.textSecondary; font.pixelSize: 13 }
+            Flow { spacing: 6; anchors { left: parent.left; right: parent.right }
+                Repeater {
+                    model: root.scaleModel
+                    delegate: Rectangle {
+                        width: 56; height: 32; radius: 4
+                        color: sHover.containsMouse ? Theme.controlHover
+                             : (root.scal === modelData.value ? Theme.accentSoft : "transparent")
+                        Text { anchors.centerIn: parent
+                            text: modelData.label
+                            color: root.scal === modelData.value ? Theme.accent : Theme.text
+                            font.pixelSize: 13 }
+                        MouseArea { id: sHover; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { root.scalPicked(modelData.value); } }
+                    }
                 }
             }
-        }
 
-        Rectangle { width: parent.width; height: 1; color: Theme.hairline }
+            Rectangle { width: parent.width; height: 1; color: Theme.hairline }
 
-        Text { text: qsTr("Force denoise (active when scale=1)"); color: Theme.textSecondary; font.pixelSize: 13 }
-        Row { spacing: 6; anchors { left: parent.left; right: parent.right }
-            Repeater {
-                model: root.denoiseModel
-                delegate: Rectangle {
-                    width: 56; height: 32; radius: 4
-                    color: dHover.containsMouse ? Theme.controlHover
-                         : (root.denoiseQuality === modelData.value ? Theme.accentSoft : "transparent")
-                    Text { anchors.centerIn: parent
-                        text: modelData.label
-                        color: root.denoiseQuality === modelData.value ? Theme.accent : Theme.text
-                        font.pixelSize: 13 }
-                    MouseArea { id: dHover; anchors.fill: parent; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { root.denoiseQualityPicked(modelData.value); } }
+            Text { text: qsTr("Upscale quality"); color: Theme.textSecondary; font.pixelSize: 13 }
+            Flow { spacing: 6; anchors { left: parent.left; right: parent.right }
+                Repeater {
+                    model: root.levelModel
+                    delegate: Rectangle {
+                        width: 70; height: 32; radius: 4
+                        color: qHover.containsMouse ? Theme.controlHover
+                             : (root.quality === modelData.value ? Theme.accentSoft : "transparent")
+                        Text { anchors.centerIn: parent
+                            text: modelData.label
+                            color: root.quality === modelData.value ? Theme.accent : Theme.text
+                            font.pixelSize: 13 }
+                        MouseArea { id: qHover; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { root.qualityPicked(modelData.value); } }
+                    }
                 }
             }
-        }
 
-        Rectangle { width: parent.width; height: 1; color: Theme.hairline }
+            Rectangle { width: parent.width; height: 1; color: Theme.hairline }
 
-        Text { text: qsTr("Frame interpolation"); color: Theme.textSecondary; font.pixelSize: 13 }
-        Row { spacing: 6; anchors { left: parent.left; right: parent.right }
-            Repeater {
-                model: root.frucModel
-                delegate: Rectangle {
-                    width: 64; height: 32; radius: 4
-                    color: fHover.containsMouse ? Theme.controlHover
-                         : (root.frucFps === modelData.value ? Theme.accentSoft : "transparent")
-                    Text { anchors.centerIn: parent
-                        text: modelData.label
-                        color: root.frucFps === modelData.value ? Theme.accent : Theme.text
-                        font.pixelSize: 13 }
-                    MouseArea { id: fHover; anchors.fill: parent; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { root.frucFpsPicked(modelData.value); } }
+            Text { text: qsTr("Force denoise (active when scale=1)"); color: Theme.textSecondary; font.pixelSize: 13 }
+            Flow { spacing: 6; anchors { left: parent.left; right: parent.right }
+                Repeater {
+                    model: root.denoiseModel
+                    delegate: Rectangle {
+                        width: 56; height: 32; radius: 4
+                        color: dHover.containsMouse ? Theme.controlHover
+                             : (root.denoiseQuality === modelData.value ? Theme.accentSoft : "transparent")
+                        Text { anchors.centerIn: parent
+                            text: modelData.label
+                            color: root.denoiseQuality === modelData.value ? Theme.accent : Theme.text
+                            font.pixelSize: 13 }
+                        MouseArea { id: dHover; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { root.denoiseQualityPicked(modelData.value); } }
+                    }
                 }
             }
-        }
 
-        // ── 插帧质量档（仅 VFG 分支可见）：markup/样式逐字复用上面的
-        // "Upscale quality" 排（Text/Row/delegate 的尺寸、配色、字体）；
-        // 仅排标题、绑定属性与 MouseArea id 不同。RIFE 无 mode → 整排隐藏
-        //（可见性绑定 frucQualityAvailable，隐藏项不参与 Column 布局）。
-        Rectangle { width: parent.width; height: 1; color: Theme.hairline
-            visible: root.frucQualityAvailable }
+            Rectangle { width: parent.width; height: 1; color: Theme.hairline }
 
-        Text { text: qsTr("Interpolation quality"); color: Theme.textSecondary; font.pixelSize: 13
-            visible: root.frucQualityAvailable }
-        Row { spacing: 6; anchors { left: parent.left; right: parent.right }
-            visible: root.frucQualityAvailable
-            Repeater {
-                model: root.frucQualityModel
-                delegate: Rectangle {
-                    width: 70; height: 32; radius: 4
-                    color: fqHover.containsMouse ? Theme.controlHover
-                         : (root.frucQuality === modelData.value ? Theme.accentSoft : "transparent")
-                    Text { anchors.centerIn: parent
-                        text: modelData.label
-                        color: root.frucQuality === modelData.value ? Theme.accent : Theme.text
-                        font.pixelSize: 13 }
-                    MouseArea { id: fqHover; anchors.fill: parent; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { root.frucQualityPicked(modelData.value); } }
+            Text { text: qsTr("Frame interpolation"); color: Theme.textSecondary; font.pixelSize: 13 }
+            Flow { spacing: 6; anchors { left: parent.left; right: parent.right }
+                Repeater {
+                    model: root.frucModel
+                    delegate: Rectangle {
+                        width: 64; height: 32; radius: 4
+                        color: fHover.containsMouse ? Theme.controlHover
+                             : (root.frucFps === modelData.value ? Theme.accentSoft : "transparent")
+                        Text { anchors.centerIn: parent
+                            text: modelData.label
+                            color: root.frucFps === modelData.value ? Theme.accent : Theme.text
+                            font.pixelSize: 13 }
+                        MouseArea { id: fHover; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { root.frucFpsPicked(modelData.value); } }
+                    }
                 }
             }
-        }
 
-        // ── 输出帧率上限（仅 VFG 分支可见）：markup/样式复用上面的
-        // "Interpolation quality" 排。语义 = 以当前倍率插帧后帧率超过它就
-        // 直通（不是性能自动降级）；RIFE 无此概念 → 整排隐藏。
-        Rectangle { width: parent.width; height: 1; color: Theme.hairline
-            visible: root.frucMaxFpsAvailable }
+            // ── 插帧质量档（仅 VFG 分支可见）：markup/样式逐字复用上面的
+            // "Upscale quality" 排（Text/Row/delegate 的尺寸、配色、字体）；
+            // 仅排标题、绑定属性与 MouseArea id 不同。RIFE 无 mode → 整排隐藏
+            //（可见性绑定 frucQualityAvailable，隐藏项不参与 Column 布局）。
+            Rectangle { width: parent.width; height: 1; color: Theme.hairline
+                visible: root.frucQualityAvailable }
 
-        Text { text: qsTr("Max interpolation frame rate"); color: Theme.textSecondary; font.pixelSize: 13
-            visible: root.frucMaxFpsAvailable }
-        Row { spacing: 6; anchors { left: parent.left; right: parent.right }
-            visible: root.frucMaxFpsAvailable
-            Repeater {
-                model: root.frucMaxFpsModel
-                delegate: Rectangle {
-                    width: 70; height: 32; radius: 4
-                    color: fmHover.containsMouse ? Theme.controlHover
-                         : (root.frucMaxFps === modelData.value ? Theme.accentSoft : "transparent")
-                    Text { anchors.centerIn: parent
-                        text: modelData.label
-                        color: root.frucMaxFps === modelData.value ? Theme.accent : Theme.text
-                        font.pixelSize: 13 }
-                    MouseArea { id: fmHover; anchors.fill: parent; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { root.frucMaxFpsPicked(modelData.value); } }
+            Text { text: qsTr("Interpolation quality"); color: Theme.textSecondary; font.pixelSize: 13
+                visible: root.frucQualityAvailable }
+            Flow { spacing: 6; anchors { left: parent.left; right: parent.right }
+                visible: root.frucQualityAvailable
+                Repeater {
+                    model: root.frucQualityModel
+                    delegate: Rectangle {
+                        width: 70; height: 32; radius: 4
+                        color: fqHover.containsMouse ? Theme.controlHover
+                             : (root.frucQuality === modelData.value ? Theme.accentSoft : "transparent")
+                        Text { anchors.centerIn: parent
+                            text: modelData.label
+                            color: root.frucQuality === modelData.value ? Theme.accent : Theme.text
+                            font.pixelSize: 13 }
+                        MouseArea { id: fqHover; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { root.frucQualityPicked(modelData.value); } }
+                    }
                 }
             }
-        }
 
-        // ── SDR→HDR10（VFX TrueHDR 上变换）─────────────────────────────
-        // 只暴露总开关 + 高级入口（用户定的 UI 结构）：参数判断不该由我们代劳，
-        // 但总量控制留在一级弹窗。生效条件 = 总开关 ∧ HDR10 上屏 ∧ 内容 SDR，
-        // 所以开关打开后在 SDR 屏/SDR 输出下也不会有画面变化 —— 用下面一行小字
-        // 说清"现在到底有没有在跑"。
-        Rectangle { width: parent.width; height: 1; color: Theme.hairline }
+            // ── 输出帧率上限（仅 VFG 分支可见）：markup/样式复用上面的
+            // "Interpolation quality" 排。语义 = 以当前倍率插帧后帧率超过它就
+            // 直通（不是性能自动降级）；RIFE 无此概念 → 整排隐藏。
+            Rectangle { width: parent.width; height: 1; color: Theme.hairline
+                visible: root.frucMaxFpsAvailable }
 
-        Text { text: qsTr("SDR → HDR10"); color: Theme.textSecondary; font.pixelSize: 13 }
-        Row {
-            spacing: 6
-            anchors { left: parent.left; right: parent.right }
-            SegToggle {
-                value: root.upHdrEnabled
-                onToggled: function(v) { root.upHdrEnabledPicked(v) }
+            Text { text: qsTr("Max interpolation frame rate"); color: Theme.textSecondary; font.pixelSize: 13
+                visible: root.frucMaxFpsAvailable }
+            Flow { spacing: 6; anchors { left: parent.left; right: parent.right }
+                visible: root.frucMaxFpsAvailable
+                Repeater {
+                    model: root.frucMaxFpsModel
+                    delegate: Rectangle {
+                        width: 70; height: 32; radius: 4
+                        color: fmHover.containsMouse ? Theme.controlHover
+                             : (root.frucMaxFps === modelData.value ? Theme.accentSoft : "transparent")
+                        Text { anchors.centerIn: parent
+                            text: modelData.label
+                            color: root.frucMaxFps === modelData.value ? Theme.accent : Theme.text
+                            font.pixelSize: 13 }
+                        MouseArea { id: fmHover; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { root.frucMaxFpsPicked(modelData.value); } }
+                    }
+                }
             }
-            // 高级参数入口：图标按钮（mdi-tune，见 docs/icon-cheatsheet.html）。
-            // ⚠ 码点必须写**字面字符**：QML/JS 的 `\uXXXX` 只吃 4 位十六进制，
-            // MDI 码点普遍 > 0xFFFF（tune = U+F062E）——写 "\uF062E" 会解析成
-            // U+F062 + 字母 E（实测：按钮显示成豆腐块 + E）。项目其余图标同样
-            // 直接写字形。size 16 → 隐式高 32，与左侧分段开关同高。
-            IconButton {
-                size: 16
-                codepoint: "󰘮"   // mdi-tune (U+F062E)
-                tooltip: qsTr("Advanced")
-                onClicked: root.advancedRequested()
+
+            // ── SDR→HDR10（VFX TrueHDR 上变换）─────────────────────────────
+            // 只暴露总开关 + 高级入口（用户定的 UI 结构）：参数判断不该由我们代劳，
+            // 但总量控制留在一级弹窗。生效条件 = 总开关 ∧ HDR10 上屏 ∧ 内容 SDR，
+            // 所以开关打开后在 SDR 屏/SDR 输出下也不会有画面变化 —— 用下面一行小字
+            // 说清"现在到底有没有在跑"。
+            Rectangle { width: parent.width; height: 1; color: Theme.hairline }
+
+            Text { text: qsTr("SDR → HDR10"); color: Theme.textSecondary; font.pixelSize: 13 }
+            Flow {
+                spacing: 6
+                anchors { left: parent.left; right: parent.right }
+                SegToggle {
+                    value: root.upHdrEnabled
+                    onToggled: function(v) { root.upHdrEnabledPicked(v) }
+                }
+                // 高级参数入口：图标按钮（mdi-tune，见 docs/icon-cheatsheet.html）。
+                // ⚠ 码点必须写**字面字符**：QML/JS 的 `\uXXXX` 只吃 4 位十六进制，
+                // MDI 码点普遍 > 0xFFFF（tune = U+F062E）——写 "\uF062E" 会解析成
+                // U+F062 + 字母 E（实测：按钮显示成豆腐块 + E）。项目其余图标同样
+                // 直接写字形。size 16 → 隐式高 32，与左侧分段开关同高。
+                IconButton {
+                    size: 16
+                    codepoint: "󰘮"   // mdi-tune (U+F062E)
+                    tooltip: qsTr("Advanced")
+                    onClicked: root.advancedRequested()
+                }
             }
         }
     }

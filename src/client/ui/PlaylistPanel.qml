@@ -109,6 +109,7 @@ Drawer {
                 // implicitContentWidth（Basic 模板 6+padding 2×2=10）——不给
                 // implicitWidth 则 thumb 为 0 宽，完全不可见。
                 ScrollBar.vertical: ScrollBar {
+                    visible: size > 0 && size < 1.0
                     contentItem: Rectangle {
                         implicitWidth: 6
                         radius: 3

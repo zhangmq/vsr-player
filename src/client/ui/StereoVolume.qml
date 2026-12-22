@@ -2,6 +2,8 @@
 //
 // 参考系统音量 OSD：底部居中的小面板，扬声器图标 + 横向音量条 + 百分比。
 // 2D 一份，3D 左右眼各一份（带和帮助面板相同的 ±12px 交叉视差）。
+// 2D and 3D use separate instances; only the 3D instance scales with the
+// window height, while the 2D instance keeps Qt's normal DPI scaling.
 // 只在音量变化时短暂显示，与 helpVisible 完全无关。
 import QtQuick
 import "components"
@@ -9,6 +11,9 @@ import "components"
 Item {
     id: root
     property bool active: false
+    /// true = 3D: one panel per eye, scaled with the window height.
+    /// false = 2D: a single panel using Qt's normal DPI scaling.
+    property bool perEye: false
     property real volume: 1.0
     property bool muted: false
     property bool shown: false
@@ -36,22 +41,22 @@ Item {
     }
 
     Repeater {
-        model: stereo.active ? 2 : 1
+        model: root.perEye ? 2 : 1
         delegate: Item {
-            x: stereo.active ? index * root.width / 2 : 0
-            width: stereo.active ? root.width / 2 : root.width
+            x: root.perEye ? index * root.width / 2 : 0
+            width: root.perEye ? root.width / 2 : root.width
             height: root.height
 
-            // Scale the whole OSD (panel, text, margin and parallax offset)
-            // from the window height; see Theme.osdScale.
+            // Height scaling is for the 3D per-eye panels only; the 2D
+            // instance keeps Qt's normal DPI scaling (scale 1).
             Item {
                 anchors.fill: parent
-                scale: Theme.osdScale(root.height)
+                scale: root.perEye ? Theme.osdScale(root.height) : 1
                 transformOrigin: Item.Bottom
 
                 Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.horizontalCenterOffset: stereo.active ? (index === 0 ? 1 : -1) * 12 : 0
+                    anchors.horizontalCenterOffset: root.perEye ? (index === 0 ? 1 : -1) * 12 : 0
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 96
                     width: 300

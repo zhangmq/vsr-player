@@ -42,6 +42,16 @@ Popup {
 
     onOpened: positionToTarget()
     onAnchorTargetChanged: if (opened) positionToTarget()
+    // Keep an open popup inside the window when the window or the content
+    // changes size (for example when the quality panel's rows wrap).
+    onWidthChanged: if (opened) positionToTarget()
+    onHeightChanged: if (opened) positionToTarget()
+    Connections {
+        target: root.parent
+        enabled: root.parent !== null
+        function onWidthChanged() { if (root.opened) root.positionToTarget() }
+        function onHeightChanged() { if (root.opened) root.positionToTarget() }
+    }
 
     /// 登记到全局弹窗计数（KeyRouter 据此在弹窗打开时让位）。
     /// 用 watch() 而不是在这里写 onOpened/onClosed：那两条 handler 会被实例
@@ -52,11 +62,17 @@ Popup {
     function positionToTarget() {
         if (!anchorTarget || !parent) return
         var p = anchorTarget.mapToItem(parent, 0, 0)
+        var maxX = Math.max(screenMargin, parent.width - root.width - screenMargin)
         var nx = p.x + anchorTarget.width / 2 - root.width / 2
-        nx = Math.min(Math.max(nx, screenMargin), parent.width - root.width - screenMargin)
+        nx = Math.min(Math.max(nx, screenMargin), maxX)
         var ny = p.y - root.height - targetMarginY
         if (ny < screenMargin)
             ny = p.y + anchorTarget.height + targetMarginY
+        // Neither above nor below may fit in a small window; never leave the
+        // popup off-screen. (A popup that is taller than the window is sized
+        // and scrolled by its own content, see QualityPopup/TrueHdrAdvanced.)
+        var maxY = Math.max(screenMargin, parent.height - root.height - screenMargin)
+        ny = Math.min(Math.max(ny, screenMargin), maxY)
         root.x = nx
         root.y = ny
     }

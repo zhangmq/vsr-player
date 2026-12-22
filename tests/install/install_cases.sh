@@ -69,6 +69,11 @@ pkg-fresh)
     readelf -d "$L/libmpv.so.2" 2>/dev/null | grep -qi 'libcuda' \
         && bad "libmpv NEEDs libcuda" || ok "no libcuda NEEDED"
     grep -q 'dependency manifest satisfied (63 entries)' "$BASE/p1.log" && ok "manifest 63 ok" || bad "manifest count"
+    grep -q "libdisplay-info\.so\.[0-9]* => $L/libdisplay-info\.so\." \
+        <<<"$(ldd "$L/libmpv.so.2" 2>/dev/null)" \
+        && ok "bundled libdisplay-info" || bad "libdisplay-info not bundled"
+    grep -q '^libdisplay-info\.so' "$L/deps.manifest" \
+        && bad "libdisplay-info still in system manifest" || ok "libdisplay-info not in system manifest"
     grep -q 'VFX:❌' "$BASE/p1.log" && ok "VFX:❌ with --no-vfx" || bad "VFX state"
     [ -f "$H/.local/bin/translations/vsr-player_zh_CN.qm" ] && ok "translations" || bad "translations"
     [ -f "$H/.local/share/applications/vsr-player.desktop" ] && ok "desktop entry" || bad "desktop entry"

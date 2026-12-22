@@ -52,6 +52,25 @@ be billed ×2/×3/×4.
 
 ## What's new
 
+**0.8.4**
+
+- **Fixed: the player failed to start after a system `libdisplay-info` upgrade** — both the
+  `standard` and `full` packages now ship `libdisplay-info`, so a system SONAME bump
+  (`.so.3` → `.so.4`) no longer prevents startup.
+- **Fixed: normal playback OSD was affected by the 3D height scaling** — the 2D aspect,
+  volume and quality toasts now keep Qt's normal DPI scaling; only the per-eye OSD on the
+  3D glasses screen scales with the window height.
+- **Fixed: the quality/VFX panel could leave the window or be cut off in a small window** —
+  the panel is kept inside the window and repositioned on resize; when it does not fit it
+  narrows, its button rows wrap, and its content scrolls (the scrollbar appears only when
+  the content actually overflows). The SDR→HDR10 advanced dialog gets the same treatment.
+- **Fixed: the playlist scrollbar was shown even when the list fit** — it now appears only
+  when the list actually needs to scroll.
+- **Settings memory cleaned up** — speed is now session-only and no longer survives a
+  restart; volume is global and is no longer overridden per file; mpv's resume state keeps
+  only the playback position, while track/subtitle/delay/network-stream choices live in the
+  player's own per-file memory.
+
 **0.8.3**
 
 - **Dolby Vision** — Dolby Vision videos (profiles 5 and 8, plus the base layer of profile 7)
@@ -84,30 +103,6 @@ be billed ×2/×3/×4.
   variants now rewrite that to a plain filename, so the full package uses its bundled copy
   on systems with a different library layout.
 
-**0.8.2**
-
-- **The seek bar is rebuilt on mpv's OSC semantics** — the clickable band is the whole 14 px strip
-  and grows upwards to 30 px on hover, so it can be grabbed from the very edge of the bottom bar
-  without stealing clicks from the button row below. Press jumps exactly to that point, dragging
-  scrubs with keyframe seeks (mpv coalesces them), releasing lands exactly once more, and the wheel
-  seeks ±10 s. A small accent-coloured caret above the knob marks where the pointer maps to.
-- **Click the picture to play/pause**, as in mpv. The centre icon is a plain status indicator now —
-  no click target, no hover highlight — and clicking anywhere that is not UI toggles playback,
-  including on the glasses screen in 3D. Clicking a popup or panel (including its padding and the
-  gaps between rows) is never treated as a click on the picture.
-- **Fixed: the hover thumbnail did not show the frame under the pointer** — the preview cached per
-  2 s bucket and captured the picture before its exact seek had finished, so it often showed a
-  keyframe near that bucket's start (2.4 s off on the test content) and could stay on it after the
-  pointer stopped. Each request now lands on the pointer's own time.
-- **Fixed: the first thumbnail after switching videos was still the previous video's** — a source
-  change (and closing the panel) now clears the picture, so the panel stays blank until the new
-  source delivers its frame.
-- **Fixed: a playlist row's full-path tooltip was clipped by the playlist panel** — tooltips now sit
-  above every panel.
-- **Colours are defined once**: every QML colour comes from a single `Theme` singleton by role, with
-  two visible unifications (the centre button uses the shared white control veils, the playlist
-  scrollbar is one thumb plus opacity).
-
 ## Screenshots
 
 <p align="center">
@@ -132,7 +127,7 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 ```
 
 **Prebuilt tarball** — `standard` is a **thin package (~7 MB)**: it ships the players,
-libmpv, the two Wayland helper modules and a machine-readable
+libmpv, libdisplay-info, the two Wayland helper modules and a machine-readable
 dependency manifest. FFmpeg, the media stack, CUDA, libplacebo and **Qt ≥ 6.12** come from
 your system (VFX is downloaded at install time), and `install.sh` refuses to install when
 the system cannot satisfy a manifest entry — naming the missing library, what needs it, and

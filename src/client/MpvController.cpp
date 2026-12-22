@@ -43,6 +43,15 @@ bool MpvController::init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
     vkp.num_extensions      = num_dev_exts;
 
     mpv_set_option_string(mpv_, "vo", "libmpv");
+    // Only the resume position belongs to mpv. Every other per-file value
+    // (volume, speed, track selection, subtitle visibility/delays, network
+    // stream, aspect/rotation/deinterlace) is owned by the client; keeping
+    // mpv's default watch-later list would restore stale values on top of it.
+    {
+        const int wl_rc = mpv_set_option_string(mpv_, "watch-later-options", "start");
+        if (wl_rc < 0)
+            MLOG_ERR("watch-later-options=start rejected: %s", mpv_error_string(wl_rc));
+    }
     if (hwdec && *hwdec) {
         // Policy lives in main.cpp: "nvdec" when a CUDA device matches the
         // Vulkan device we render with (zero-copy path), "auto-safe" (mpv's
