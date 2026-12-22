@@ -41,6 +41,10 @@ shared with mpv.
   the content actually overflows). The SDR→HDR10 advanced dialog gets the same treatment.
 - **Fixed: the playlist scrollbar was shown even when the list fit** — it now appears only
   when the list actually needs to scroll.
+- **Settings memory cleaned up** — speed is now session-only and no longer survives a
+  restart; volume is global and is no longer overridden per file; mpv's resume state keeps
+  only the playback position, while track/subtitle/delay/network-stream choices live in the
+  player's own per-file memory.
 
 ### 0.8.3
 

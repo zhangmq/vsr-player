@@ -864,6 +864,14 @@ OSD 以前是 `00:03:12 / 01:18:30`，现在与其它处一致（`3:12 / 1:18:30
 - **两个拖放区（2026-10-21 确认）**：A = 窗口级 `DropArea`（`main.qml`）→ mode 0，**完全重置**播放列表（首条 replace 播放、其余 append 排队）；B = `PlaylistPanel` 的 `DropArea` → mode 1，**追加**（不打断当前播放）。面板打开时 B 在 popup overlay（`QQuickOverlay` 是 contentItem 的子项、创建在 QML 根之后）里叠在 A 之上，Qt 的拖放投递按 `paintOrderChildItems()` **从上到下找第一个接受者**（`qquickdeliveryagent.cpp: deliverDragEvent`），所以两个区不会同时触发。**追加目录**同样走 mpv 原生语义：`loadfile <dir> append` 只留一个目录条目、点击才展开（实测：追加后列表 = `[/tmp/vsr-dir-test]`，点击 → 4 条目并播放首条）。
   菜单侧同语义（2026-10-21）：右键菜单 = "Add files to playlist"（FileDialog mode 1）+ "Add folder to playlist"（FolderDialog mode 1，同一 `folderDialog` 实例靠 `mode` 属性区分标题与 `onAccepted`）；"打开文件/文件夹"仍分开（平台对话框不能同时选文件与目录），但两者与追加共用 `openFiles` 单一入口，目录路径一律交给 mpv。
 
+### 设置与按文件记忆（2026-12-22）
+
+- **全局 QSettings**（`~/.config/vsr-player/vsr-player.conf`）：VFX/TrueHDR 参数、`loopMode`、`aspect`、`deintMode`、`rotMode`、`volume`、`discMenuBoot`、界面开关、`stereoScreen`/`stereoOutput` 等。**`speed` 不再持久化**（session-only；启动默认 1.0，`-- --speed` 可作初始值），旧 `speed` 键启动时删除。**`volume` 是全局**，退出/音量弹窗关闭时保存。
+- **`watch_later` 只记位置**：`MpvController` 设置 `watch-later-options=start`；其余 per-file 选项（volume/speed/edition/aid/vid/sid/sub-delay/sub-visibility/deinterlace/aspect/rotate/crop…）不再由 mpv 读写。旧 watch_later 文件里的非 `start` 选项在 `PlayerViewModel::loadSettings()` 启动迁移时剥掉（保留 `start=` 和注释/redirect 行）——mpv 读取旧文件时不会按新列表过滤，不迁移会在升级后第一次播放被旧值覆盖。
+- **按文件记忆 = `track-memory.json`**（LRU 10）：`aid/vid/sid`、外部字幕 `subs/sel`、`subVisible`、`subDelay`、`audioDelay`、手动网络流 `edition`。`subVisible` 现在真的保存/恢复（之前只存在 watch_later 且注释与实现不符）；`edition` 只记网络流手动选择（自动流不记；光盘 title 不持久化，保持 disc-menu 启动策略）。`clearSubtitleMemory()` 走 `trackMem_`/JSON，不再碰旧 QSettings 键。
+- **`blurayDevice` 删除**：v0.5.0 遗留的全局兜底（只读不写）；当前 ISO 直接交给 mpv 展开、条目 URL 自带设备，不再兼容旧裸 `bd://` 快照。
+- **`volume` 的全局语义**：`watch_later` 不再存 volume，mpv 不会按文件覆盖；`onFileLoaded` 仍用 mpv 实际音量同步 `requestedVolume_`（兼容 `-- --volume`）。
+
 ### 无参数启动"概率性自动播放"（2026-11-15 报告 + 当天定位并修复）
 
 **现象**（用户报）：**不给任何命令行输入**启动播放器（应 idle：只恢复列表、不载入媒体），
@@ -994,9 +1002,9 @@ OSD 以前是 `00:03:12 / 01:18:30`，现在与其它处一致（`3:12 / 1:18:30
 - **非 CUDA 路径的旋转走 mpv `video-rotate`**（没有 CUDA 时链上没有 `vf_rot`）：
   `PlayerViewModel::setRotMode()` 在 `!aiAvailable` 时设 `video-rotate`（不改滤镜链；
   VO 采样时旋转，软/硬解帧都零拷贝，语义 = 菜单角度叠加文件 rotate 元数据）。
-  `video-rotate` 是 watch_later 选项 → `FILE_LOADED` 后强制重放
-  （`applyVideoRotate(true)`）；CUDA 路径在 `FILE_LOADED` 把它重置回 `no`，避免
-  watch_later 残留与 `vf_rot` 双重旋转。缩略图本来就使用同一选项。
+  `FILE_LOADED` 后强制重放（`applyVideoRotate(true)`）以保证全局旋转生效；
+  CUDA 路径在 `FILE_LOADED`
+  把它重置回 `no`，避免 `vf_rot` 与显示层旋转叠加。缩略图本来就使用同一选项。
 
 ### 3D 下的 VSR auto 倍率（2026-10-26，**按每眼算**）
 
@@ -1516,8 +1524,9 @@ RPC：`preview <png> <秒>`、`get-preview-state`、`get-chapters`、`get|set-pr
 **mpv 怎么做的**（全部在它的输出链里，**不经过 `--vf`**）：
 
 - 选项 `--deinterlace=no|yes|auto`（默认 **no**）+ `--deinterlace-field-parity=tff|bff|auto`
-  （`options/options.c:467` 的 `filter_conf`）；同时列在 `watch_later_options`
-  （`options/options.c:1174`）→ **按文件记忆**。
+  （`options/options.c:467` 的 `filter_conf`）。mpv 默认还把它列在 `watch_later_options`，
+  但本项目把 `watch-later-options` 收窄为 `start`，所以 `deinterlace` 只由全局设置控制，
+  并在 `FILE_LOADED` 重放。
 - 实现 = 输出链里固定的 `deint` **pre-filter 节点**（`filters/f_auto_filters.c:56`，
   插入点 `filters/f_output_chain.c:705`）。链序 `pre_filters(userdeint) →
   user_filters(--vf) → post_filters(autorotate)`，即
@@ -1579,8 +1588,7 @@ reason=max-fps` 是**正常现象**（59.94 × 2 > 60），不是插帧坏掉。
     点面板的响应会晚一帧（popupItem 尺寸在开面板当帧还是旧值），测试里
     等 0.15–0.2 s 再断言。
 - 时机：`loadSettings()` 读 `deintMode`（夹 0..2）→ `applyPlaybackSettings()` 下发 →
-  **`FILE_LOADED` 里再下发一次**（mpv 把 `deinterlace` 记进 watch_later，换片时会
-  用该文件上次的值复位，全局开关必须盖回去）。`-- --deinterlace=no|yes|auto`
+  **`FILE_LOADED` 里再下发一次**（换片/链重建后保证全局开关生效）。`-- --deinterlace=no|yes|auto`
   优先于持久化值（本会话生效、不写回设置），见 `main.cpp` 的 passthrough 解析。
 - 实测（合成的 25i TFF h264，1280×720；另一个 1080p59.94 逐行素材）：
   `no` → `deinterlace-active=no`、帧率 25（VFG×2→50）；`auto`/`yes` → active=yes、
@@ -1645,7 +1653,9 @@ reason=max-fps` 是**正常现象**（59.94 × 2 > 60），不是插帧坏掉。
   `demuxer-cache-state/underrun`。`container-fps` 未知时性能路径不触发（仅测试覆盖
   `VSR_NETWORK_LOW_FPS_THRESHOLD` 可强制）。`VSR_NETWORK_AUTO_DOWNGRADE=1` 仅启动时强制
   开启。
-- 手动选 edition 只 pin 当前文件；换文件复位自动模式。Tracks → Network stream 顶部
+- 手动选 edition 按文件记在 `track-memory.json`（只记网络流手动选择，自动流不记）；
+  换到别的文件复位自动模式；光盘 title 不持久化（保持 disc-menu 启动策略）。
+  Tracks → Network stream 顶部
   “Automatic stream” 恢复自动；自动模式下当前流不勾选，右侧标 `Current`。
 - yt-dlp 2026.12.12 的 YouTube EJS 解析默认只启用 Deno；只有 Node 的机器需在
   `~/.config/yt-dlp/config` 写 `--js-runtimes node`（Node ≥22）。缺 runtime 的现象是
@@ -2287,8 +2297,8 @@ popupOk, allowRepeat, helpKey}`：
     用 `R*2`（sbs）/`R*0.5`（tab），使裁后眼按 R 显示；
   - `half`：源眼被压扁，整帧覆盖值用 `N*2`/`N*0.5`（N = 源整帧宽高比）；连 `no`
     也要合成这个值才能还原眼画幅（CUDA 路径因 `vf_eye` 真拉伸，`no` 保持 `no`）；
-  - `applyEyeCrop()` 同样在 `FILE_LOADED` 强制重放（watch_later 会按文件存
-    `video-crop`）；`applyAspect()` 在 `setEyeState`/`setStereoMap` 里与 AI 可用性
+  - `applyEyeCrop()` 同样在 `FILE_LOADED` 强制重放，保证换片后每眼裁剪生效；
+    `applyAspect()` 在 `setEyeState`/`setStereoMap` 里与 AI 可用性
     无关地调用（非 CUDA 也需要 3D/单眼的每眼比例换算）；
   - 缩略图单眼裁剪不再用 `aiAvailable_` 把关（`PreviewThumbnailer` 自己的 lavfi crop
     与 AI 无关；之前非 CUDA 的缩略图不会跟随单眼）。

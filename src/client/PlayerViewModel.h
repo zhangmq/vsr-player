@@ -398,8 +398,6 @@ public:
     /// 恢复上次播放列表（无 CLI 文件时调用）：首条 replace 开始播放，
     /// 其余 append，最后定位上次条目。
     void restorePlaylist();
-    /// 启动恢复 bd:// 条目前设回 bluray-device（见 .cpp 注释）。
-    void restoreBlurayDevice(const QStringList &files);
     /// 只恢复播放列表、**不载入任何媒体**（启动 idle，见 main.cpp）：
     /// 全部条目 append（无 current 条目 → mpv 不建解码/滤镜链、不 Load
     /// 引擎、不做续播 seek），仅把列表填进 UI 并记住"播放键该载入哪一条"。
@@ -417,16 +415,14 @@ public:
     /// misc/hash.c 的 "%02X" 输出），位于 MpvController::watchLaterDir()。
     /// 路径必须与交给 mpv 的字符串逐字节一致（在 loadfile 前用同一个
     /// QString 调用）——mpv 不做本地路径规范化。
-    /// 条目必须含 `start=` 才算"有可恢复位置"——mpv 对不可 seek 的源只写
-    /// 音量/轨道等（无 start），此时不该判为有历史。
+    /// 条目必须含 `start=` 才算"有可恢复位置"——不可 seek 的源不写位置。
     static bool hasResumeState(const QString &path);
-    /// 轨道记忆（按文件，QSettings trackMem map：path →
-    /// {aid,sid,vid,subs,sel,subDelay}；trackMemOrder 记录
+    /// 轨道记忆（按文件，track-memory.json：path →
+    /// {aid,sid,vid,subs,sel,subVisible,subDelay,audioDelay,edition}；order 记录
     /// LRU 访问序，上限 10 个文件，超限淘汰最久未用）。
     /// 即时落盘：每个轨道设置动作（selectTrack/toggleSubtitles/
     /// adjustSubDelay/sub-add）完成后同步写盘——保存点乐观更新，记忆
-    /// 永远反映最近一次用户操作。可见性无独立配置（是否显示由 sid
-    /// 决定）。恢复 = 文件加载完成 hook（FILE_LOADED，打开文件与
+    /// 永远反映最近一次用户操作。恢复 = 文件加载完成 hook（FILE_LOADED，打开文件与
     /// 播放列表选取同路径）：有记忆恢复，无记忆走自动字幕策略
     ///（autoSelectSubtitle，2026-08-06）。
     void saveTrackMemory();
@@ -1121,8 +1117,8 @@ private:
     std::atomic<int> eyePref_{0};                // 单眼偏好：0=左 1=右
     QString aspectApplied_ = QStringLiteral("no");  // 上次下发给 mpv 的值
     QString aspect_ = QStringLiteral("no");    // no=容器比例（mpv 0.41 -1 已弃用，no 等价无警告）
-    std::string videoRotateApplied_;   // last video-rotate value sent (watch-later reapply tracker)
-    std::string eyeCropApplied_;       // last video-crop value sent (watch-later reapply tracker)
+    std::string videoRotateApplied_;   // last video-rotate value sent (reapply tracker)
+    std::string eyeCropApplied_;       // last video-crop value sent (reapply tracker)
     std::atomic<bool> hwDecoding_{false};      // 实际（hwdec-current != no）
     bool networkSource_ = false;   // 当前路径带 "://"（右键菜单"网络流"的显示条件之一）
     bool discSource_ = false;      // file-format == "disc"（光盘内容：title 不是码流）
@@ -1263,9 +1259,6 @@ private:
     QString liveSourcePath_;
     bool    liveSourcePending_ = false;
     QString lastPath_;
-    /// 当前蓝光 ISO（mpv 的 bluray-device 是全局选项）：bd:// 条目离开它
-    /// 就打不开，所以随播放列表一起持久化，启动恢复前先设回去。
-    QString blurayDevice_;
     /// 上一次 playlist 快照的条目数（判断"非空 → 空"的跃迁；启动时的
     /// 初始空快照不能当成"用户清空了列表"）。
     int playlistCount_ = 0;
@@ -1320,6 +1313,7 @@ private:
     double autoLowFpsThresholdOverride_ = 0.0;
     qint64 autoPollLastMs_ = 0;        // event thread only
     bool editionPinned_ = false;       // user chose a network stream manually
+    int manualEdition_ = -1;           // per-file network stream pin (-1 = auto)
     int autoSwitchPending_ = -1;       // edition id requested by the watchdog
     enum class AutoStrikeReason { None, Performance, Bandwidth };
     int autoStrikes_ = 0;

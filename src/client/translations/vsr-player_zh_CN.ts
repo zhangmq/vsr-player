@@ -575,140 +575,140 @@
 <context>
     <name>PlayerViewModel</name>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3848"/>
-        <location filename="../PlayerViewModel.cpp" line="3856"/>
+        <location filename="../PlayerViewModel.cpp" line="3933"/>
+        <location filename="../PlayerViewModel.cpp" line="3941"/>
         <source>Source</source>
         <translation>源</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3897"/>
+        <location filename="../PlayerViewModel.cpp" line="3982"/>
         <source>Output</source>
         <translation>输出</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3929"/>
+        <location filename="../PlayerViewModel.cpp" line="4014"/>
         <source>VSR</source>
         <translation>超分</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3951"/>
+        <location filename="../PlayerViewModel.cpp" line="4036"/>
         <source>TrueHDR</source>
         <translation>TrueHDR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3993"/>
+        <location filename="../PlayerViewModel.cpp" line="4078"/>
         <source>FRUC</source>
         <translation>插帧</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4015"/>
-        <location filename="../PlayerViewModel.cpp" line="4020"/>
+        <location filename="../PlayerViewModel.cpp" line="4100"/>
+        <location filename="../PlayerViewModel.cpp" line="4105"/>
         <source>Decoder</source>
         <translation>解码器</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4025"/>
+        <location filename="../PlayerViewModel.cpp" line="4110"/>
         <source>Speed</source>
         <translation>速度</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4027"/>
+        <location filename="../PlayerViewModel.cpp" line="4112"/>
         <source>Time</source>
         <translation>时间</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4031"/>
+        <location filename="../PlayerViewModel.cpp" line="4116"/>
         <source>Frames</source>
         <translation>帧数</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4035"/>
+        <location filename="../PlayerViewModel.cpp" line="4120"/>
         <source>GPU</source>
         <translation>显卡</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4038"/>
+        <location filename="../PlayerViewModel.cpp" line="4123"/>
         <source>Audio</source>
         <translation>音频</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4324"/>
+        <location filename="../PlayerViewModel.cpp" line="4409"/>
         <source>First run: compiling AI kernels…</source>
         <translation>首次运行：正在编译 AI 内核…</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4408"/>
+        <location filename="../PlayerViewModel.cpp" line="4493"/>
         <source>Out of video memory, playback stopped</source>
         <translation>显存不足，播放已停止</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4409"/>
+        <location filename="../PlayerViewModel.cpp" line="4494"/>
         <source>Playback stopped: graphics driver error</source>
         <translation>播放已停止：图形驱动错误</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4415"/>
+        <location filename="../PlayerViewModel.cpp" line="4500"/>
         <source>Possible cause: VFX settings too high / app VRAM leak</source>
         <translation>可能原因：VFX 参数过高 / 应用显存泄漏</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4417"/>
-        <location filename="../PlayerViewModel.cpp" line="4418"/>
+        <location filename="../PlayerViewModel.cpp" line="4502"/>
+        <location filename="../PlayerViewModel.cpp" line="4503"/>
         <source>See the log for details</source>
         <translation>详见日志</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4487"/>
+        <location filename="../PlayerViewModel.cpp" line="4572"/>
         <source>Unrecognized format</source>
         <translation>无法识别的格式</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4488"/>
+        <location filename="../PlayerViewModel.cpp" line="4573"/>
         <source>Nothing to play</source>
         <translation>没有可播放的内容</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4489"/>
+        <location filename="../PlayerViewModel.cpp" line="4574"/>
         <source>Could not load the file</source>
         <translation>无法载入文件</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4490"/>
+        <location filename="../PlayerViewModel.cpp" line="4575"/>
         <source>Not supported</source>
         <translation>不支持此格式</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4491"/>
+        <location filename="../PlayerViewModel.cpp" line="4576"/>
         <source>Audio output failed to start</source>
         <translation>音频输出初始化失败</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4492"/>
+        <location filename="../PlayerViewModel.cpp" line="4577"/>
         <source>Video output failed to start</source>
         <translation>视频输出初始化失败</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4493"/>
+        <location filename="../PlayerViewModel.cpp" line="4578"/>
         <source>Invalid request</source>
         <translation>无效的请求</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4494"/>
+        <location filename="../PlayerViewModel.cpp" line="4579"/>
         <source>Not implemented</source>
         <translation>尚未实现</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4495"/>
+        <location filename="../PlayerViewModel.cpp" line="4580"/>
         <source>Out of memory</source>
         <translation>内存不足</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4497"/>
+        <location filename="../PlayerViewModel.cpp" line="4582"/>
         <source>Could not open the stream</source>
         <translation>无法打开串流</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4498"/>
+        <location filename="../PlayerViewModel.cpp" line="4583"/>
         <source>Could not open the file</source>
         <translation>无法打开文件</translation>
     </message>
