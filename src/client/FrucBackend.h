@@ -78,6 +78,8 @@ inline constexpr const char *kCliValues[] = { "off", "2", "3", "4" };
 /// 输出帧率上限（max-fps）仅 VFG 有意义：RIFE 的 --fruc 本身就是目标输出
 /// 帧率（40/48/60），不存在"倍率把输出帧率顶过头"的问题。
 inline constexpr bool kMaxFpsSelectable = true;
+/// Portrait staging rotation is implemented inside the VFG filter only.
+inline constexpr bool kPortraitRotateSelectable = true;
 #else
 inline constexpr bool kIsVfg = false;
 inline constexpr bool kOrderSelectable = false;
@@ -96,6 +98,8 @@ inline constexpr Preset kPresets[] = {
 inline constexpr const char *kCliValues[] = { "off", "40", "48", "60", "2", "3", "4" };
 /// RIFE 无输出帧率上限（目标帧率即输出帧率，见上面 VFG 分支的说明）。
 inline constexpr bool kMaxFpsSelectable = false;
+/// RIFE backend has no VFG filter and no portrait staging rotation.
+inline constexpr bool kPortraitRotateSelectable = false;
 #endif
 
 /// 滤镜名（vf 串 label / vf-command 目标 / 日志模块名，同源 FRUC_FILTER_NAME）。
@@ -277,6 +281,29 @@ inline std::string maxFpsValuesHelp()
         s += std::to_string(kMaxFpsPresets[i].value);
     }
     return s;
+}
+
+/// --fruc-portrait-rotate / set-fruc-portrait-rotate parsing.
+/// The filter option itself is an OPT_BOOL ("yes"/"no"); the UI/RPC/CLI
+/// surface uses the compact "on"/"off" values, and also accepts yes/no/1/0.
+inline bool parseOnOff(const std::string &s, bool *out)
+{
+    if (!out)
+        return false;
+    if (s == "on" || s == "yes" || s == "1") {
+        *out = true;
+        return true;
+    }
+    if (s == "off" || s == "no" || s == "0") {
+        *out = false;
+        return true;
+    }
+    return false;
+}
+
+inline std::string portraitRotateValuesHelp()
+{
+    return "on|off";
 }
 
 } // namespace fruc

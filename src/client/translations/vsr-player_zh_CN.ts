@@ -575,146 +575,146 @@
 <context>
     <name>PlayerViewModel</name>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3933"/>
-        <location filename="../PlayerViewModel.cpp" line="3941"/>
+        <location filename="../PlayerViewModel.cpp" line="3978"/>
+        <location filename="../PlayerViewModel.cpp" line="3986"/>
         <source>Source</source>
         <translation>源</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3982"/>
+        <location filename="../PlayerViewModel.cpp" line="4027"/>
         <source>Output</source>
         <translation>输出</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4014"/>
+        <location filename="../PlayerViewModel.cpp" line="4059"/>
         <source>VSR</source>
         <translation>超分</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4036"/>
+        <location filename="../PlayerViewModel.cpp" line="4081"/>
         <source>TrueHDR</source>
         <translation>TrueHDR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4078"/>
+        <location filename="../PlayerViewModel.cpp" line="4123"/>
         <source>FRUC</source>
         <translation>插帧</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4100"/>
-        <location filename="../PlayerViewModel.cpp" line="4105"/>
+        <location filename="../PlayerViewModel.cpp" line="4145"/>
+        <location filename="../PlayerViewModel.cpp" line="4150"/>
         <source>Decoder</source>
         <translation>解码器</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4110"/>
+        <location filename="../PlayerViewModel.cpp" line="4155"/>
         <source>Speed</source>
         <translation>速度</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4112"/>
+        <location filename="../PlayerViewModel.cpp" line="4157"/>
         <source>Time</source>
         <translation>时间</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4116"/>
+        <location filename="../PlayerViewModel.cpp" line="4161"/>
         <source>Frames</source>
         <translation>帧数</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4120"/>
+        <location filename="../PlayerViewModel.cpp" line="4165"/>
         <source>GPU</source>
         <translation>显卡</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4123"/>
+        <location filename="../PlayerViewModel.cpp" line="4168"/>
         <source>Audio</source>
         <translation>音频</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4409"/>
+        <location filename="../PlayerViewModel.cpp" line="4454"/>
         <source>First run: compiling AI kernels…</source>
         <translation>首次运行：正在编译 AI 内核…</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4493"/>
+        <location filename="../PlayerViewModel.cpp" line="4538"/>
         <source>Out of video memory, playback stopped</source>
         <translation>显存不足，播放已停止</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4494"/>
+        <location filename="../PlayerViewModel.cpp" line="4539"/>
         <source>Playback stopped: graphics driver error</source>
         <translation>播放已停止：图形驱动错误</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4500"/>
+        <location filename="../PlayerViewModel.cpp" line="4545"/>
         <source>Possible cause: VFX settings too high / app VRAM leak</source>
         <translation>可能原因：VFX 参数过高 / 应用显存泄漏</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4502"/>
-        <location filename="../PlayerViewModel.cpp" line="4503"/>
+        <location filename="../PlayerViewModel.cpp" line="4547"/>
+        <location filename="../PlayerViewModel.cpp" line="4548"/>
         <source>See the log for details</source>
         <translation>详见日志</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4572"/>
+        <location filename="../PlayerViewModel.cpp" line="4617"/>
         <source>Unrecognized format</source>
         <translation>无法识别的格式</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4573"/>
+        <location filename="../PlayerViewModel.cpp" line="4618"/>
         <source>Nothing to play</source>
         <translation>没有可播放的内容</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4574"/>
+        <location filename="../PlayerViewModel.cpp" line="4619"/>
         <source>Could not load the file</source>
         <translation>无法载入文件</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4575"/>
+        <location filename="../PlayerViewModel.cpp" line="4620"/>
         <source>Not supported</source>
         <translation>不支持此格式</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4576"/>
+        <location filename="../PlayerViewModel.cpp" line="4621"/>
         <source>Audio output failed to start</source>
         <translation>音频输出初始化失败</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4577"/>
+        <location filename="../PlayerViewModel.cpp" line="4622"/>
         <source>Video output failed to start</source>
         <translation>视频输出初始化失败</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4578"/>
+        <location filename="../PlayerViewModel.cpp" line="4623"/>
         <source>Invalid request</source>
         <translation>无效的请求</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4579"/>
+        <location filename="../PlayerViewModel.cpp" line="4624"/>
         <source>Not implemented</source>
         <translation>尚未实现</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4580"/>
+        <location filename="../PlayerViewModel.cpp" line="4625"/>
         <source>Out of memory</source>
         <translation>内存不足</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4582"/>
+        <location filename="../PlayerViewModel.cpp" line="4627"/>
         <source>Could not open the stream</source>
         <translation>无法打开串流</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4583"/>
+        <location filename="../PlayerViewModel.cpp" line="4628"/>
         <source>Could not open the file</source>
         <translation>无法打开文件</translation>
     </message>
     <message>
         <location filename="../FrucBackend.h" line="71"/>
-        <location filename="../FrucBackend.h" line="90"/>
+        <location filename="../FrucBackend.h" line="92"/>
         <source>Off</source>
         <translation>关闭</translation>
     </message>
@@ -734,39 +734,39 @@
         <translation>×4</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="91"/>
+        <location filename="../FrucBackend.h" line="93"/>
         <source>40 fps</source>
         <translation>40 fps</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="92"/>
-        <location filename="../FrucBackend.h" line="254"/>
+        <location filename="../FrucBackend.h" line="94"/>
+        <location filename="../FrucBackend.h" line="258"/>
         <source>48 fps</source>
         <translation>48 fps</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="93"/>
-        <location filename="../FrucBackend.h" line="255"/>
+        <location filename="../FrucBackend.h" line="95"/>
+        <location filename="../FrucBackend.h" line="259"/>
         <source>60 fps</source>
         <translation>60 fps</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="118"/>
+        <location filename="../FrucBackend.h" line="122"/>
         <source>Low</source>
         <translation>低</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="119"/>
+        <location filename="../FrucBackend.h" line="123"/>
         <source>Medium</source>
         <translation>中</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="120"/>
+        <location filename="../FrucBackend.h" line="124"/>
         <source>High</source>
         <translation>高</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="256"/>
+        <location filename="../FrucBackend.h" line="260"/>
         <source>120 fps</source>
         <translation>120 fps</translation>
     </message>
@@ -797,92 +797,97 @@
 <context>
     <name>QualityPopup</name>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="32"/>
-        <location filename="../ui/QualityPopup.qml" line="45"/>
+        <location filename="../ui/QualityPopup.qml" line="34"/>
+        <location filename="../ui/QualityPopup.qml" line="47"/>
         <source>Off</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="33"/>
+        <location filename="../ui/QualityPopup.qml" line="35"/>
         <source>Auto</source>
         <translation>自动</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="34"/>
+        <location filename="../ui/QualityPopup.qml" line="36"/>
         <source>2×</source>
         <translation>2×</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="35"/>
+        <location filename="../ui/QualityPopup.qml" line="37"/>
         <source>3×</source>
         <translation>3×</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="36"/>
+        <location filename="../ui/QualityPopup.qml" line="38"/>
         <source>4×</source>
         <translation>4×</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="39"/>
-        <location filename="../ui/QualityPopup.qml" line="46"/>
+        <location filename="../ui/QualityPopup.qml" line="41"/>
+        <location filename="../ui/QualityPopup.qml" line="48"/>
         <source>Low</source>
         <translation>低</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="40"/>
-        <location filename="../ui/QualityPopup.qml" line="47"/>
+        <location filename="../ui/QualityPopup.qml" line="42"/>
+        <location filename="../ui/QualityPopup.qml" line="49"/>
         <source>Medium</source>
         <translation>中</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="41"/>
-        <location filename="../ui/QualityPopup.qml" line="48"/>
+        <location filename="../ui/QualityPopup.qml" line="43"/>
+        <location filename="../ui/QualityPopup.qml" line="50"/>
         <source>High</source>
         <translation>高</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="42"/>
-        <location filename="../ui/QualityPopup.qml" line="49"/>
+        <location filename="../ui/QualityPopup.qml" line="44"/>
+        <location filename="../ui/QualityPopup.qml" line="51"/>
         <source>Ultra</source>
         <translation>超高</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="104"/>
+        <location filename="../ui/QualityPopup.qml" line="108"/>
         <source>Scale</source>
         <translation>缩放</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="125"/>
+        <location filename="../ui/QualityPopup.qml" line="129"/>
         <source>Upscale quality</source>
         <translation>超分质量</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="146"/>
+        <location filename="../ui/QualityPopup.qml" line="150"/>
         <source>Force denoise (active when scale=1)</source>
         <translation>强制降噪（scale=1时生效）</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="167"/>
+        <location filename="../ui/QualityPopup.qml" line="171"/>
         <source>Frame interpolation</source>
         <translation>帧插值</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="193"/>
+        <location filename="../ui/QualityPopup.qml" line="197"/>
         <source>Interpolation quality</source>
         <translation>插帧质量</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="220"/>
+        <location filename="../ui/QualityPopup.qml" line="224"/>
         <source>Max interpolation frame rate</source>
         <translation>插帧最大帧率</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="248"/>
+        <location filename="../ui/QualityPopup.qml" line="251"/>
+        <source>Portrait interpolation</source>
+        <translation>竖屏插帧优化</translation>
+    </message>
+    <message>
+        <location filename="../ui/QualityPopup.qml" line="268"/>
         <source>SDR → HDR10</source>
         <translation>SDR → HDR10</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="264"/>
+        <location filename="../ui/QualityPopup.qml" line="284"/>
         <source>Advanced</source>
         <translation>高级</translation>
     </message>
@@ -1186,54 +1191,54 @@
 <context>
     <name>main</name>
     <message>
-        <location filename="../main.qml" line="630"/>
+        <location filename="../main.qml" line="633"/>
         <source>Open media</source>
         <translation>打开媒体</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="642"/>
+        <location filename="../main.qml" line="645"/>
         <source>Audio files (*.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>音频文件 (*.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="634"/>
-        <location filename="../main.qml" line="643"/>
+        <location filename="../main.qml" line="637"/>
+        <location filename="../main.qml" line="646"/>
         <source>Subtitle files (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</source>
         <translation>字幕文件 (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="621"/>
+        <location filename="../main.qml" line="624"/>
         <source>Add folder to playlist</source>
         <translation>追加文件夹到播放列表</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="622"/>
+        <location filename="../main.qml" line="625"/>
         <source>Open folder</source>
         <translation>打开文件夹</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="635"/>
-        <location filename="../main.qml" line="644"/>
+        <location filename="../main.qml" line="638"/>
+        <location filename="../main.qml" line="647"/>
         <source>All files (*)</source>
         <translation>所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="637"/>
+        <location filename="../main.qml" line="640"/>
         <source>Media files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>媒体文件 (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="638"/>
+        <location filename="../main.qml" line="641"/>
         <source>Video files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</source>
         <translation>视频文件 (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="641"/>
+        <location filename="../main.qml" line="644"/>
         <source>Blu-ray images (*.iso)</source>
         <translation>蓝光镜像 (*.iso)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="841"/>
+        <location filename="../main.qml" line="844"/>
         <source>请戴上眼镜观看</source>
         <translation>请戴上眼镜观看</translation>
     </message>

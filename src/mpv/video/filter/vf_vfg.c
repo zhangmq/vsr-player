@@ -52,6 +52,12 @@
  *   fps:  off | 2 | 3 | 4                (default: off)  整数倍率 K
  *   mode: low | medium | high            (default: medium)
  *   max-fps: 0..240                      (default: 0 = 不限) 输出帧率上限
+ *   portrait-rotate: yes | no            (default: no)
+ *       When enabled, input frames with height > width are rotated 90°
+ *       before the engine and rotated back 270° on output.  The engine then
+ *       runs on landscape dimensions, avoiding the slow portrait VFG path
+ *       (measured on VFX 1.3; see AGENTS.md).  Filter boundary dimensions
+ *       are unchanged.
  *
  * mode **只有三档、没有 auto**（2026-10-16 决定：不要自动档）——档位是用户的显式
  * 选择，客户端总是发显式值，滤镜侧不再有任何"自动挑档"的语义。
@@ -85,6 +91,7 @@
 #include "mpv/client.h"   // struct mpv_node（自定义 option type 的 set/get）
 
 #include <cuda.h>
+#include <nvrtc.h>
 
 #include "vfx_fatal.h"
 #include <math.h>
@@ -99,6 +106,7 @@
 
 #include "vfg_proc.h"
 #include "cuda_shared.h"
+#include "rot_kernel.h"
 #include "yuv_to_rgba.h"
 
 // vfg-status 节奏（输出帧）
@@ -152,6 +160,7 @@ struct vf_vfg_opts {
     int fps;      // -1=off, 2/3/4=整数倍率 K
     int mode;     // 0=low, 1=medium, 2=high（默认 1=medium，无 auto）
     int max_fps;  // 输出帧率上限（0=不限）；k*src_fps 超过即直通
+    bool portrait_rotate; // rotate portrait input to landscape around the engine
 };
 
 #define OPT_BASE_STRUCT struct vf_vfg_opts
@@ -242,6 +251,7 @@ static const struct m_option vf_opts_fields[] = {
         M_RANGE(0, 2)},
     // 输出帧率上限：0 = 不限；客户端（UI/RPC）下 48/60/120。
     {"max-fps", OPT_INT(max_fps), M_RANGE(0, VFG_MAX_FPS_LIMIT_MAX)},
+    {"portrait-rotate", OPT_BOOL(portrait_rotate)},
     {0}
 };
 
@@ -249,6 +259,7 @@ static const struct vf_vfg_opts vf_vfg_opts_def = {
     .fps     = -1,
     .mode    = VFG_MODE_MEDIUM,
     .max_fps = 0,
+    .portrait_rotate = false,
 };
 
 // ── Filter private state ───────────────────────────────────────────────────
@@ -283,7 +294,17 @@ struct priv {
     size_t      out_buf_size;
     int         out_w, out_h, out_pitch;
 
-    int    video_w, video_h;        // 引擎/输入尺寸（VFG 输出同尺寸）
+    // Optional 32-bit rotation staging for portrait-rotate (RGBA / RGB10A2).
+    CUmodule   rot_module;
+    CUfunction rot_u32;
+    bool       rot_module_ready;
+    CUdeviceptr rot_tmp;            // YUV -> RGBA scratch before rotating to landscape
+    size_t      rot_tmp_size;
+    bool       rotate_active;       // current frame/pair uses portrait staging
+    bool       rot_logged;
+    int        rot_log_w, rot_log_h;
+
+    int    video_w, video_h;        // original input/output dimensions
     double src_fps;                 // 输入帧率（nominal_fps；0=容器未提供）
     int    k;                       // 当前倍率（= opts->fps，2..4）
 
@@ -528,6 +549,17 @@ static bool ensure_cuda(struct mp_filter *f, struct priv *p,
             p->out_buf = 0;
             p->out_buf_size = 0;
         }
+        if (p->rot_module) {
+            cuModuleUnload(p->rot_module);
+            p->rot_module = NULL;
+            p->rot_u32 = NULL;
+            p->rot_module_ready = false;
+        }
+        if (p->rot_tmp) {
+            cuMemFree(p->rot_tmp);
+            p->rot_tmp = 0;
+            p->rot_tmp_size = 0;
+        }
         if (p->cuda_init_done && p->cuda_stream) {
             cuStreamDestroy(p->cuda_stream);
             p->cuda_stream = NULL;
@@ -709,6 +741,130 @@ static bool ensure_out_buf(struct mp_filter *f, struct priv *p,
     return true;
 }
 
+// ── Portrait staging rotation (32-bit packed RGBA / RGB10A2) ─────────────
+// The engine has a slow path for portrait/narrow input on VFX 1.3.  When
+// portrait-rotate is enabled, stage_input() writes the landscape-rotated
+// frame into the engine staging buffer, and emit_pair_output() rotates the
+// engine output (or the cur copy) back to the original dimensions.
+
+static bool ensure_rot_module(struct mp_filter *f, struct priv *p)
+{
+    if (p->rot_module_ready)
+        return true;
+
+    nvrtcProgram prog;
+    nvrtcResult res = nvrtcCreateProgram(&prog, kRotKernelSrc, "vfg_rot_kernel",
+                                         0, NULL, NULL);
+    if (res != NVRTC_SUCCESS) {
+        MP_ERR(f, "vfg: nvrtcCreateProgram failed: %s\n", nvrtcGetErrorString(res));
+        return false;
+    }
+
+    int major = 0, minor = 0;
+    CUdevice dev;
+    cuCtxGetDevice(&dev);
+    cuDeviceGetAttribute(&major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, dev);
+    cuDeviceGetAttribute(&minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, dev);
+    char arch[32];
+    snprintf(arch, sizeof(arch), "--gpu-architecture=compute_%d%d", major, minor);
+    const char *opts[] = { arch };
+
+    res = nvrtcCompileProgram(prog, 1, opts);
+    if (res != NVRTC_SUCCESS) {
+        size_t log_size = 0;
+        nvrtcGetProgramLogSize(prog, &log_size);
+        char *log = malloc(log_size ? log_size : 1);
+        if (log) {
+            nvrtcGetProgramLog(prog, log);
+            MP_ERR(f, "vfg: NVRTC rotation compile failed:\n%s\n", log);
+            free(log);
+        }
+        nvrtcDestroyProgram(&prog);
+        return false;
+    }
+
+    size_t ptx_size = 0;
+    nvrtcGetPTXSize(prog, &ptx_size);
+    char *ptx = malloc(ptx_size);
+    if (!ptx) {
+        nvrtcDestroyProgram(&prog);
+        return false;
+    }
+    nvrtcGetPTX(prog, ptx);
+    nvrtcDestroyProgram(&prog);
+
+    CUresult cr = cuModuleLoadData(&p->rot_module, ptx);
+    free(ptx);
+    if (cr != CUDA_SUCCESS) {
+        MP_ERR(f, "vfg: cuModuleLoadData(rotation) failed (%d)\n", cr);
+        p->rot_module = NULL;
+        return false;
+    }
+    cr = cuModuleGetFunction(&p->rot_u32, p->rot_module, "rot_u32");
+    if (cr != CUDA_SUCCESS) {
+        MP_ERR(f, "vfg: cuModuleGetFunction(rot_u32) failed (%d)\n", cr);
+        cuModuleUnload(p->rot_module);
+        p->rot_module = NULL;
+        p->rot_u32 = NULL;
+        return false;
+    }
+    p->rot_module_ready = true;
+    MP_INFO(f, "vfg: rotation kernels compiled (sm_%d%d)\n", major, minor);
+    return true;
+}
+
+// mode: 1 = clockwise 90° (portrait -> landscape), 2 = counter-clockwise 90°
+// (landscape -> portrait).  Pitches are in 32-bit elements.
+static bool launch_rot32(struct mp_filter *f, struct priv *p,
+                         const void *src, int src_pitch,
+                         void *dst, int dst_pitch,
+                         int sw, int sh, int mode)
+{
+    if (!ensure_rot_module(f, p))
+        return false;
+    int dw = (mode == 3) ? sw : sh;
+    int dh = (mode == 3) ? sh : sw;
+    void *args[] = {
+        (void *)&src, &src_pitch,
+        (void *)&dst, &dst_pitch,
+        &sw, &sh, &dw, &dh, &mode
+    };
+    const int bx = 16, by = 16;
+    CUresult cr = cuLaunchKernel(p->rot_u32,
+                                 (dw + bx - 1) / bx, (dh + by - 1) / by, 1,
+                                 bx, by, 1, 0, p->cuda_stream, args, NULL);
+    if (cr != CUDA_SUCCESS) {
+        MP_ERR(f, "vfg: rotation kernel launch failed (%d)\n", cr);
+        return false;
+    }
+    return true;
+}
+
+static bool ensure_rot_tmp(struct mp_filter *f, struct priv *p, int w, int h)
+{
+    size_t needed = (size_t)w * h * 4;
+    if (p->rot_tmp && p->rot_tmp_size >= needed)
+        return true;
+    if (p->rot_tmp) {
+        cuMemFree(p->rot_tmp);
+        p->rot_tmp = 0;
+        p->rot_tmp_size = 0;
+    }
+    p->rot_tmp = 0;
+    p->rot_tmp_size = 0;
+    CUresult cr = cuMemAlloc(&p->rot_tmp, needed);
+    if (cr != CUDA_SUCCESS) {
+        MP_ERR(f, "vfg: cuMemAlloc(rotation scratch %zu) failed (%d)\n",
+               needed, cr);
+        vfx_report_error(f, "vfg", "resource", (long)cr, w, h);
+        p->rot_tmp = 0;
+        p->rot_tmp_size = 0;
+        return false;
+    }
+    p->rot_tmp_size = needed;
+    return true;
+}
+
 // ── AVBufferRef free callback / mp_image dtor（vf_vsr.c 同款）─────────────
 
 static void mp_image_dtor(void *ptr)
@@ -834,6 +990,23 @@ static bool stage_input(struct mp_filter *f, struct priv *p,
         enum yuv_range  rn = range_from_levels(cur->params.repr.levels);
         if (!ensure_yuv_converter(f, p, bd, mx, rn, p->vfg.bits, &cur->params))
             return false;
+        if (p->rotate_active) {
+            if (!ensure_rot_tmp(f, p, p->video_w, p->video_h))
+                return false;
+            const int tmp_pitch = p->video_w * 4;
+            if (!yuv_to_rgba_convert(&p->yuv_conv,
+                                     cur->planes[0], cur->stride[0],
+                                     cur->planes[1], cur->stride[1],
+                                     p->video_w, p->video_h,
+                                     (void *)p->rot_tmp, tmp_pitch,
+                                     p->cuda_stream, dovi_from_image(cur))) {
+                MP_ERR(f, "vfg: yuv_to_rgba_convert failed\n");
+                return false;
+            }
+            return launch_rot32(f, p, (const void *)p->rot_tmp, p->video_w,
+                                p->vfg.in_pixels[idx], p->vfg.in_pitch[idx] / 4,
+                                p->video_w, p->video_h, 1);
+        }
         if (!yuv_to_rgba_convert(&p->yuv_conv,
                                  cur->planes[0], cur->stride[0],
                                  cur->planes[1], cur->stride[1],
@@ -845,6 +1018,16 @@ static bool stage_input(struct mp_filter *f, struct priv *p,
             return false;
         }
         return true;
+    }
+    if (p->rotate_active) {
+        if ((cur->stride[0] % 4) || (p->vfg.in_pitch[idx] % 4)) {
+            MP_ERR(f, "vfg: rotation requires 4-byte aligned RGB pitches (%d/%d)\n",
+                   cur->stride[0], p->vfg.in_pitch[idx]);
+            return false;
+        }
+        return launch_rot32(f, p, cur->planes[0], cur->stride[0] / 4,
+                            p->vfg.in_pixels[idx], p->vfg.in_pitch[idx] / 4,
+                            cur->w, cur->h, 1);
     }
     return copy_d2d(f, p, p->vfg.in_pixels[idx], (size_t)p->vfg.in_pitch[idx],
                     cur->planes[0], (size_t)cur->stride[0],
@@ -899,11 +1082,22 @@ static bool emit_pair_output(struct mp_filter *f, struct priv *p)
         pts = t_cur;
     }
 
-    if (!ensure_out_buf(f, p, p->video_w, p->video_h, (int)src_pitch))
-        return false;
-    if (!copy_d2d(f, p, (void *)p->out_buf, (size_t)p->out_pitch,
-                  src, src_pitch, p->video_w, p->video_h))
-        return false;
+    if (p->rotate_active) {
+        int out_pitch = (p->video_w * 4 + 255) & ~255;
+        if ((src_pitch % 4) || !ensure_out_buf(f, p, p->video_w, p->video_h,
+                                               out_pitch))
+            return false;
+        if (!launch_rot32(f, p, src, (int)(src_pitch / 4),
+                          (void *)p->out_buf, p->out_pitch / 4,
+                          p->vfg.in_w, p->vfg.in_h, 2))
+            return false;
+    } else {
+        if (!ensure_out_buf(f, p, p->video_w, p->video_h, (int)src_pitch))
+            return false;
+        if (!copy_d2d(f, p, (void *)p->out_buf, (size_t)p->out_pitch,
+                      src, src_pitch, p->video_w, p->video_h))
+            return false;
+    }
     // 本帧 GPU 工作完成边界（vf_vsr 同款：下游/VO 读之前必须拷贝完成）
     cuStreamSynchronize(p->cuda_stream);
 
@@ -1059,7 +1253,24 @@ static void f_process(struct mp_filter *f)
     // 通路位深：源 subfmt 已是 10-bit 打包 RGB（上游 vsr）或源位深 >8
     //（P010/P016）→ 10-bit 通路；否则维持 8-bit 历史行为。
     int bits = vfx_bits_from_imgfmt(cur->params.hw_subfmt);
-    if (!ensure_vfg(f, p, in_w, in_h, bits)) {
+    const bool rotate = p->opts->portrait_rotate && in_w < in_h;
+    const int eng_w = rotate ? in_h : in_w;
+    const int eng_h = rotate ? in_w : in_h;
+    p->video_w = in_w;
+    p->video_h = in_h;
+    p->rotate_active = rotate;
+    if (rotate) {
+        if (!p->rot_logged || p->rot_log_w != in_w || p->rot_log_h != in_h) {
+            MP_INFO(f, "vfg: portrait rotate %dx%d -> %dx%d\n",
+                    in_w, in_h, eng_w, eng_h);
+            p->rot_logged = true;
+            p->rot_log_w = in_w;
+            p->rot_log_h = in_h;
+        }
+    } else {
+        p->rot_logged = false;
+    }
+    if (!ensure_vfg(f, p, eng_w, eng_h, bits)) {
         cuCtxPopCurrent(NULL);
         // 引擎不可用 → 一次性直通降级（不再每帧重试；f_reset 后重试）
         if (!p->degrade_warned) {
@@ -1077,8 +1288,6 @@ static void f_process(struct mp_filter *f)
         mp_pin_in_write(f->ppins[1], frame);
         return;
     }
-    p->video_w = in_w;
-    p->video_h = in_h;
 
     // ── 5. First frame: start of a pair, emitted as a converted copy ────────
     // This used to hand out the source frame itself (YUV, the decoder's format)
@@ -1117,7 +1326,7 @@ static void f_process(struct mp_filter *f)
     // 角色不变（in_img[1] 里是上一帧的 cur，即本 pair 的 prev）。
     if (!copy_d2d(f, p, p->vfg.in_pixels[0], (size_t)p->vfg.in_pitch[0],
                   p->vfg.in_pixels[1], (size_t)p->vfg.in_pitch[1],
-                  p->video_w, p->video_h) ||
+                  p->vfg.in_w, p->vfg.in_h) ||
         !stage_input(f, p, cur, 1)) {
         cuCtxPopCurrent(NULL);
         talloc_free(cur);
@@ -1171,6 +1380,20 @@ static bool parse_max_fps_arg(const char *arg, int *out)
     return true;
 }
 
+static bool parse_bool_arg(const char *arg, int *out)
+{
+    if (!arg) return false;
+    if (!strcmp(arg, "1") || !strcmp(arg, "on") || !strcmp(arg, "yes")) {
+        *out = 1;
+        return true;
+    }
+    if (!strcmp(arg, "0") || !strcmp(arg, "off") || !strcmp(arg, "no")) {
+        *out = 0;
+        return true;
+    }
+    return false;
+}
+
 static bool vfg_command(struct mp_filter *f, struct mp_filter_command *cmd)
 {
     struct priv *p = f->priv;
@@ -1218,6 +1441,17 @@ static bool vfg_command(struct mp_filter *f, struct mp_filter_command *cmd)
             p->in_have_pts = false;
             p->est_fps = 0;
             p->est_ready = false;
+        }
+        return true;
+    }
+    if (strcmp(cmd->cmd, "portrait-rotate") == 0) {
+        int v;
+        if (!parse_bool_arg(cmd->arg, &v))
+            return false;
+        if (p->opts->portrait_rotate != v) {
+            MP_INFO(f, "vfg: portrait-rotate %d -> %d (vf-command)\n",
+                    p->opts->portrait_rotate, v);
+            p->opts->portrait_rotate = v;
         }
         return true;
     }
@@ -1295,6 +1529,19 @@ static void f_destroy(struct mp_filter *f)
         if (ctx_pushed) cuMemFree(p->out_buf);
         p->out_buf      = 0;
         p->out_buf_size = 0;
+    }
+
+    if (p->rot_tmp) {
+        if (ctx_pushed) cuMemFree(p->rot_tmp);
+        p->rot_tmp = 0;
+        p->rot_tmp_size = 0;
+    }
+
+    if (p->rot_module) {
+        if (ctx_pushed) cuModuleUnload(p->rot_module);
+        p->rot_module = NULL;
+        p->rot_u32 = NULL;
+        p->rot_module_ready = false;
     }
 
     if (p->cuda_init_done) {

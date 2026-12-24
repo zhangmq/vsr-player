@@ -493,6 +493,29 @@ void RpcServer::handleLine(int fd, const std::string &line) {
                 response = formatResponse("success");
             }
         }
+    } else if (cmd == "set-fruc-portrait-rotate") {
+        // Portrait staging rotation for VFG (viewModel is the single source
+        // of truth, same path as UI). RIFE has no VFG filter -> accept+ignore.
+        if (args.empty()) {
+            response = formatResponse("missing value (on|off)");
+        } else if (!vm) {
+            response = formatResponse("no view model");
+        } else if (!fruc::kPortraitRotateSelectable) {
+            MLOG_WARN("set-fruc-portrait-rotate %s ignored: VFG-only "
+                      "(this is the RIFE backend)", args[0].c_str());
+            response = formatResponse("success");
+        } else {
+            bool v;
+            if (!fruc::parseOnOff(args[0], &v)) {
+                response = formatResponse("invalid value (" +
+                                          fruc::portraitRotateValuesHelp() + ")");
+            } else {
+                QMetaObject::invokeMethod(vm, "setFrucPortraitRotate",
+                                          Qt::QueuedConnection,
+                                          Q_ARG(bool, v));
+                response = formatResponse("success");
+            }
+        }
     } else if (cmd == "set-deinterlace") {
         // 反交错三态（mpv --deinterlace 的 off/auto/force；viewModel 单一
         // 来源，与右键菜单同路径）。映射到的 mpv 值是 no/auto/yes。

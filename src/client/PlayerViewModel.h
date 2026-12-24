@@ -75,6 +75,9 @@ class PlayerViewModel : public QObject {
     Q_PROPERTY(int frucMaxFps READ frucMaxFps NOTIFY frucMaxFpsChanged)
     Q_PROPERTY(QVariantList frucMaxFpsModel READ frucMaxFpsModel CONSTANT)
     Q_PROPERTY(bool frucMaxFpsAvailable READ frucMaxFpsAvailable CONSTANT)
+    // Portrait staging rotation for VFG (portrait frames only; default off).
+    Q_PROPERTY(bool frucPortraitRotate READ frucPortraitRotate NOTIFY frucPortraitRotateChanged)
+    Q_PROPERTY(bool frucPortraitRotateAvailable READ frucPortraitRotateAvailable CONSTANT)
     // ── 反交错（mpv `--deinterlace` 的三态开关）───────────────────────
     // 0=Off（mpv `no`，默认）、1=Auto（mpv `auto`，只处理解码器标记为隔行
     // 的帧）、2=Force（mpv `yes`，逐帧都处理）。实现完全交给 mpv 输出链的
@@ -352,6 +355,9 @@ public:
     /// 输出帧率上限（CLI --fruc-max-fps）：VFG 分支 "48"|"60"|"120"
     /// （默认 120）；RIFE 分支无此概念，仅记日志提示忽略。空 → 持久化值。
     void initFrucMaxFps(const std::string &max_fps);
+    /// Portrait staging rotation (CLI --fruc-portrait-rotate on|off):
+    /// VFG-only; empty value uses the persisted setting.
+    void initFrucPortraitRotate(const std::string &value);
 
     /// 反交错初始值（CLI `-- --deinterlace=no|auto|yes` 优先于持久化值；
     /// cliMode < 0 = 未指定 → 用 QSettings 的 deintMode）。须在
@@ -466,10 +472,13 @@ public:
     bool frucQualityAvailable() const;
     /// 输出帧率上限（仅 VFG；RIFE 分支恒默认值且该排隐藏）。
     int frucMaxFps() const      { return frucMaxFps_.load(); }
+    /// Portrait staging rotation for VFG (only applies to portrait frames).
+    bool frucPortraitRotate() const { return frucPortraitRotate_.load(); }
     int deintMode() const       { return deintMode_.load(); }
     int rotMode() const         { return rotMode_.load(); }
     QVariantList frucMaxFpsModel() const;
     bool frucMaxFpsAvailable() const;
+    bool frucPortraitRotateAvailable() const;
     double speed() const        { return speed_.load(); }
     QString aspect() const      { return aspect_; }
     int eyeMode() const         { return eyeMode_.load(); }
@@ -737,6 +746,9 @@ public slots:
     /// 输出帧率上限（仅 VFG：48|60|120）。vf-command `vfg max-fps <n>` +
     /// 持久化；filter 下一帧重估直通（超过上限 → reason=max-fps）。
     void setFrucMaxFps(int v);
+    /// Portrait staging rotation (VFG only): vf-command
+    /// `vfg portrait-rotate yes|no` + persisted setting.
+    void setFrucPortraitRotate(bool v);
     /// 反交错三态（0/1/2，见 deintMode）：下发 mpv + 持久化。
     Q_INVOKABLE void setDeintMode(int mode);
     /// 旋转三态（0/90/270，见 rotMode）：vf-command 下发 + 持久化。
@@ -862,6 +874,7 @@ signals:
     void frucFpsChanged();
     void frucQualityChanged();
     void frucMaxFpsChanged();
+    void frucPortraitRotateChanged();
     void deintModeChanged();
     void rotModeChanged();
     // TrueHDR（SDR→HDR10 上变换）参数
@@ -1233,6 +1246,8 @@ private:
     // 输出帧率上限（仅 VFG）：48/60/120，默认 120（见 FrucBackend.h）。
     // 以倍率插帧后 k*src_fps 超过它 → filter 该帧直通（reason=max-fps）。
     std::atomic<int> frucMaxFps_{fruc::kMaxFpsDefault};
+    // VFG portrait staging rotation (default off; VFG-only).
+    std::atomic<bool> frucPortraitRotate_{false};
     std::mutex frucStatusMtx_;
     std::string frucStatus_;            // 最新 FRUC 状态行（OSD 显示；前缀随后端）
     std::string vsrStatus_;             // 最新 vsr 状态行（OSD 显示）
@@ -1334,6 +1349,7 @@ private:
     int persistFruc_ = -1;        // 持久化插帧目标 fps（initFruc 用）
     int persistFrucQuality_ = 1;  // 持久化插帧质量档（initFrucQuality 用；1=medium）
     int persistFrucMaxFps_ = fruc::kMaxFpsDefault;  // 持久化输出帧率上限（initFrucMaxFps 用）
+    bool persistFrucPortraitRotate_ = false;        // 持久化 VFG 竖屏旋转开关
     int persistDeintMode_ = 0;    // 持久化反交错模式（initDeinterlace 用）
     std::atomic<int> deintMode_{0};   // 当前反交错模式（0/1/2；RPC 线程读）
     int persistRotMode_ = 0;          // 持久化旋转角度（0/90/270）

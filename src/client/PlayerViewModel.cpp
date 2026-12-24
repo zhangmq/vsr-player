@@ -1213,6 +1213,28 @@ void PlayerViewModel::initFrucMaxFps(const std::string &max_fps) {
     MLOG_INFO("FRUC max output fps: %d", (int)v);
 }
 
+void PlayerViewModel::initFrucPortraitRotate(const std::string &value) {
+    if (!fruc::kPortraitRotateSelectable) {
+        if (!value.empty())
+            MLOG_WARN("--fruc-portrait-rotate %s ignored: VFG-only "
+                      "(this is the RIFE backend)", value.c_str());
+        return;
+    }
+    if (value.empty()) {
+        frucPortraitRotate_ = persistFrucPortraitRotate_;
+        return;
+    }
+    bool v;
+    if (!fruc::parseOnOff(value, &v)) {
+        MLOG_WARN("--fruc-portrait-rotate %s invalid (expect %s): using off",
+                  value.c_str(), fruc::portraitRotateValuesHelp().c_str());
+        frucPortraitRotate_ = false;
+        return;
+    }
+    frucPortraitRotate_ = v;
+    MLOG_INFO("VFG portrait rotate: %s", v ? "on" : "off");
+}
+
 bool PlayerViewModel::parseScale(const std::string &s, double *out) {
     if (s == "off")      { *out = -1.0; return true; }
     if (s == "auto" || s.empty()) { *out = 0.0; return true; }
@@ -1294,6 +1316,7 @@ void PlayerViewModel::loadSettings() {
     persistFrucMaxFps_ = settings_.value("frucMaxFps", fruc::kMaxFpsDefault).toInt();
     if (!fruc::isValidMaxFps(persistFrucMaxFps_))
         persistFrucMaxFps_ = fruc::kMaxFpsDefault;  // 非法值（手改配置）→ 120
+    persistFrucPortraitRotate_ = settings_.value("frucPortraitRotate", false).toBool();
 
     // ── TrueHDR（SDR→HDR10 上变换）参数 ────────────────────────────────
     // 区间/默认值单一来源 = TrueHdrParams.h（= SDK 文档串）；手改配置越界 →
@@ -2060,6 +2083,21 @@ QVariantList PlayerViewModel::frucMaxFpsModel() const {
 }
 
 bool PlayerViewModel::frucMaxFpsAvailable() const { return fruc::kMaxFpsSelectable; }
+
+void PlayerViewModel::setFrucPortraitRotate(bool v) {
+    if (!mpv_) return;
+    if (!fruc::kPortraitRotateSelectable) return;
+    if (frucPortraitRotate_ != v) {
+        frucPortraitRotate_ = v;
+        emit frucPortraitRotateChanged();
+    }
+    saveSettings("frucPortraitRotate", v);
+    pushVf(frucFilterName(), "portrait-rotate", v ? "yes" : "no");
+}
+
+bool PlayerViewModel::frucPortraitRotateAvailable() const {
+    return fruc::kPortraitRotateSelectable;
+}
 
 // ── 反交错（mpv `--deinterlace` 的三态开关）────────────────────────────
 // 全部实现由 mpv 输出链的 `deint` 前置节点承担（filters/f_auto_filters.c：
@@ -3263,7 +3301,9 @@ std::string PlayerViewModel::vfOption() const {
     const std::string vfg = std::string("@") + frucFilterName() + ":" + frucFilterName()
                           + ":fps=" + (fruc > 0 ? std::to_string(fruc) : "off")
                           + ":mode=" + fruc::modeName(frucQuality_.load())
-                          + ":max-fps=" + std::to_string(frucMaxFps_.load());
+                          + ":max-fps=" + std::to_string(frucMaxFps_.load())
+                          + ":portrait-rotate="
+                          + (frucPortraitRotate_.load() ? "yes" : "no");
     if (frucOrderPre()) {
         // pre 序下"vsr 之后"= 链尾 = 按输出帧计费（k× 成本）→ 本轮不支持
         // （方案 §8.1）：不插入，日志一次。策略侧同步关掉上变换
@@ -3660,6 +3700,11 @@ void PlayerViewModel::syncVfOptions() {
     // 输出帧率上限（仅 VFG；理由同上）。
     if (fruc::kMaxFpsSelectable)
         pushVf(frucFilterName(), "max-fps", std::to_string(frucMaxFps_.load()));
+    // Portrait staging rotation (VFG only; chain rebuild restores the default
+    // from vfOption, so replay the current setting here too).
+    if (fruc::kPortraitRotateSelectable)
+        pushVf(frucFilterName(), "portrait-rotate",
+               frucPortraitRotate_.load() ? "yes" : "no");
     pushVf("vsr", "scale", scaleStr());
     pushVf("vsr", "quality", qualityStr());
     pushVf("vsr", "denoise", denoiseStr());

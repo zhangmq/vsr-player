@@ -22,16 +22,20 @@ static void printUsage(FILE *out, const char *prog) {
     std::string maxFpsOpt;
     if (fruc::kMaxFpsSelectable)
         maxFpsOpt = "[--fruc-max-fps " + fruc::maxFpsValuesHelp() + "] ";
+    std::string portraitRotateOpt;
+    if (fruc::kPortraitRotateSelectable)
+        portraitRotateOpt = "[--fruc-portrait-rotate "
+                            + fruc::portraitRotateValuesHelp() + "] ";
     fprintf(out,
         "Usage: %s [--benchmark] [--no-hwaccel] [--vsync] "
         "[--no-rpc] [--rpc-socket <path>] "
         "[--scale off|auto|2|3|4] [--denoise off|low|medium|high|ultra] "
         "[--quality low|medium|high|ultra] "
-        "[--fruc %s] %s%s%s"
+        "[--fruc %s] %s%s%s%s"
         "[--lang <locale>] [--screenshot-dir <dir>] [--playlist <file|->] "
         "[-- mpv-opt ...] <video ...>\n",
         prog, frucVals.c_str(), orderOpt.c_str(), qualityOpt.c_str(),
-        maxFpsOpt.c_str());
+        maxFpsOpt.c_str(), portraitRotateOpt.c_str());
 }
 
 bool Options::parse(int argc, char *argv[], Options *out) {
@@ -107,6 +111,10 @@ bool Options::parse(int argc, char *argv[], Options *out) {
             o.fruc_max_fps = argv[++i];
         } else if (strncmp(argv[i], "--fruc-max-fps=", 15) == 0) {
             o.fruc_max_fps = argv[i] + 15;
+        } else if (strcmp(argv[i], "--fruc-portrait-rotate") == 0 && i + 1 < argc) {
+            o.fruc_portrait_rotate = argv[++i];
+        } else if (strncmp(argv[i], "--fruc-portrait-rotate=", 23) == 0) {
+            o.fruc_portrait_rotate = argv[i] + 23;
         } else if (strcmp(argv[i], "--lang") == 0 && i + 1 < argc) {
             o.lang = argv[++i];
         } else if (strncmp(argv[i], "--lang=", 7) == 0) {
