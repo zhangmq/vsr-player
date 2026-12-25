@@ -40,6 +40,7 @@
 #include <string.h>
 
 #include "cuda_shared.h"
+#include "rot_kernel.h"
 
 // ── Options ────────────────────────────────────────────────────────────────
 
@@ -90,50 +91,6 @@ struct priv {
     int  last_in_w, last_in_h, last_angle;  // 日志去重
 };
 
-// ── Kernel source ─────────────────────────────────────────────────────────
-// 9 个参数：src, src_pitch(elements), dst, dst_pitch(elements),
-//           sw, sh（源平面尺寸）, dw, dh（目标平面尺寸）, mode
-// mode: 1=顺时针 90°，2=逆时针 90°，3=180°。
-// 90/270 时 dw=sh、dh=sw；180 时 dw=sw、dh=sh。
-
-static const char *kKernelSrc =
-"extern \"C\" __global__ void rot_u8(const unsigned char *__restrict__ s, int sp,\n"
-"    unsigned char *__restrict__ d, int dp, int sw, int sh, int dw, int dh, int mode)\n"
-"{\n"
-"    int x = blockIdx.x * blockDim.x + threadIdx.x;\n"
-"    int y = blockIdx.y * blockDim.y + threadIdx.y;\n"
-"    if (x >= dw || y >= dh) return;\n"
-"    int sx, sy;\n"
-"    if (mode == 1)      { sx = y;         sy = sh - 1 - x; }\n"
-"    else if (mode == 2) { sx = sw - 1 - y; sy = x; }\n"
-"    else                { sx = sw - 1 - x; sy = sh - 1 - y; }\n"
-"    d[(long)y * dp + x] = s[(long)sy * sp + sx];\n"
-"}\n"
-"extern \"C\" __global__ void rot_u16(const unsigned short *__restrict__ s, int sp,\n"
-"    unsigned short *__restrict__ d, int dp, int sw, int sh, int dw, int dh, int mode)\n"
-"{\n"
-"    int x = blockIdx.x * blockDim.x + threadIdx.x;\n"
-"    int y = blockIdx.y * blockDim.y + threadIdx.y;\n"
-"    if (x >= dw || y >= dh) return;\n"
-"    int sx, sy;\n"
-"    if (mode == 1)      { sx = y;         sy = sh - 1 - x; }\n"
-"    else if (mode == 2) { sx = sw - 1 - y; sy = x; }\n"
-"    else                { sx = sw - 1 - x; sy = sh - 1 - y; }\n"
-"    d[(long)y * dp + x] = s[(long)sy * sp + sx];\n"
-"}\n"
-"extern \"C\" __global__ void rot_u32(const unsigned int *__restrict__ s, int sp,\n"
-"    unsigned int *__restrict__ d, int dp, int sw, int sh, int dw, int dh, int mode)\n"
-"{\n"
-"    int x = blockIdx.x * blockDim.x + threadIdx.x;\n"
-"    int y = blockIdx.y * blockDim.y + threadIdx.y;\n"
-"    if (x >= dw || y >= dh) return;\n"
-"    int sx, sy;\n"
-"    if (mode == 1)      { sx = y;         sy = sh - 1 - x; }\n"
-"    else if (mode == 2) { sx = sw - 1 - y; sy = x; }\n"
-"    else                { sx = sw - 1 - x; sy = sh - 1 - y; }\n"
-"    d[(long)y * dp + x] = s[(long)sy * sp + sx];\n"
-"}\n";
-
 // ── Frame helpers（与 vf_hwup.c 同款）─────────────────────────────────────
 
 static void mp_image_dtor(void *ptr)
@@ -168,7 +125,7 @@ static bool ensure_kernels(struct mp_filter *f, struct priv *p)
         return true;
 
     nvrtcProgram prog;
-    nvrtcResult res = nvrtcCreateProgram(&prog, kKernelSrc, "rot_kernel",
+    nvrtcResult res = nvrtcCreateProgram(&prog, kRotKernelSrc, "rot_kernel",
                                          0, NULL, NULL);
     if (res != NVRTC_SUCCESS) {
         MP_ERR(f, "rot: nvrtcCreateProgram failed: %s\n",

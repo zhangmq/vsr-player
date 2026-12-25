@@ -10,12 +10,14 @@ PopupBase {
     property int frucFps: -1
     property int frucQuality: 1
     property int frucMaxFps: 120
+    property bool frucPortraitRotate: false
     signal scalPicked(int v)
     signal qualityPicked(int v)
     signal denoiseQualityPicked(int v)
     signal frucFpsPicked(int v)
     signal frucQualityPicked(int v)
     signal frucMaxFpsPicked(int v)
+    signal frucPortraitRotatePicked(bool v)
 
     // Keep the panel inside the window: it is 360 px wide and as tall as its
     // content at normal sizes, but narrows and scrolls in a small window.
@@ -61,6 +63,8 @@ PopupBase {
     //（其 --fruc 本身就是输出帧率，无此概念）。
     property var frucMaxFpsModel: []
     property bool frucMaxFpsAvailable: true
+    // VFG portrait staging rotation (VFG-only; RIFE hides this row).
+    property bool frucPortraitRotateAvailable: true
 
     // ── SDR→HDR10 上变换（VFX TrueHDR）：这里只放**总开关 + 高级入口** ——
     // 参数细节（峰值/饱和/对比/中灰/抗色带）在 TrueHdrAdvancedPopup.qml。
@@ -235,6 +239,22 @@ PopupBase {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: { root.frucMaxFpsPicked(modelData.value); } }
                     }
+                }
+            }
+
+            // ── Portrait staging rotation (VFG only) ───────────────────
+            // VFG internally rotates portrait frames to landscape before the
+            // engine and rotates them back on output.  Hidden on RIFE.
+            Rectangle { width: parent.width; height: 1; color: Theme.hairline
+                visible: root.frucPortraitRotateAvailable }
+
+            Text { text: qsTr("Portrait interpolation"); color: Theme.textSecondary; font.pixelSize: 13
+                visible: root.frucPortraitRotateAvailable }
+            Flow { spacing: 6; anchors { left: parent.left; right: parent.right }
+                visible: root.frucPortraitRotateAvailable
+                SegToggle {
+                    value: root.frucPortraitRotate
+                    onToggled: function(v) { root.frucPortraitRotatePicked(v) }
                 }
             }
 

@@ -327,12 +327,15 @@ Item {
             frucMaxFps: viewModel.frucMaxFps
             frucMaxFpsModel: viewModel.frucMaxFpsModel    // 48/60/120 fps
             frucMaxFpsAvailable: viewModel.frucMaxFpsAvailable  // RIFE 分支隐藏该排
+            frucPortraitRotate: viewModel.frucPortraitRotate
+            frucPortraitRotateAvailable: viewModel.frucPortraitRotateAvailable
             onScalPicked: function(v) { viewModel.setScale(v) }
             onQualityPicked: function(v) { viewModel.setQuality(v) }
             onDenoiseQualityPicked: function(v) { viewModel.setDenoiseQuality(v) }
             onFrucFpsPicked: function(v) { viewModel.setFrucFps(v) }
             onFrucQualityPicked: function(v) { viewModel.setFrucQuality(v) }
             onFrucMaxFpsPicked: function(v) { viewModel.setFrucMaxFps(v) }
+            onFrucPortraitRotatePicked: function(v) { viewModel.setFrucPortraitRotate(v) }
             upHdrEnabled: viewModel.upHdrEnabled
             upHdrEffective: viewModel.upHdrEffective
             onUpHdrEnabledPicked: function(v) { viewModel.setUpHdrEnabled(v) }

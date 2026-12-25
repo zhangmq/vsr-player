@@ -576,7 +576,7 @@
     <name>PlayerViewModel</name>
     <message>
         <location filename="../FrucBackend.h" line="71"/>
-        <location filename="../FrucBackend.h" line="90"/>
+        <location filename="../FrucBackend.h" line="92"/>
         <source>Off</source>
         <translation>Off</translation>
     </message>
@@ -596,177 +596,177 @@
         <translation>×4</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="91"/>
+        <location filename="../FrucBackend.h" line="93"/>
         <source>40 fps</source>
         <translation>40 fps</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="92"/>
-        <location filename="../FrucBackend.h" line="254"/>
+        <location filename="../FrucBackend.h" line="94"/>
+        <location filename="../FrucBackend.h" line="258"/>
         <source>48 fps</source>
         <translation>48 fps</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="93"/>
-        <location filename="../FrucBackend.h" line="255"/>
+        <location filename="../FrucBackend.h" line="95"/>
+        <location filename="../FrucBackend.h" line="259"/>
         <source>60 fps</source>
         <translation>60 fps</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="118"/>
+        <location filename="../FrucBackend.h" line="122"/>
         <source>Low</source>
         <translation>Low</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="119"/>
+        <location filename="../FrucBackend.h" line="123"/>
         <source>Medium</source>
         <translation>Medium</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="120"/>
+        <location filename="../FrucBackend.h" line="124"/>
         <source>High</source>
         <translation>High</translation>
     </message>
     <message>
-        <location filename="../FrucBackend.h" line="256"/>
+        <location filename="../FrucBackend.h" line="260"/>
         <source>120 fps</source>
         <translation>120 fps</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3933"/>
-        <location filename="../PlayerViewModel.cpp" line="3941"/>
+        <location filename="../PlayerViewModel.cpp" line="3978"/>
+        <location filename="../PlayerViewModel.cpp" line="3986"/>
         <source>Source</source>
         <translation>Source</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="3982"/>
+        <location filename="../PlayerViewModel.cpp" line="4027"/>
         <source>Output</source>
         <translation>Output</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4014"/>
+        <location filename="../PlayerViewModel.cpp" line="4059"/>
         <source>VSR</source>
         <translation>VSR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4036"/>
+        <location filename="../PlayerViewModel.cpp" line="4081"/>
         <source>TrueHDR</source>
         <translation>TrueHDR</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4078"/>
+        <location filename="../PlayerViewModel.cpp" line="4123"/>
         <source>FRUC</source>
         <translation>FRUC</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4100"/>
-        <location filename="../PlayerViewModel.cpp" line="4105"/>
+        <location filename="../PlayerViewModel.cpp" line="4145"/>
+        <location filename="../PlayerViewModel.cpp" line="4150"/>
         <source>Decoder</source>
         <translation>Decoder</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4110"/>
+        <location filename="../PlayerViewModel.cpp" line="4155"/>
         <source>Speed</source>
         <translation>Speed</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4112"/>
+        <location filename="../PlayerViewModel.cpp" line="4157"/>
         <source>Time</source>
         <translation>Time</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4116"/>
+        <location filename="../PlayerViewModel.cpp" line="4161"/>
         <source>Frames</source>
         <translation>Frames</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4120"/>
+        <location filename="../PlayerViewModel.cpp" line="4165"/>
         <source>GPU</source>
         <translation>GPU</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4123"/>
+        <location filename="../PlayerViewModel.cpp" line="4168"/>
         <source>Audio</source>
         <translation>Audio</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4409"/>
+        <location filename="../PlayerViewModel.cpp" line="4454"/>
         <source>First run: compiling AI kernels…</source>
         <translation>First run: compiling AI kernels…</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4493"/>
+        <location filename="../PlayerViewModel.cpp" line="4538"/>
         <source>Out of video memory, playback stopped</source>
         <translation>Out of video memory, playback stopped</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4494"/>
+        <location filename="../PlayerViewModel.cpp" line="4539"/>
         <source>Playback stopped: graphics driver error</source>
         <translation>Playback stopped: graphics driver error</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4500"/>
+        <location filename="../PlayerViewModel.cpp" line="4545"/>
         <source>Possible cause: VFX settings too high / app VRAM leak</source>
         <translation>Possible cause: VFX settings too high / app VRAM leak</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4502"/>
-        <location filename="../PlayerViewModel.cpp" line="4503"/>
+        <location filename="../PlayerViewModel.cpp" line="4547"/>
+        <location filename="../PlayerViewModel.cpp" line="4548"/>
         <source>See the log for details</source>
         <translation>See the log for details</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4572"/>
+        <location filename="../PlayerViewModel.cpp" line="4617"/>
         <source>Unrecognized format</source>
         <translation>Unrecognized format</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4573"/>
+        <location filename="../PlayerViewModel.cpp" line="4618"/>
         <source>Nothing to play</source>
         <translation>Nothing to play</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4574"/>
+        <location filename="../PlayerViewModel.cpp" line="4619"/>
         <source>Could not load the file</source>
         <translation>Could not load the file</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4575"/>
+        <location filename="../PlayerViewModel.cpp" line="4620"/>
         <source>Not supported</source>
         <translation>Not supported</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4576"/>
+        <location filename="../PlayerViewModel.cpp" line="4621"/>
         <source>Audio output failed to start</source>
         <translation>Audio output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4577"/>
+        <location filename="../PlayerViewModel.cpp" line="4622"/>
         <source>Video output failed to start</source>
         <translation>Video output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4578"/>
+        <location filename="../PlayerViewModel.cpp" line="4623"/>
         <source>Invalid request</source>
         <translation>Invalid request</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4579"/>
+        <location filename="../PlayerViewModel.cpp" line="4624"/>
         <source>Not implemented</source>
         <translation>Not implemented</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4580"/>
+        <location filename="../PlayerViewModel.cpp" line="4625"/>
         <source>Out of memory</source>
         <translation>Out of memory</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4582"/>
+        <location filename="../PlayerViewModel.cpp" line="4627"/>
         <source>Could not open the stream</source>
         <translation>Could not open the stream</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4583"/>
+        <location filename="../PlayerViewModel.cpp" line="4628"/>
         <source>Could not open the file</source>
         <translation>Could not open the file</translation>
     </message>
@@ -797,92 +797,97 @@
 <context>
     <name>QualityPopup</name>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="32"/>
-        <location filename="../ui/QualityPopup.qml" line="45"/>
+        <location filename="../ui/QualityPopup.qml" line="34"/>
+        <location filename="../ui/QualityPopup.qml" line="47"/>
         <source>Off</source>
         <translation>Off</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="33"/>
+        <location filename="../ui/QualityPopup.qml" line="35"/>
         <source>Auto</source>
         <translation>Auto</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="34"/>
+        <location filename="../ui/QualityPopup.qml" line="36"/>
         <source>2×</source>
         <translation>2×</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="35"/>
+        <location filename="../ui/QualityPopup.qml" line="37"/>
         <source>3×</source>
         <translation>3×</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="36"/>
+        <location filename="../ui/QualityPopup.qml" line="38"/>
         <source>4×</source>
         <translation>4×</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="39"/>
-        <location filename="../ui/QualityPopup.qml" line="46"/>
+        <location filename="../ui/QualityPopup.qml" line="41"/>
+        <location filename="../ui/QualityPopup.qml" line="48"/>
         <source>Low</source>
         <translation>Low</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="40"/>
-        <location filename="../ui/QualityPopup.qml" line="47"/>
+        <location filename="../ui/QualityPopup.qml" line="42"/>
+        <location filename="../ui/QualityPopup.qml" line="49"/>
         <source>Medium</source>
         <translation>Medium</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="41"/>
-        <location filename="../ui/QualityPopup.qml" line="48"/>
+        <location filename="../ui/QualityPopup.qml" line="43"/>
+        <location filename="../ui/QualityPopup.qml" line="50"/>
         <source>High</source>
         <translation>High</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="42"/>
-        <location filename="../ui/QualityPopup.qml" line="49"/>
+        <location filename="../ui/QualityPopup.qml" line="44"/>
+        <location filename="../ui/QualityPopup.qml" line="51"/>
         <source>Ultra</source>
         <translation>Ultra</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="104"/>
+        <location filename="../ui/QualityPopup.qml" line="108"/>
         <source>Scale</source>
         <translation>Scale</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="125"/>
+        <location filename="../ui/QualityPopup.qml" line="129"/>
         <source>Upscale quality</source>
         <translation>Upscale quality</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="146"/>
+        <location filename="../ui/QualityPopup.qml" line="150"/>
         <source>Force denoise (active when scale=1)</source>
         <translation>Force denoise (active when scale=1)</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="167"/>
+        <location filename="../ui/QualityPopup.qml" line="171"/>
         <source>Frame interpolation</source>
         <translation>Frame interpolation</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="193"/>
+        <location filename="../ui/QualityPopup.qml" line="197"/>
         <source>Interpolation quality</source>
         <translation>Interpolation quality</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="220"/>
+        <location filename="../ui/QualityPopup.qml" line="224"/>
         <source>Max interpolation frame rate</source>
         <translation>Max interpolation frame rate</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="248"/>
+        <location filename="../ui/QualityPopup.qml" line="251"/>
+        <source>Portrait interpolation</source>
+        <translation>Portrait interpolation</translation>
+    </message>
+    <message>
+        <location filename="../ui/QualityPopup.qml" line="268"/>
         <source>SDR → HDR10</source>
         <translation>SDR → HDR10</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="264"/>
+        <location filename="../ui/QualityPopup.qml" line="284"/>
         <source>Advanced</source>
         <translation>Advanced</translation>
     </message>
@@ -1186,54 +1191,54 @@
 <context>
     <name>main</name>
     <message>
-        <location filename="../main.qml" line="630"/>
+        <location filename="../main.qml" line="633"/>
         <source>Open media</source>
         <translation>Open media</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="642"/>
+        <location filename="../main.qml" line="645"/>
         <source>Audio files (*.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>Audio files (*.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="634"/>
-        <location filename="../main.qml" line="643"/>
+        <location filename="../main.qml" line="637"/>
+        <location filename="../main.qml" line="646"/>
         <source>Subtitle files (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</source>
         <translation>Subtitle files (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="621"/>
+        <location filename="../main.qml" line="624"/>
         <source>Add folder to playlist</source>
         <translation>Add folder to playlist</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="622"/>
+        <location filename="../main.qml" line="625"/>
         <source>Open folder</source>
         <translation>Open folder</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="635"/>
-        <location filename="../main.qml" line="644"/>
+        <location filename="../main.qml" line="638"/>
+        <location filename="../main.qml" line="647"/>
         <source>All files (*)</source>
         <translation>All files (*)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="637"/>
+        <location filename="../main.qml" line="640"/>
         <source>Media files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>Media files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="638"/>
+        <location filename="../main.qml" line="641"/>
         <source>Video files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</source>
         <translation>Video files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="641"/>
+        <location filename="../main.qml" line="644"/>
         <source>Blu-ray images (*.iso)</source>
         <translation>Blu-ray images (*.iso)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="841"/>
+        <location filename="../main.qml" line="844"/>
         <source>请戴上眼镜观看</source>
         <translation>Please put on your glasses</translation>
     </message>

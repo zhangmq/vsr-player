@@ -33,6 +33,9 @@ struct Options {
     // 同 --fruc-order 模式：此处只搬字符串，语义/兜底在
     // PlayerViewModel::initFrucMaxFps；合法值见 FrucBackend.h。
     std::string fruc_max_fps;
+    // Portrait staging rotation for VFG --fruc-portrait-rotate："on"|"off"
+    // (empty = unset). VFG-only; RIFE accepts and ignores it.
+    std::string fruc_portrait_rotate;
     std::vector<std::pair<std::string, std::string>> passthrough;  // (key, value) from `--`
     // ── 输入列表（mpv 语义）────────────────────────────────────────────
     // 位置参数与 `--playlist <file|->` 按**出现顺序**登记；多个位置参数 =
