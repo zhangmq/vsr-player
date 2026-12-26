@@ -221,6 +221,30 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 现在也 `emit playlistEmptied()`；重播时 `FILE_LOADED` 复位。实测
 `stop → video: blank` / `play → video: content`，并回到原条目。
 
+### 4) VFX 超预算时显示帧率掉到个位数（2026-12-26 已修）
+
+- **现象**：50fps 源上 VSR/VFG 单帧总耗时超过 20ms（如 VSR 1.5× Ultra 23ms，
+  或 VFG 2× 目标 100fps 时总成本超限）后，`vsr-status` 仍按约 40fps 正常出帧，
+  但实际渲染/上屏 fps 掉到 8–10；与横竖屏无关。
+- **根因**：音频主时钟（50fps）下滤镜链产出跟不上，所有帧在 mpv 的 VO 被判过期；
+  mpv 的 [`vo.c` 丢弃路径](third_party/mpv/video/out/vo.c) 用
+  `now - prev_vsync < 100ms` 钳制丢帧节奏，即注释里的 "degrade to 10 FPS rather
+  than freeze"，所以显示掉到约 10fps（VSR 仍满速跑，算力全浪费）。
+  默认 `framedrop=vo` 下丢弃发生在滤镜之后；lavc 的 `framedrop=decoder` 只改
+  `skip_frame`，本机 nvdec 路径并没有真正删掉输出帧（`decoder-frame-drop-count=0`）。
+- **修法**：`src/mpv` overlay 新增 `filters/f_decoder_wrapper.c`，当 mpv core 的
+  decoder framedrop 预算（`attempt_framedrops>0`）生效时，在送入 VFX 链**之前**
+  显式丢弃解出的视频帧（计入 `dropped_frames` + `mark_progress`）；
+  `MpvController` 正常播放固定 `framedrop=decoder`（不能 `decoder+vo`：VO 仍会
+  触发 10fps 钳制，实测只剩 24fps；也不能 `no`：视频慢放/音画漂移）。
+- **实测**（RTX 5060 Ti，dev 构建，`ao=null`）：纯 VSR 23ms 由 8.3–8.7fps/≈40
+  丢帧每秒 → **39.6–40.0fps、0 VO 丢帧**（decoder 提前丢约 11 源帧/秒，
+  `time-pos`/`audio-pts` 1.0×，`avsync≈0.02s`）；VSR+VFG 2× 目标 100fps
+  由 10–15fps → **59.8–60.0fps、0 VO 丢帧**（`avsync≈0.03s`）；
+  未超预算 auto High 横屏保持 50fps、0 丢帧。不是自动降画质，只提前丢源帧。
+  ⚠ 改 `src/mpv` 必须 `scripts/build_mpv.sh && ninja -C build`，且默认
+  `framedrop` 不要改回 `vo`；测试用 `ao=null`，真实音频听感/设备仍需人工确认。
+
 ## 技术现状（已对照 master 代码修正）
 
 ### 插帧（VFG 默认；RIFE 冻结，仅源码构建）

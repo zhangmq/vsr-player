@@ -102,6 +102,13 @@ bool MpvController::init(VkInstance inst, VkPhysicalDevice pd, VkDevice dev,
         // 必须提到 status 才能让 request_log_messages("status") 收到
         // 状态行。调试需要更细日志时 --msg-level all=v|dbg。
         mpv_set_option_string(mpv_, "msg-level", "all=status");
+        // Drop late source frames before the VFX chain instead of at the VO.
+        // The VO's late-frame drop path degrades behind playback to 10 FPS
+        // (vo.c), which turns a small VFX budget overrun into single-digit
+        // display FPS. The decoder-wrapper overlay implements the decoder
+        // framedrop budget as explicit pre-filter drops; VO dropping is
+        // disabled here so it cannot override that budget.
+        mpv_set_option_string(mpv_, "framedrop", "decoder");
         // 关闭 mpv 自身 OSD：seek 进度/音量条等由 Qt UI 呈现，
         // mpv 的 seek OSD（osd-level=1 默认）会叠加显示进度。
         mpv_set_option_string(mpv_, "osd-level", "0");
