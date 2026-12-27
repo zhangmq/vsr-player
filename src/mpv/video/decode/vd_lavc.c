@@ -173,7 +173,7 @@ const struct m_sub_options hwdec_conf = {
     .defaults = &(const struct hwdec_opts){
         .software_fallback = 3,
         .hwdec_api = (char *[]){"no", NULL,},
-        .hwdec_codecs = "h264,vc1,wmv3,hevc,vp8,vp9,av1,prores,prores_raw,ffv1,dpx,apv,mpeg2video,mpeg1video,mjpeg",
+        .hwdec_codecs = "h264,vc1,wmv3,hevc,vp8,vp9,av1,prores,prores_raw,ffv1,dpx,apv,mpeg2video,mpeg1video,mjpeg,mpeg4",
         .hwdec_extra_frames = -1,
         .hwdec_threads = 4,
     },

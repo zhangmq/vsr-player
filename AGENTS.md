@@ -2221,7 +2221,7 @@ popupOk, allowRepeat, helpKey}`：
   （2×4K 解码 ≈ 88 fps 等效）在 CPU 侧都够 24fps。
 - 复现命令：`./build/src/client/vsr-player --fruc 60 input/goose_480p.webm`；RPC socket `/tmp/vsr-player.sock`
 - benchmark：`./build/src/client/vsr-player --benchmark [--scale off|auto|2|3|4] <video>`（无 UI，`all=no`，END_FILE 判定结束）；短文件启动开销会低估吞吐 ~35%，用 ≥100s 文件取稳态
-- 解码规则：AV1/H.264/HEVC/VC-1（wmv3/vc1）/MPEG-1/MPEG-2/MJPEG 一律 native decoder + CUDA hwaccel（get_format，mpv 显示为 `nvdec`）；**永不用 `*_cuvid`**（surface 管理 bug → 周期重复帧）。⚠️ 白名单补全史（2026-08-18，patch `src/mpv/video/decode/vd_lavc.c`）：默认 hwdec-codecs 漏 wmv3（软解 core 99.7% CPU + 掉帧，加后硬解 CPU 10% 0 掉帧）；实测 mpeg2video/mpeg1video/mjpeg 硬解生效已加入；mpeg4/h263/h263p 未加（mpeg4 的 mpv nvdec 路径 probe 失败打 error `decoding to AV_PIX_FMT_NONE` 回退软解，ffmpeg CLI 却可解——集成差异；h263 无测试文件）。
+- 解码规则：AV1/H.264/HEVC/VC-1（wmv3/vc1）/MPEG-1/MPEG-2/MJPEG/MPEG-4 一律 native decoder + CUDA hwaccel（get_format，mpv 显示为 `nvdec`）；**永不用 `*_cuvid`**（surface 管理 bug → 周期重复帧）。⚠️ 白名单补全史（patch `src/mpv/video/decode/vd_lavc.c`）：2026-08-18 默认 hwdec-codecs 漏 wmv3（软解 core 99.7% CPU + 掉帧，加后硬解 CPU 10% 0 掉帧），实测 mpeg2video/mpeg1video/mjpeg 硬解生效已加入；2026-12-27 补加 mpeg4——native mpeg4 + CUDA hwaccel 实测正常（`Decoder format: cuda[nv12]`），同一 1280×720 Xvid packed B-frames 样本前 120 帧 hw/sw PSNR y=64.47/u=80.69/v=72.59（avg=66.04）dB、0 错帧。⚠️ 先前“mpeg4 probe 失败（`decoding to AV_PIX_FMT_NONE`）”的结论不成立：`--vo=null` 下 native hwdec 无法创建设备（`Could not create device`），必须用能提供 GPU 上下文的 VO（gpu/vulkan）复测；h263/h263p 仍未测。白名单继续保留（mpv 上游 v0.42/master 默认同样保留，且不含 mpeg4；本项目只加已验证 codec，不设 `all`）。
 
 ## 调试工具/关键路径
 
