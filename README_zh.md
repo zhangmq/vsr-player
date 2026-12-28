@@ -14,7 +14,7 @@ Linux 桌面实时 AI 视频处理播放器，直接调用 **NVIDIA Video Effect
 ## 能做什么
 
 - **AI 超分 + 降噪** — 实时 2×/3×/4×（`vf_vsr`），降噪在 scale=1 时也能单独生效
-- **AI 插帧** — VFX `VideoFrameGeneration` ×2/×3/×4，质量档可热切换（`vf_vfg`）
+- **AI 插帧** — VFX `VideoFrameGeneration` ×2/×3/×4，质量档可热切换（`vf_vfg`），可选竖屏插帧优化（`--fruc-portrait-rotate`）
 - **10-bit / HDR 全链** — RGB10A2 贯通整条链；HDR 内容自动切 HDR10 上屏；SDR→HDR10 上变换为 opt-in（`vf_truehdr`）
 - **Dolby Vision** — 在 CUDA、Vulkan 或软件路径上完成 reshape；旋转、单眼输出与缩略图同样保持正确
 - **网络视频** — yt-dlp 解析的视频会选不超过主屏物理短边的分辨率，优先 GPU 可硬解的编码，并在播放跟不上时自动降档
@@ -39,6 +39,21 @@ demux → decode → [deint] → [hwup] → [eye] → [rot]
 方括号里是本项目自己的滤镜，其余全部交给 mpv。顺序是**成本决策**而非口味问题：软解帧在链路最前端一次性上传到 CUDA；超分按**每源帧**只算一次，作用在小画面上；插帧放在最后，作用在已完成画面——排在插帧之后的任何一步都要按 ×2/×3/×4 计费。
 
 ## 最近新增
+
+**0.8.5**
+
+- **竖屏插帧优化** —— VFG 新增可选的竖屏模式，避开引擎的竖屏慢路径。可在 VFX 面板打开
+  **竖屏插帧优化**，或使用 `--fruc-portrait-rotate on|off`；默认关闭。1080p 竖屏 VFG
+  Medium 每次输出帧约从 7 ms 降到 2 ms，竖屏 4K 的 VSR 2× + VFG 链从 33–40 ms 降到
+  4–5 ms；横屏输入不受影响。
+- **修复：VSR/VFG 超预算时显示帧率不再掉到单数位** —— 当音频时钟跑赢滤镜链时，迟到的源帧
+  现在会在进入 VFX 链之前被丢弃，不再由 VO 丢弃，画面能按可达帧率持续播放（23 ms 的
+  VSR 场景约 40 fps，超预算 VSR+VFG 链约 60 fps），VO 零丢帧。这是提前跳过源帧，不是自动
+  降低画质。
+- **修复：MPEG-4 Part 2 现在使用 NVDEC 硬解** —— MPEG-4/Xvid 文件此前因为 `mpeg4` 不在
+  硬解白名单里而只能软解。
+- **文档** —— 更新 VSR 对比截图为 720p 动漫帧并补上 CC BY 3.0 署名；补充竖屏插帧优化及其
+  CLI/RPC 说明。
 
 **0.8.4**
 
@@ -81,12 +96,14 @@ demux → decode → [deint] → [hwup] → [eye] → [rot]
   <img src="docs/images/player-screenshot.jpg" width="760" alt="播放器界面">
 </p>
 
-**VSR 对比** —— 原始 720p（左）与同一帧 4× 超分（右）：
+**VSR 对比** —— 原始 720p（左）与同一帧 4× High 超分（右）：
 
 <p align="center">
-  <img src="docs/images/00003_orig.jpg" width="49%" alt="原始 720p">
-  <img src="docs/images/00003_vsr.jpg" width="49%" alt="VSR 4× 超分">
+  <img src="docs/images/yuzusoft-op_orig.jpg" width="49%" alt="Yuzusoft OP 原始 720p">
+  <img src="docs/images/yuzusoft-op_vsr.jpg" width="49%" alt="VSR 4× 超分">
 </p>
+
+*素材：Yuzusoft（yuzusoft公式チャンネル）「サノバウィッチ」OPムービー，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)，来自 [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Yuzusoft_%22Sabbat_of_The_Witch%22_OP_Movie.2015_(%E3%82%86%E3%81%9A%E3%82%BD%E3%83%95%E3%83%88%E3%80%8C%E3%82%B5%E3%83%8E%E3%83%90%E3%82%A6%E3%82%A3%E3%83%83%E3%83%81%E3%80%8DOP%E3%83%A0%E3%83%BC%E3%83%93%E3%83%BC).webm)。截取 58.9s 帧；右图为 VSR 4× 超分。详见[图片署名](docs/images/CREDITS.md)。*
 
 ## 快速开始
 

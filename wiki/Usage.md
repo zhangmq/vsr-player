@@ -133,6 +133,7 @@ while watching the result. In a 3D session `Esc` is deliberately ignored on the 
 | `--fruc-quality` | `low`, `medium`, `high` | `medium` | VFG model quality (hot-switchable; ignored by RIFE) |
 | `--fruc-order` | `pre`, `post` | `post` | VFG chain order: `post` = after VSR, `pre` = before VSR (RIFE is fixed) |
 | `--fruc-max-fps` | `48`, `60`, `120` | `60` | Output frame-rate cap: source fps × multiplier above it → passthrough (ignored by RIFE) |
+| `--fruc-portrait-rotate` | `on`, `off` | `off` | VFG portrait staging rotation (VFX panel **Portrait interpolation**; avoids the slow portrait engine path; ignored by RIFE) |
 | `--no-hwaccel` | — | — | Disable NVDEC, use software decode |
 | `--lang` | e.g. `en`, `zh_CN` | system locale | UI language |
 | `--benchmark` | — | — | Headless throughput measurement (no UI, `all=no` logging) |
@@ -157,8 +158,9 @@ Commands, grouped the way they are used:
   `resize <w> <h>`, `playlist-play`, `clear-playlist`, `remove-current`, `delete-current`,
   `quit`.
 - **Processing** — `set-vsr` / `get-vsr`, `set-fruc`, `set-fruc-quality`,
-  `set-fruc-max-fps`, `set-deinterlace` / `get-deinterlace`, `set-rotate` / `get-rotate`,
-  and `vf-command <filter> <cmd> [arg]` to poke a filter at runtime.
+  `set-fruc-max-fps`, `set-fruc-portrait-rotate`, `set-deinterlace` /
+  `get-deinterlace`, `set-rotate` / `get-rotate`, and `vf-command <filter> <cmd> [arg]`
+  to poke a filter at runtime.
 - **Inspection** — `get-playlist` (mpv-side `title`/`filename` plus the panel's display
   names), `get-video-size` (post-filter frame size), `get-source-format`, `get-media-phase`,
   `get-chapters`, `get-stereo`, `get-eye`, `get-screens`, `get-menu-state`,
