@@ -135,8 +135,15 @@ NVIDIA 的 VFG 引擎对**竖屏 / 窄幅**输入会走一条明显更慢的内�
 | 1920×3328 竖屏 | ≈15–28 ms |
 
 竖屏下档位顺序还会反转：同样是 1920×3328 的输入，LOW ≈4 ms、**MEDIUM ≈15–28 ms**、**HIGH ≈5.5 ms**。
-因此竖屏内容请在画质弹出面板的「Interpolation quality」一行里选 **High**（更快*且*更好看），或者选
-Low；**避开 Medium**。同一段竖屏素材（30 fps ×2）在播放器内的数字：MEDIUM 每输出帧约 15 ms，
-HIGH 约 5.5 ms，LOW 约 4 ms。
+关闭竖屏插帧优化时，请在画质弹出面板的「Interpolation quality」一行里选 **High**（更快*且*更好看），
+或者选 Low；**避开 Medium**。同一段竖屏素材（30 fps ×2）在播放器内的数字：MEDIUM 每输出帧约
+15 ms，HIGH 约 5.5 ms，LOW 约 4 ms。
+
+**竖屏插帧优化**（仅 VFG，默认关闭）会由滤镜把竖屏帧旋转 90° 放入横屏 staging 缓冲，在横屏
+尺寸上运行 VFG，再旋转回来。滤镜边界上的尺寸与方向不变，横屏输入不受影响，8-bit 与 10-bit
+路径都支持。可在 VFX 面板打开 **竖屏插帧优化**，或使用 `--fruc-portrait-rotate on`、RPC
+`set-fruc-portrait-rotate on`。RTX 5060 Ti 实测：1080p 竖屏 VFG Medium 6.9–7.8 ms →
+2.0–2.2 ms；竖屏 4K 的 VSR 2× + VFG Medium 33–40 ms → 4.0–5.1 ms；
+10-bit VSR 2× + TrueHDR + VFG Medium 29–31 ms → 3.6–3.8 ms。选项关闭与打开时首帧输出逐像素一致。
 
 可用 `tests/vfg/vfg_timing_probe.c` 复现（一个纯 NvVFX 探针，不涉及播放器）。

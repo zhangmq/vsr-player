@@ -16,7 +16,7 @@ shared with mpv.
 ## What it does
 
 - **AI super-resolution + denoise** — real-time 2×/3×/4× (`vf_vsr`), denoise also works at scale=1
-- **AI frame interpolation** — VFX `VideoFrameGeneration` ×2/×3/×4 with hot-switchable quality (`vf_vfg`)
+- **AI frame interpolation** — VFX `VideoFrameGeneration` ×2/×3/×4 with hot-switchable quality (`vf_vfg`), optional portrait interpolation (`--fruc-portrait-rotate`)
 - **10-bit / HDR end to end** — RGB10A2 through the whole chain, automatic HDR10 output for HDR content, opt-in SDR→HDR10 upconversion (`vf_truehdr`)
 - **Dolby Vision** — reshape to PQ/BT.2020 on CUDA, Vulkan or software paths; works with rotation, single-eye output and thumbnails
 - **Network video** — yt-dlp streams pick a resolution up to the primary display's physical short edge, prefer the best codec the GPU can decode in hardware, and can step down automatically when playback falls behind
@@ -26,6 +26,23 @@ shared with mpv.
 - **Everyday player** — NVDEC decode, Vulkan rendering, auto-hide QML UI, playlist, loop modes, speed presets and 0.1× steps, screenshots, JSON IPC, standalone `mpv-vsr` CLI
 
 ## Recent additions
+
+### 0.8.5
+
+- **Portrait interpolation** — an optional VFG mode that avoids the engine's slow portrait
+  path. Enable **Portrait interpolation** in the VFX panel, or use
+  `--fruc-portrait-rotate on|off`; it is off by default. 1080p portrait VFG Medium drops
+  from ~7 ms to ~2 ms per output frame, and a portrait 4K VSR 2× + VFG chain from 33–40 ms
+  to 4–5 ms; landscape input is untouched.
+- **Fixed: over-budget VSR/VFG no longer collapses display to single-digit fps** — when the
+  audio clock outruns the filter chain, late source frames are now dropped before the VFX
+  chain instead of at the VO, so the picture keeps moving at the achievable rate (40 fps
+  for a 23 ms VSR case, 60 fps for an over-budget VSR+VFG chain) with zero VO drops. This
+  is frame skipping, not automatic quality reduction.
+- **Fixed: MPEG-4 Part 2 now uses NVDEC hardware decoding** — MPEG-4/Xvid files had been
+  forced to software decode because `mpeg4` was missing from the hwdec whitelist.
+- **Docs** — refreshed the VSR comparison screenshot with a 720p anime frame and its CC BY
+  3.0 credit; documented portrait interpolation and its CLI/RPC controls.
 
 ### 0.8.4
 
@@ -82,10 +99,12 @@ shared with mpv.
 
 ![Player UI](https://raw.githubusercontent.com/zhangmq/vsr-player/master/docs/images/player-screenshot.jpg)
 
-**VSR comparison** — original 720p, and the same frame at 4×:
+**VSR comparison** — original 720p, and the same frame at 4× High:
 
-![Original 720p frame](https://raw.githubusercontent.com/zhangmq/vsr-player/master/docs/images/00003_orig.jpg)
-![VSR 4x upscaled frame](https://raw.githubusercontent.com/zhangmq/vsr-player/master/docs/images/00003_vsr.jpg)
+![Original 720p frame](https://raw.githubusercontent.com/zhangmq/vsr-player/master/docs/images/yuzusoft-op_orig.jpg)
+![VSR 4x upscaled frame](https://raw.githubusercontent.com/zhangmq/vsr-player/master/docs/images/yuzusoft-op_vsr.jpg)
+
+*Frame from Yuzusoft「サノバウィッチ」OPムービー by yuzusoft公式チャンネル, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Yuzusoft_%22Sabbat_of_The_Witch%22_OP_Movie.2015_(%E3%82%86%E3%81%9A%E3%82%BD%E3%83%95%E3%83%88%E3%80%8C%E3%82%B5%E3%83%8E%E3%83%90%E3%82%A6%E3%82%A3%E3%83%83%E3%83%81%E3%80%8DOP%E3%83%A0%E3%83%BC%E3%83%93%E3%83%BC).webm). Frame extracted at 58.9s; right image upscaled 4× with VSR.*
 
 ## Quick start
 

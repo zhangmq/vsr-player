@@ -110,6 +110,7 @@ vsr-player                            # restore the last playlist, load nothing
 | `--fruc-quality` | `low`、`medium`、`high` | `medium` | VFG 模型画质（可热切换；RIFE 忽略） |
 | `--fruc-order` | `pre`、`post` | `post` | VFG 在链上的位置：`post` = 在 VSR 之后，`pre` = 在 VSR 之前（RIFE 固定） |
 | `--fruc-max-fps` | `48`、`60`、`120` | `60` | 输出帧率上限：源帧率 × 倍率高于该值时直通（RIFE 忽略） |
+| `--fruc-portrait-rotate` | `on`、`off` | `off` | VFG 竖屏旋转优化（VFX 面板「竖屏插帧优化」；避开竖屏慢路径；RIFE 忽略） |
 | `--no-hwaccel` | — | — | 禁用 NVDEC，改用软件解码 |
 | `--lang` | 例如 `en`、`zh_CN` | 系统 locale | 界面语言 |
 | `--benchmark` | — | — | 无界面吞吐量测量（无 UI，`all=no` 级别日志） |
@@ -134,8 +135,9 @@ printf '{"command":["play"]}\n' | socat - UNIX-CONNECT:/tmp/vsr-player.sock
   `resize <w> <h>`、`playlist-play`、`clear-playlist`、`remove-current`、`delete-current`、
   `quit`。
 - **处理** —— `set-vsr` / `get-vsr`、`set-fruc`、`set-fruc-quality`、
-  `set-fruc-max-fps`、`set-deinterlace` / `get-deinterlace`、`set-rotate` / `get-rotate`，
-  以及 `vf-command <filter> <cmd> [arg]`，用于在运行期调整某个滤镜。
+  `set-fruc-max-fps`、`set-fruc-portrait-rotate`、`set-deinterlace` /
+  `get-deinterlace`、`set-rotate` / `get-rotate`，以及
+  `vf-command <filter> <cmd> [arg]`，用于在运行期调整某个滤镜。
 - **查询** —— `get-playlist`（mpv 侧的 `title`/`filename` 加上面板显示的条目名）、
   `get-video-size`（滤镜之后的帧尺寸）、`get-source-format`、`get-media-phase`、
   `get-chapters`、`get-stereo`、`get-eye`、`get-screens`、`get-menu-state`、

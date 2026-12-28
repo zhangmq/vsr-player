@@ -158,9 +158,19 @@ NVIDIA's VFG engine takes a noticeably slower internal path for **portrait / nar
 | 1920×3328 portrait | ≈15–28 ms |
 
 The tier ordering also inverts for portrait: with the same 1920×3328 input, LOW ≈4 ms,
-**MEDIUM ≈15–28 ms**, **HIGH ≈5.5 ms**. So for portrait content pick **High** in the quality
-popup's "Interpolation quality" row (faster *and* better looking), or Low; **avoid Medium**.
-In-player numbers for the same portrait clip (30 fps ×2): MEDIUM ≈15 ms per output frame,
-HIGH ≈5.5 ms, LOW ≈4 ms.
+**MEDIUM ≈15–28 ms**, **HIGH ≈5.5 ms**. With portrait interpolation off, pick **High** in the
+quality popup's "Interpolation quality" row (faster *and* better looking), or Low; **avoid
+Medium**. In-player numbers for the same portrait clip (30 fps ×2): MEDIUM ≈15 ms per output
+frame, HIGH ≈5.5 ms, LOW ≈4 ms.
+
+**Portrait interpolation** (VFG only, default off) lets the filter rotate portrait frames
+90° into landscape staging buffers, run VFG on the landscape dimensions, and rotate the
+result back. Filter-boundary dimensions and orientation are unchanged, landscape input is
+untouched, and the 8-bit and 10-bit paths are both supported. Enable it with **Portrait
+interpolation** in the VFX panel, `--fruc-portrait-rotate on`, or RPC
+`set-fruc-portrait-rotate on`. Measured on an RTX 5060 Ti: 1080p portrait VFG Medium
+6.9–7.8 ms → 2.0–2.2 ms; portrait 4K VSR 2× + VFG Medium 33–40 ms → 4.0–5.1 ms; 10-bit
+VSR 2× + TrueHDR + VFG Medium 29–31 ms → 3.6–3.8 ms. The first output frame is
+pixel-identical between the option off and on.
 
 Reproducible with `tests/vfg/vfg_timing_probe.c` (a plain NvVFX probe, no player involved).
