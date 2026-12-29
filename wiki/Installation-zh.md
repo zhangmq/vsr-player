@@ -56,6 +56,32 @@ NVIDIA 许可提示并要求输入 `y` 同意，非交互安装需加 `--accept-
 ./scripts/build-from-source.sh       # rebuild with one command
 ```
 
+### 发行版 libplacebo 过旧时自行构建
+
+源码构建要求 **libplacebo ≥ 7.387.0**（mpv v0.42.0 的要求）。Fedora 46 已有匹配版本；
+Fedora 45、Ubuntu 24.04 等发行版较旧，需要自行构建。
+
+先按前面的要求准备好其他源码依赖（尤其是 Vulkan ≥ 1.4.309，以及 libplacebo 的着色器
+编译依赖 shaderc 或 glslang、lcms2 开发包）。libplacebo 仓库使用 git 子模块，必须递归
+克隆；只下载 release tarball 会缺 glad/jinja 等子模块，Meson 配置会失败：
+
+```bash
+git clone --branch v7.387.0 --recurse-submodules https://github.com/haasn/libplacebo.git
+cd libplacebo
+meson setup build --prefix=/usr/local --buildtype=release \
+  -Ddemos=false -Dtests=false
+ninja -C build
+sudo ninja -C build install
+sudo ldconfig
+pkg-config --modversion libplacebo
+```
+
+最后一条命令应输出 ≥ 7.387.0。若 `pkg-config` 找不到，需把安装目录下的 `*.pc` 所在路径
+加入 `PKG_CONFIG_PATH`（例如 `/usr/local/lib/x86_64-linux-gnu/pkgconfig`）；确认能找到后
+再运行 `./scripts/build-from-source.sh`。仓库的构建/安装脚本**不自动编译 libplacebo**，
+发行版没有所需版本时由用户自行安装或构建。可选 Dolby Vision 支持需要 libdovi ≥ 1.6.7；
+缺少它时 libplacebo 仍可构建，但不包含 DV reshape。
+
 ## 方案 B：预编译包
 
 适用于不想编译，或发行版缺少 FFmpeg 9.x 开发包的情况。

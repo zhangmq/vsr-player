@@ -66,6 +66,35 @@ it shows NVIDIA's license notice and requires `y`; unattended installs must pass
 ./scripts/build-from-source.sh       # rebuild with one command
 ```
 
+### Building libplacebo when the distro package is too old
+
+Source builds require **libplacebo ≥ 7.387.0** (the mpv v0.42.0 requirement). Fedora 46
+already ships a matching version; older distros such as Fedora 45 and Ubuntu 24.04 need a
+local build.
+
+First prepare the other source dependencies listed above (especially Vulkan ≥ 1.4.309,
+libplacebo's shader-compiler dependency shaderc or glslang, and the lcms2 development
+package). The libplacebo repository uses git submodules, so clone it recursively; a release
+tarball alone lacks glad/jinja and Meson configuration will fail:
+
+```bash
+git clone --branch v7.387.0 --recurse-submodules https://github.com/haasn/libplacebo.git
+cd libplacebo
+meson setup build --prefix=/usr/local --buildtype=release \
+  -Ddemos=false -Dtests=false
+ninja -C build
+sudo ninja -C build install
+sudo ldconfig
+pkg-config --modversion libplacebo
+```
+
+The last command must report ≥ 7.387.0. If `pkg-config` cannot find it, add the directory
+containing its `*.pc` files to `PKG_CONFIG_PATH` (for example
+`/usr/local/lib/x86_64-linux-gnu/pkgconfig`), then run `./scripts/build-from-source.sh`.
+The repository's build/install scripts do **not** build libplacebo; install or build it
+yourself when the distro package is older than required. Optional Dolby Vision support
+needs libdovi ≥ 1.6.7; without it libplacebo still builds, but omits DV reshaping.
+
 ## Option B: prebuilt tarball
 
 For when you would rather not compile, or your distro lacks FFmpeg 9.x development packages.
