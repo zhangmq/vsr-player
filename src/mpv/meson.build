@@ -20,6 +20,45 @@ add_project_arguments('-Wno-error=uninitialized', language: 'cpp')
 build_root = meson.project_build_root()
 source_root = meson.project_source_root()
 python = find_program('python3')
+fs = import('fs')
+
+# CUDA Toolkit root discovery (Arch: /opt/cuda, Fedora: /usr/local/cuda).
+# The toolkit is optional: VSR filters stay disabled when cuda.h/nvrtc.h are
+# absent, while CUDA hwdec still depends on ffnvcodec and libcuda at runtime.
+cuda_env = run_command('sh', '-c',
+    'printf "%s" "${CUDA_HOME:-${CUDA_PATH:-${CUDA_DIR:-}}}"',
+    check: false).stdout().strip()
+cuda_candidates = []
+if cuda_env != ''
+    cuda_candidates += cuda_env
+endif
+cuda_candidates += ['/opt/cuda', '/usr/local/cuda', '/usr']
+cuda_root = ''
+foreach d : cuda_candidates
+    if fs.exists(d / 'include' / 'cuda.h') and fs.exists(d / 'include' / 'nvrtc.h')
+        cuda_root = d
+        break
+    endif
+endforeach
+cuda_inc = ''
+cuda_lib_dirs = []
+cuda_rpath_dirs = []
+if cuda_root != ''
+    cuda_inc = cuda_root / 'include'
+    foreach libname : ['lib64', 'lib']
+        if fs.is_dir(cuda_root / libname)
+            cuda_lib_dirs += cuda_root / libname
+        endif
+    endforeach
+    foreach libname : ['lib64', 'lib']
+        _cuda_libdir = cuda_root / libname
+        if fs.is_dir(_cuda_libdir)
+            if fs.exists(_cuda_libdir / 'libnvrtc.so.13') or fs.exists(_cuda_libdir / 'libnvrtc.so')
+                cuda_rpath_dirs += _cuda_libdir
+            endif
+        endif
+    endforeach
+endif
 
 # ffmpeg
 libavcodec = dependency('libavcodec', version: '>= 60.31.102')
@@ -374,6 +413,13 @@ if dist_rpath != ''
 else
     link_flags += ['-Wl,--disable-new-dtags',
                    '-Wl,-rpath,$ORIGIN/../../../third_party/nvvfx/lib']
+    # Local source builds: point at the CUDA toolkit's own lib dir so the
+    # dlopen()ed NVRTC runtime (and its builtins) are found without copying
+    # libraries into ~/.local or requiring LD_LIBRARY_PATH. Release builds use
+    # dist-rpath above and bundle NVRTC in lib/vsr-player instead.
+    foreach d : cuda_rpath_dirs
+        link_flags += ['-Wl,-rpath,' + d]
+    endforeach
 endif
 
 features += {'build-date': get_option('build-date')}
@@ -443,7 +489,9 @@ add_project_arguments(flags_c, language: ['c', 'objc'])
 add_project_link_arguments(link_flags, language: ['c', 'cpp', 'objc'])
 
 # CUDA include path (before any targets)
-add_project_arguments('-I/opt/cuda/include', language: ['c', 'cpp'])
+if cuda_inc != ''
+    add_project_arguments('-I' + cuda_inc, language: ['c', 'cpp'])
+endif
 
 # osdep
 if darwin
@@ -1818,7 +1866,11 @@ if get_option('fruc_backend') == 'rife'
     trt_h = cc.has_header('NvInfer.h')
     # libnvinfer is dlopen'd at runtime (RTLD_LOCAL — isolates TRT 11 from VFX's
     # bundled TRT 10; linking globally cross-binds symbols and crashes).
-    cudart_lib = cc.find_library('cudart', dirs: '/opt/cuda/lib64', required: false)
+    if cuda_lib_dirs.length() > 0
+        cudart_lib = cc.find_library('cudart', dirs: cuda_lib_dirs, required: false)
+    else
+        cudart_lib = cc.find_library('cudart', required: false)
+    endif
     has_trt = trt_h and cudart_lib.found()
 else
     has_trt = false
@@ -1834,9 +1886,12 @@ features += {'fruc-rife': get_option('fruc_backend') == 'rife'}
 # video/filter/cuda_dyn.c, so libmpv must not link -lcuda/-lnvrtc: those two
 # links used to become NEEDED entries and made the package unloadable on
 # machines without an NVIDIA driver.
-cuda_inc = '/opt/cuda/include'
-cuda_h = cc.has_header('cuda.h', args: '-I' + cuda_inc)
-nvrtc_h = cc.has_header('nvrtc.h', args: '-I' + cuda_inc)
+cuda_h = false
+nvrtc_h = false
+if cuda_inc != ''
+    cuda_h = cc.has_header('cuda.h', args: '-I' + cuda_inc)
+    nvrtc_h = cc.has_header('nvrtc.h', args: '-I' + cuda_inc)
+endif
 # -Dno_rtx=true：显式关掉整块 VFX/CUDA（无 N 卡机器用）。没有 CUDA toolkit 的
 # 机器上本来就会因为 cuda_h/nvrtc_h 缺失走到 disabled，这个开关是为了"在有 CUDA
 # 的开发机上也能构建同一个无 CUDA 产物"（发布/测试两种机器都能复现）。

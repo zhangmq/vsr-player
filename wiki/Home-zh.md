@@ -107,7 +107,7 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 | GPU | RTX 20 系列 | VSR 需要 RTX 20 及以上；默认插帧后端需要 **Ada/Blackwell** |
 | Driver | 570+ | Wayland 开箱即用 |
 | VFX SDK | 1.3（`nvidia-vfx` 0.2.0.0） | `install.sh` 从 NVIDIA 的索引下载，绝不装进 Python 环境 |
-| Qt | 6.12+ | 若发行版自带的 Qt 较旧，请构建 `full` 变体 |
+| Qt | 源码构建 6.11+；standard 压缩包 6.12+ | 若发行版自带的 Qt 较旧，请构建 `full` 变体 |
 
 ## 播放
 

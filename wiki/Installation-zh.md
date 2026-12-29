@@ -11,12 +11,25 @@
 | GPU | NVIDIA RTX 20 系列或更新，用于 VSR；插帧的默认 VFG 后端需要 **Ada/Blackwell**（冻结的 RIFE 源码构建后端需要支持 FP16 Tensor Core 的 Ampere 及以上） | 全部 |
 | Driver | 570+（含 CUDA；Wayland 开箱即用 —— 现代驱动默认启用 DRM modeset） | 全部 |
 | VFX SDK | NVIDIA VFX SDK **1.3**（`nvidia-vfx` 0.2.0.0 wheel）—— 提供 VSR、VFG **和** TrueHDR；`install.sh` 从 NVIDIA 官方索引（`pypi.nvidia.com`）下载并解包，绝不装进 Python 环境 | 全部 |
-| Qt | 6.12+（Quick、QuickControls、Vulkan） | 源码构建 / standard 压缩包（预编译的 `full` 压缩包自带 Qt） |
+| Qt | 源码构建 6.11+；standard 压缩包 6.12+（Quick、QuickControls、Vulkan） | 源码构建 / standard 压缩包（预编译的 `full` 压缩包自带 Qt） |
 | C++ 编译器 | GCC 13+（C++20） | 源码构建 |
-| 构建工具 | meson、ninja、CUDA Toolkit（`/opt/cuda`）；TensorRT（`trtexec`）仅用于构建冻结的 RIFE 后端 | 源码构建 |
+| 构建工具 | meson、ninja、CUDA Toolkit（自动探测 `CUDA_HOME`/`CUDA_PATH`、`/opt/cuda`、`/usr/local/cuda`）、**libplacebo ≥ 7.387.0**、Vulkan ≥ 1.4.309、Wayland ≥ 1.23、ffnvcodec ≥ 11.1.5.1、glslc、xxd（均为 mpv v0.42.0 或源码构建的要求）；TensorRT（`trtexec`）仅用于构建冻结的 RIFE 后端 | 源码构建 |
 
 第三方 SDK（NvVFX 头文件/运行时、MDI 图标字体、mpv 源码）**不**随仓库打包 —— 准备 `third_party/` 的方法见
 [docs/third-party-setup.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md)（源码构建需要这一步）。
+
+构建辅助脚本会从环境变量和常见发行版布局探测 CUDA 与 Qt 6 路径
+（`/opt/cuda`、`/usr/local/cuda`、`/usr/lib/qt6`、`/usr/lib64/qt6`），不需要手工建系统软链。
+Fedora 46 自带 libplacebo 7.387.0；Fedora 45 和 Ubuntu 24.04 的发行版版本较旧，需要自行构建 7.387.0 或更新版本。
+Ubuntu 24.04 的 Qt 6.4、libplacebo 6.338、Vulkan 1.3.275 和 Wayland 1.22 也都低于源码构建要求，
+需要额外准备 Qt 6.11+、libplacebo 7.387+、Vulkan 1.4.309+、Wayland 1.23+；FFmpeg 6.1.1、
+ffnvcodec（`libffmpeg-nvenc-dev`）、glslc 和 xxd 可由系统包提供。
+源码构建还需要 Qt 私有开发头（`rhi/qrhi.h`；`qpa/qplatformwindow_p.h` 供 Wayland
+idle-inhibit 模块使用）：Fedora 需 `qt6-qtbase-private-devel`，Debian/Ubuntu 需
+`qt6-base-private-dev`，Arch 的 `qt6-base` 已包含。
+
+源码构建已在 Qt 6.11.2（Ubuntu 24.04）和 Qt 6.12.1（Fedora 46 / Arch）上验证；
+standard 压缩包仍要求 Qt 6.12+，因为它针对 Qt 6.12 构建。
 
 ## 方案 A（推荐）：源码构建
 
@@ -26,13 +39,15 @@
 ```bash
 git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 # 1) prepare third_party/ per docs/third-party-setup.md
-#    (NvVFX runtime, MDI font, mpv source; RIFE ONNX only for -Dfruc_backend=rife)
+#    (MDI font, mpv source; VFX runtime can be fetched by install.sh;
+#     RIFE ONNX only for -Dfruc_backend=rife)
 ./scripts/build-from-source.sh
 ```
 
 一条命令全包：依赖自检 → 构建 libmpv + 客户端 → 安装到 `~/.local`（无需 sudo）→ 记录依赖快照。首次运行会从
-**NVIDIA 官方索引**抓取 VFX 运行时（wheel 约 0.6 GB，解包后约 1.1 GB）；已经有时可加 `--no-vfx` 跳过，另有
-`--no-install` / `--jobs N`。
+**NVIDIA 官方索引**抓取 VFX 运行时（wheel 约 0.6 GB，解包后约 1.1 GB）；下载前会显示
+NVIDIA 许可提示并要求输入 `y` 同意，非交互安装需加 `--accept-vfx-license`。已经有 VFX 时可加
+`--no-vfx` 跳过；另有 `--no-install` / `--jobs N`。
 
 **系统升级之后**（Qt/FFmpeg/媒体库的 soname 变化会让旧二进制失效）：
 

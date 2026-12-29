@@ -18,8 +18,21 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CLIENT="$PROJECT_ROOT/src/client"
-LUPDATE="${LUPDATE:-/usr/lib/qt6/bin/lupdate}"
-LRCONVERT="${LCONVERT:-/usr/lib/qt6/bin/lconvert}"
+. "$PROJECT_ROOT/scripts/toolchain-paths.sh"
+if [ -z "${LUPDATE:-}" ]; then
+    LUPDATE="$(vsr_find_qt_tool lupdate || true)"
+fi
+if [ -z "${LCONVERT:-}" ]; then
+    LCONVERT="$(vsr_find_qt_tool lconvert || true)"
+fi
+if [ -z "$LUPDATE" ] || [ ! -x "$LUPDATE" ]; then
+    echo "✗ lupdate not found (tried PATH, qmake6 and common Qt 6 bin/libexec directories)" >&2
+    exit 1
+fi
+if [ -z "$LCONVERT" ] || [ ! -x "$LCONVERT" ]; then
+    echo "✗ lconvert not found (tried PATH, qmake6 and common Qt 6 bin/libexec directories)" >&2
+    exit 1
+fi
 TS_ZH="$CLIENT/translations/vsr-player_zh_CN.ts"
 TS_EN="$CLIENT/translations/vsr-player_en.ts"
 

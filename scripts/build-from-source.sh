@@ -9,6 +9,8 @@
 #   ./scripts/build-from-source.sh              # 自检 → 构建 → 安装 → 记录快照
 #   ./scripts/build-from-source.sh --no-install # 只构建，不安装
 #   ./scripts/build-from-source.sh --no-vfx     # 安装时跳过 VFX 自动下载（已在别处备好）
+#   ./scripts/build-from-source.sh --accept-vfx-license
+#                                             # 无交互接受 NVIDIA VFX 许可并允许自动下载
 #   ./scripts/build-from-source.sh --jobs 8     # 指定并行度
 #   ./scripts/build-from-source.sh --fruc-backend=rife   # 插帧后端改用 RIFE（默认 vfg）
 #   ./scripts/build-from-source.sh --no-rtx   # 无 NVIDIA GPU：libmpv 不编 VFX/CUDA
@@ -19,9 +21,13 @@
 #   vfg ：NVIDIA VFX SDK 1.3 VideoFrameGeneration（AI 插帧）——不需要 TensorRT。
 #   rife：RIFE + TensorRT 引擎——需要系统 TensorRT（trtexec）构建引擎。
 #
-# 前置：meson、ninja、gcc/clang、Qt6 开发包（≥6.12）、FFmpeg 9.x 开发包、
-#       CUDA Toolkit（/opt/cuda）；VFX SDK 运行时见
-#       docs/third-party-setup.md（首次可让 install.sh 自动下载，约 0.6 GB）。
+# 前置：meson、ninja、gcc/clang、Qt6 开发包 + 私有头（≥6.11，实测 6.11.2；
+#       Fedora 的私有头在 qt6-qtbase-private-devel）、FFmpeg ≥ 6.1、
+#       Vulkan ≥ 1.4.309、Wayland ≥ 1.23、glslc、xxd、
+#       CUDA Toolkit（自动探测 CUDA_HOME/CUDA_PATH、/opt/cuda、/usr/local/cuda）+
+#       ffnvcodec ≥ 11.1.5.1（非 --no-rtx）、libplacebo ≥ 7.387.0（mpv v0.42.0 要求）；
+#       VFX SDK 运行时见 docs/third-party-setup.md；缺失时 install.sh 会先显示 NVIDIA
+#       许可提示并询问是否下载（约 0.6 GB）。非交互安装用 --accept-vfx-license。
 #       TensorRT/trtexec 仅 rife 后端需要（构建 RIFE 引擎），vfg 不检查。
 set -euo pipefail
 
@@ -38,6 +44,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --no-install) DO_INSTALL=0 ;;
         --no-vfx) INSTALL_ARGS+=(--no-vfx) ;;
+        --accept-vfx-license) INSTALL_ARGS+=(--accept-vfx-license) ;;
         --no-rtx) NO_RTX=1; INSTALL_ARGS+=(--no-rtx) ;;
         --jobs) JOBS="${2:?--jobs 需要参数}"; shift ;;
         --jobs=*) JOBS="${1#--jobs=}" ;;
@@ -49,7 +56,7 @@ while [ $# -gt 0 ]; do
                                  *) echo "❌ 未知插帧后端: $FRUC_BACKEND（支持 vfg | rife）" >&2; exit 2 ;;
                              esac ;;
         --fruc-backend=*)   echo "❌ 未知插帧后端: ${1#--fruc-backend=}（支持 vfg | rife）" >&2; exit 2 ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "❌ 未知参数: $1（-h 查看用法）" >&2; exit 2 ;;
     esac
     shift
@@ -75,7 +82,7 @@ START="$(date +%s)"
 # TensorRT/trtexec 是否必需由 check-deps.sh 按 FRUC_BACKEND 判定（vfg 不检查、
 # 不置 MISSING；rife 必需）——这里只负责把后端值传下去。
 step "[1/5] 依赖自检（fruc_backend=$FRUC_BACKEND）"
-if ! FRUC_BACKEND="$FRUC_BACKEND" bash scripts/check-deps.sh; then
+if ! FRUC_BACKEND="$FRUC_BACKEND" bash scripts/check-deps.sh --prebuild; then
     fail "依赖自检未通过。修掉上方 ❌ 后重跑；系统库升级导致的漂移会在 [5/5] 自动记录。"
 fi
 

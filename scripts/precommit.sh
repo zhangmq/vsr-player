@@ -16,6 +16,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+. "$ROOT/scripts/toolchain-paths.sh"
 
 DO_BUILD=1
 INSTALL_HOOK=0
@@ -62,7 +63,7 @@ say "── 2/6 QML 静态检查（qmllint：语法 / 信号处理器 / import�
 # 报 "Cannot assign to non-existent property"，界面直接坏掉，但编译和 lrelease 都
 # 通过）。2026-11-26 改信号名 `discOptionToggled`→`discMenuBootToggled` 时漏了声明，
 # 就是靠人工跑一次才发现的。
-QMLLINT="${QMLLINT:-$(command -v qmllint || echo /usr/lib/qt6/bin/qmllint)}"
+QMLLINT="${QMLLINT:-$(vsr_find_qt_tool qmllint || true)}"
 if [ ! -x "$QMLLINT" ]; then
     say "  · 跳过（未找到 qmllint）"
 else
@@ -139,15 +140,28 @@ QM="build/src/client/vsr-player_zh_CN.qm"
 if [ ! -f "$QM" ]; then
     fail "$QM 不存在（构建产物缺失）"
 else
-    LCONVERT="${LCONVERT:-/usr/lib/qt6/bin/lconvert}"
-    missing=0
-    for s in "轨道" "网络流" "字幕轨道" "附近字幕"; do
-        if ! "$LCONVERT" -i "$QM" -o - 2>/dev/null | grep -q "$s"; then
-            fail ".qm 里查不到「$s」——译文没编进 lrelease 产物"
-            missing=1
+    LCONVERT="${LCONVERT:-$(vsr_find_qt_tool lconvert || true)}"
+    if [ ! -x "$LCONVERT" ]; then
+        fail "lconvert 未找到（PATH、qmake6 与常见 Qt6 bin/libexec 目录均无）"
+    else
+        # Read once and match in the shell. `lconvert | grep -q` under pipefail
+        # fails intermittently when grep exits early and lconvert gets SIGPIPE.
+        if ! QM_TEXT="$("$LCONVERT" -i "$QM" -o - 2>/dev/null)"; then
+            fail "lconvert 读取 $QM 失败"
+        else
+            missing=0
+            for s in "轨道" "网络流" "字幕轨道" "附近字幕"; do
+                case "$QM_TEXT" in
+                    *"$s"*) ;;
+                    *)
+                        fail ".qm 里查不到「$s」——译文没编进 lrelease 产物"
+                        missing=1
+                        ;;
+                esac
+            done
+            [ "$missing" = 0 ] && say "  ✓ 菜单相关译文在 .qm 里可查到"
         fi
-    done
-    [ "$missing" = 0 ] && say "  ✓ 菜单相关译文在 .qm 里可查到"
+    fi
 fi
 
 if [ "$FAIL" = 0 ]; then

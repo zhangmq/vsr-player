@@ -35,7 +35,7 @@ Custom filters live in `src/mpv/video/filter/`: `vf_hwup`, `vf_vsr`, `vf_truehdr
 | `ninja -C build` | build the Qt client |
 | `./scripts/build-from-source.sh` | end-to-end: deps check → build → install → dependency snapshot |
 | `./scripts/build_release.sh [--variant=standard\|full] [--fruc-backend=vfg\|rife]` | release build + dist RPATH + dependency collection + closure check + tarball |
-| `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx]` | install to `~/.local` (dev mode reads the build tree; `--dev` forces it; `--no-vfx/--no-rtx` keep the 900 MB VFX runtime out) |
+| `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | install to `~/.local` (dev mode reads the build tree; `--dev` forces it; `--no-vfx/--no-rtx` keep the 900 MB VFX runtime out; unattended VFX downloads require `--accept-vfx-license`) |
 | `./scripts/check-deps.sh` | compare build-time dependency snapshot with the current system |
 | `./scripts/update-translations.sh` / `--check` | refresh `.ts` from sources / verify completeness |
 

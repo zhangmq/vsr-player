@@ -40,6 +40,12 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_ROOT"
+. "$PROJECT_ROOT/scripts/toolchain-paths.sh"
+
+CUDA_LIB_DIRS=()
+while IFS= read -r _cuda_lib_dir; do
+    CUDA_LIB_DIRS+=("$_cuda_lib_dir")
+done < <(vsr_cuda_lib_dirs || true)
 
 # ── 变体 + 插帧后端 ──────────────────────────────────────────────────
 # standard（默认）：薄包。只带 libmpv + libdisplay-info + 两个修补过的 Qt 库
@@ -249,7 +255,7 @@ if [ "$VARIANT" = full ]; then
 for f in $(needed_of "$LIB/libmpv.so.2" | grep -E '^lib(av|sw)' | sort -u); do
     collect "$f" /usr/lib
 done
-# CUDA runtime：**不要钉 minor/patch 版本号**，从 /opt/cuda/lib64 发现实际 soname。
+# CUDA runtime：**不要钉 minor/patch 版本号**，从探测到的 CUDA lib 目录发现实际 soname。
 # 2026-10 事故（issue #14）：Toolkit 13.3→13.4 升级后，钉死的
 # `libnvrtc-builtins.so.13.3` 让发布构建在 [4/6] 直接 "not found" 中止，
 # 报错还容易被误判成 CUDA 装坏了。
@@ -258,18 +264,21 @@ done
 # 里（libnvrtc 运行时按内部版本取用，实测 readelf 无该条目），因此只能这样发现，
 # 不能像下面的媒体栈那样从 NEEDED 推导。
 cuda_collect() {  # cuda_collect <基础名>（libnvrtc / libnvrtc-builtins / libcudart）
-    local base="$1" target="" soname=""
-    target="$(readlink -f "/opt/cuda/lib64/$base.so" 2>/dev/null || true)"
-    if [ -n "$target" ] && [ -e "$target" ]; then
-        soname="$(readelf -d "$target" 2>/dev/null \
-                  | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p' | head -1)"
-    fi
+    local base="$1" dir target="" soname=""
+    for dir in "${CUDA_LIB_DIRS[@]}"; do
+        target="$(readlink -f "$dir/$base.so" 2>/dev/null || true)"
+        if [ -n "$target" ] && [ -e "$target" ]; then
+            soname="$(readelf -d "$target" 2>/dev/null \
+                      | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p' | head -1)"
+            [ -n "$soname" ] && break
+        fi
+    done
     if [ -z "$soname" ]; then
-        echo "  ❌ CUDA runtime 缺 $base：/opt/cuda/lib64 下找不到可解析的 $base.so" >&2
-        echo "     （CUDA Toolkit 未安装或不在 /opt/cuda —— 属环境问题，非本仓库缺陷）" >&2
+        echo "  ❌ CUDA runtime 缺 $base：探测到的 CUDA lib 目录下找不到可解析的 $base.so" >&2
+        echo "     (tried: ${CUDA_LIB_DIRS[*]:-CUDA_HOME/CUDA_PATH, /opt/cuda, /usr/local/cuda}; this is an environment issue)" >&2
         return 1
     fi
-    collect "$soname" /opt/cuda/lib64
+    collect "$soname" "${CUDA_LIB_DIRS[@]}"
 }
 cuda_collect libnvrtc
 cuda_collect libnvrtc-builtins
@@ -377,22 +386,28 @@ python3 scripts/rewrite-needed.py "$LIB/libmpv.so.2" "$STAGE/mpv-vsr"
 # 4c. full 变体：最小 Qt（镜像发行版布局，插件自带相对 RUNPATH 才能解析）
 #     布局：<prefix>/lib/{libQt6*.so.6} + <prefix>/lib/qt6/{plugins,qml}
 if [ "$VARIANT" = full ]; then
+    QT_PLUGINS_DIR="$(vsr_find_qt_aux_dir plugins || true)"
+    QT_QML_DIR="$(vsr_find_qt_aux_dir qml || true)"
+    if [ -z "$QT_PLUGINS_DIR" ] || [ -z "$QT_QML_DIR" ]; then
+        echo "  ❌ Qt 6 plugins/QML directories not found (tried qmake6 and common Qt 6 layouts)" >&2
+        exit 1
+    fi
     mkdir -p "$STAGE/lib/qt6/plugins/platforms" "$STAGE/lib/qt6/qml"
     # 平台插件只取需要的三个：wayland（主）/ xcb（X11 回退）/ offscreen（无头自检）。
     # 整目录会拖入 eglfs/linuxfb/vnc（→ libmtdev/libts/libinput 等无关依赖）。
     for p in libqwayland.so libqxcb.so libqoffscreen.so; do
-        [ -f "/usr/lib/qt6/plugins/platforms/$p" ] && \
-            cp -a "/usr/lib/qt6/plugins/platforms/$p" "$STAGE/lib/qt6/plugins/platforms/"
+        [ -f "$QT_PLUGINS_DIR/platforms/$p" ] && \
+            cp -a "$QT_PLUGINS_DIR/platforms/$p" "$STAGE/lib/qt6/plugins/platforms/"
     done
     # Wayland 集成插件（QtWaylandClient 的 shell/decoration/graphics 后端）
     for d in wayland-shell-integration wayland-decoration-client wayland-graphics-integration-client; do
-        [ -d "/usr/lib/qt6/plugins/$d" ] && cp -a "/usr/lib/qt6/plugins/$d" "$STAGE/lib/qt6/plugins/"
+        [ -d "$QT_PLUGINS_DIR/$d" ] && cp -a "$QT_PLUGINS_DIR/$d" "$STAGE/lib/qt6/plugins/"
     done
     # 不拷 imageformats：本项目 QML 不加载图片；Arch 该目录含 KDE kimg_* 插件，
     # 会拖入 libraw/libheif/libavif/libKF6Archive 等无关依赖。
     # QML 模块：QML import 清单（QtQuick / Controls / Dialogs / Layouts / Shapes / QtQml）
     for m in QtQuick QtQml; do
-        [ -d "/usr/lib/qt6/qml/$m" ] && cp -a "/usr/lib/qt6/qml/$m" "$STAGE/lib/qt6/qml/"
+        [ -d "$QT_QML_DIR/$m" ] && cp -a "$QT_QML_DIR/$m" "$STAGE/lib/qt6/qml/"
     done
     # Drop QtQuick/Pdf and QtQuick/VirtualKeyboard: those QML plugins pull
     # libQt6Pdf* / libQt6VirtualKeyboard* into the dependency closure, and Qt

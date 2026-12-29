@@ -136,7 +136,7 @@ video/audio handler.
 | GPU | RTX 20-series | VSR needs RTX 20+; the default interpolation backend needs **Ada/Blackwell** |
 | Driver | 570+ | Wayland works out of the box |
 | VFX SDK | 1.3 (`nvidia-vfx` 0.2.0.0) | `install.sh` downloads it from NVIDIA's index, never into a Python env |
-| Qt | 6.12+ | Build the `full` variant if your distro ships older Qt |
+| Qt | 6.11+ for source builds; 6.12+ for the standard tarball | Build the `full` variant if your distro ships older Qt |
 
 ## Playing
 

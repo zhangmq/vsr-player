@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # check-deps.sh — Verify build-time dependencies are present (current architecture:
-# libmpv patch build + Qt6 client + VFX SDK runtime).
+# libmpv patch build + Qt6 client).
 #
 # 插帧后端（环境变量 FRUC_BACKEND=vfg|rife，默认 vfg；与 build_mpv.sh /
 # build-from-source.sh / build_release.sh 同一约定）：
@@ -8,17 +8,23 @@
 #         既不检查也不置 MISSING（缺 TRT 不得中止 vfg 构建）。
 #   rife：RIFE + TensorRT —— trtexec 必需（RIFE 引擎构建），缺则 MISSING=1。
 #
-# 用法: ./scripts/check-deps.sh [--record]
+# 用法: ./scripts/check-deps.sh [--record|--prebuild]
 #   --record  记录当前已构建产物的依赖快照（build/.dep-snapshot.tsv）。
 #             每次成功构建后运行一次，作为"依赖漂移"检测的基线。
 #             快照首行记录 FRUC_BACKEND；后端与记录不一致时只提示重录，不判失败。
+#   --prebuild 只检查构建前置（不因旧构建产物漂移失败）；供 build-from-source 在
+#              系统升级后重建时使用。VFX 运行时由 install.sh 下载/校验，不在本检查内。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TP="$ROOT/third_party"
+. "$ROOT/scripts/toolchain-paths.sh"
 MISSING=0
 DRIFT=0
 RECORD=0
+PREBUILD=0
+BUILT=0
+STAGING_STALE=0
 # 插帧后端（默认 vfg，与另三个脚本同约定）；未知值直接报错，避免被当成 vfg 静默放行。
 FRUC_BACKEND="${FRUC_BACKEND:-vfg}"
 case "$FRUC_BACKEND" in
@@ -28,8 +34,9 @@ esac
 
 case "${1:-}" in
     --record) RECORD=1 ;;
+    --prebuild) PREBUILD=1 ;;
     "") ;;
-    *) echo "用法: $0 [--record]"; exit 2 ;;
+    *) echo "用法: $0 [--record|--prebuild]"; exit 2 ;;
 esac
 
 check_file() {
@@ -50,12 +57,20 @@ check_cmd() {
     fi
 }
 
-# 注：VFX 头文件不需要——vsr_proc.c 用 C 兼容重定义（nvCVImage/nvVideoEffects
-# 结构布局 + dlsym，见 vsr_internal.h）——只需运行时 .so（dlopen）。
-echo "=== third_party/nvvfx/lib (VFX SDK runtime, 自行准备) ==="
-check_file "nvvfx/lib/libnvVFXVideoSuperRes.so"
-check_file "nvvfx/lib/libVideoFX.so"
-check_file "nvvfx/lib/libNVCVImage.so"
+check_pc_version() {
+    local pc="$1" min="$2" label="${3:-$1}" ver
+    if ver="$(pkg-config --modversion "$pc" 2>/dev/null)" && \
+       pkg-config --atleast-version="$min" "$pc" 2>/dev/null; then
+        echo "  ✅ $label $ver (>= $min)"
+    else
+        echo "  ❌ $label — need >= $min, found ${ver:-not installed}"
+        MISSING=1
+    fi
+}
+
+# VFX runtime is not a build prerequisite: the filters dlopen it at runtime.
+# install.sh verifies or downloads it after the build (and asks for NVIDIA
+# license acceptance before downloading).
 
 echo ""
 echo "=== third_party/ (随仓库分发) ==="
@@ -66,19 +81,76 @@ echo ""
 echo "=== 构建工具 ==="
 check_cmd meson
 check_cmd ninja
-# lrelease 可能在 /usr/lib/qt6/bin/（不在 PATH）
-if command -v lrelease >/dev/null 2>&1 || [ -x /usr/lib/qt6/bin/lrelease ]; then
-    echo "  ✅ lrelease"
+# lrelease may live outside PATH (Arch: /usr/lib/qt6/bin, Fedora: /usr/lib64/qt6/bin).
+LRELEASE="$(vsr_find_qt_tool lrelease || true)"
+if [ -n "$LRELEASE" ]; then
+    echo "  ✅ lrelease ($LRELEASE)"
 else
     echo "  ❌ lrelease — MISSING"
     MISSING=1
 fi
-if [ "${NO_RTX:-0}" = 1 ]; then
-    echo "  ⚠ /opt/cuda/include 跳过（--no-rtx：不编 VFX/CUDA 滤镜，AI 不可用）"
-elif [ -d /opt/cuda/include ]; then
-    echo "  ✅ /opt/cuda/include (CUDA headers)"
+check_cmd glslc
+check_cmd xxd
+check_pc_version Qt6Quick 6.11 "Qt6"
+QT_QRHI="$(vsr_qt_private_header rhi/qrhi.h || true)"
+QT_QPA="$(vsr_qt_private_header qpa/qplatformwindow_p.h || true)"
+if [ -n "$QT_QRHI" ]; then
+    echo "  ✅ Qt private headers ($QT_QRHI)"
 else
-    echo "  ❌ /opt/cuda/include — MISSING (CUDA Toolkit)"
+    echo "  ❌ Qt private header rhi/qrhi.h — MISSING (install Qt private dev headers: Fedora qt6-qtbase-private-devel, Debian/Ubuntu qt6-base-private-dev; Arch qt6-base)"
+    MISSING=1
+fi
+if [ -z "$QT_QPA" ]; then
+    echo "  ⚠ Qt private header qpa/qplatformwindow_p.h — missing (Wayland idle-inhibit module will be skipped)"
+fi
+CUDA_ROOT="$(vsr_find_cuda_root || true)"
+if [ "${NO_RTX:-0}" = 1 ]; then
+    echo "  ⚠ CUDA headers 跳过（--no-rtx：不编 VFX/CUDA 滤镜，AI 不可用）"
+elif [ -n "$CUDA_ROOT" ]; then
+    echo "  ✅ $CUDA_ROOT/include (CUDA headers)"
+else
+    echo "  ❌ CUDA headers — MISSING (CUDA Toolkit; tried CUDA_HOME/CUDA_PATH, /opt/cuda, /usr/local/cuda)"
+    MISSING=1
+fi
+if [ "${NO_RTX:-0}" = 1 ]; then
+    echo "  ⚠ CUDA NVRTC 跳过（--no-rtx：不编 VFX/CUDA 滤镜，AI 不可用）"
+elif [ -n "$CUDA_ROOT" ]; then
+    NVRTC_FOUND=0
+    NVRTC_DIR=""
+    while IFS= read -r _nvrtc_dir; do
+        [ -n "$_nvrtc_dir" ] || continue
+        if { [ -e "$_nvrtc_dir/libnvrtc.so.13" ] || [ -e "$_nvrtc_dir/libnvrtc.so" ]; } && \
+           compgen -G "$_nvrtc_dir/libnvrtc-builtins.so.*" >/dev/null; then
+            NVRTC_FOUND=1
+            NVRTC_DIR="$_nvrtc_dir"
+            break
+        fi
+    done < <(vsr_cuda_lib_dirs || true)
+    if [ "$NVRTC_FOUND" -eq 1 ]; then
+        echo "  ✅ CUDA NVRTC ($NVRTC_DIR)"
+    else
+        echo "  ❌ CUDA NVRTC — MISSING (need libnvrtc.so.13/so and libnvrtc-builtins.so.* under $CUDA_ROOT/lib64 or lib)"
+        MISSING=1
+    fi
+else
+    echo "  ❌ CUDA NVRTC — MISSING (CUDA Toolkit not found)"
+    MISSING=1
+fi
+if [ "${NO_RTX:-0}" = 1 ]; then
+    echo "  ⚠ ffnvcodec 跳过（--no-rtx：CUDA 硬解禁用）"
+else
+    check_pc_version ffnvcodec 11.1.5.1
+fi
+check_pc_version vulkan 1.4.309 "Vulkan"
+check_pc_version wayland-client 1.23.0 "Wayland client"
+check_pc_version wayland-scanner 1.23.0 "wayland-scanner"
+check_pc_version wayland-protocols 1.38
+PLACEBO_VER="$(pkg-config --modversion libplacebo 2>/dev/null || true)"
+if [ -n "$PLACEBO_VER" ] && \
+   [ "$(printf '%s\n7.387.0\n' "$PLACEBO_VER" | sort -V | head -1)" = "7.387.0" ]; then
+    echo "  ✅ libplacebo $PLACEBO_VER (>= 7.387.0)"
+else
+    echo "  ❌ libplacebo >= 7.387.0 — found ${PLACEBO_VER:-not installed} (required by mpv v0.42.0)"
     MISSING=1
 fi
 
@@ -104,6 +176,11 @@ else
     echo "  ℹ fruc_backend=vfg：RIFE/TensorRT 不需要（跳过检查）"
 fi
 
+if [ "$PREBUILD" -eq 1 ]; then
+    echo ""
+    echo "=== 已构建产物的依赖漂移（系统库升级检测） ==="
+    echo "  ⏭  --prebuild：跳过旧构建产物漂移检查（构建完成后由 --record 刷新快照）"
+else
 echo ""
 echo "=== 已构建产物的依赖漂移（系统库升级检测） ==="
 # 背景（2026-09-11 事故）：系统媒体库 soname 升级会让已构建的二进制启动即失败——
@@ -222,6 +299,8 @@ elif [ -f "$SNAPSHOT" ]; then
     fi
 else
     echo "  ⏭  无快照基线——构建成功后运行 ./scripts/check-deps.sh --record 建立"
+fi
+
 fi
 
 echo ""

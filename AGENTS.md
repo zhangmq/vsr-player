@@ -379,7 +379,12 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   修法 = **同名符号前向转发**（`video/filter/cuda_dyn.c`）：它定义滤镜对象引用到的全部 25 个 `cu*`
   + 8 个 `nvrtc*` 符号，函数体是"首次调用时 `dlopen("libcuda.so.1")` / `dlopen("libnvrtc.so.13")`
   + `dlsym`"，库/符号缺失时返回 `CUDA_ERROR_NOT_INITIALIZED` / `NVRTC_ERROR_INTERNAL_ERROR`；
-  meson 只留 CUDA **头文件**（`-I/opt/cuda/include`），不再 `-lcuda`/`-lnvrtc`。
+  meson 只留 CUDA **头文件**（自动探测 `CUDA_HOME`/`CUDA_PATH`/`CUDA_DIR`、`/opt/cuda`、
+  `/usr/local/cuda`，`-I<root>/include`），不再 `-lcuda`/`-lnvrtc`；shell 侧共用
+  `scripts/toolchain-paths.sh`（同时兼容 Fedora 的 `/usr/lib64/qt6`）。
+  源码构建的 dev RPATH 会加入探测到的 CUDA lib 目录；`cuda_dyn.c` 加载 `libnvrtc` 后
+  从同目录预加载 `libnvrtc-builtins`（它自己按名字 `dlopen` 时不继承 libmpv 的 RPATH）。
+  `check-deps.sh` 对非 `--no-rtx` 构建硬性要求 CUDA 头文件 + `libnvrtc` + builtins。
   ⚠ 表里的 dlsym 名必须是 ABI 名（`cuMemAlloc_v2`/`cuCtxCreate_v4`/`cuMemcpy2DAsync_v2` …），
   `cuda.h` 的 `#define` 会把定义体里的公开名自动改写成它们；**漏一个就是链接期 `undefined
   reference`**（这是刻意的失败模式，别加回 `-lcuda` 掩盖）。`nm -u` 是核对清单。
@@ -2064,9 +2069,9 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     （RUNPATH 指向 `build/mpv/_build`，依赖构建树）；release 包是
     `$ORIGIN/../lib/vsr-player` 相对 RPATH，自洽。用户要"正式安装"就走
     `build_release.sh` + 包内 `install.sh`。
-- 分发（2026-09 重构）：**源码构建为推荐路径**——`scripts/build-from-source.sh`（依赖自检→构建→安装→记录快照）；系统库升级后重跑同一条命令即可恢复。预编译 tarball 两个变体：`build_release.sh`（standard，需系统 Qt ≥6.12——Qt 二进制兼容是单向的，构建机 Qt 6.12.0 → 真实下限 6.12）与 `--variant=full`（捆绑最小 Qt：镜像发行版布局 `<prefix>/lib/qt6/{plugins,qml}` + Qt 库在 `<prefix>/lib/`，靠 Qt 自带相对 RUNPATH 解析，**免 patchelf**；`main.cpp` 在 QGuiApplication 前探测并设 `QT_PLUGIN_PATH`/`QML2_IMPORT_PATH`）。依赖收集 = 显式核心集 + 媒体栈动态发现（libcdio/libdvd/libbluray）+ **打包时闭包自检**（未捆绑且非白名单即失败）；`--engine=<已构建引擎>` 跳过 trtexec。
-- **依赖漂移检测**：`scripts/check-deps.sh [--record]` 记录构建时**系统库**快照（路径+mtime+size，排除仓库内自建产物——否则每次重建都误报），系统升级替换后提示重建；staging 目标用 `LD_LIBRARY_PATH` 模拟安装态解析。**soname 变更导致启动失败 → 跑 `build-from-source.sh` 重建**；用户侧排查见 README「故障排查」。
-- `scripts/install.sh`（用户端）：~/.local；VFX 从 **NVIDIA 官方索引 `pypi.nvidia.com`** 取 nvidia-vfx wheel（pypi.org 仅占位 sdist，2026-09 实测），curl 提取不调 pip 不改系统；VFX ~0.6GB 不随 tarball 分发（SLA）。⚠️ `set -euo pipefail` 下所有探测命令（nvidia-smi / pkg-config / curl 管道）必须 `|| true` 兜底，否则"未检测到"会变成"安装静默中止"（本项目实测踩过两次）。
+- 分发（2026-09 重构）：**源码构建为推荐路径**——`scripts/build-from-source.sh`（依赖自检→构建→安装→记录快照）；系统库升级后重跑同一条命令即可恢复。预编译 tarball 两个变体：`build_release.sh`（standard，需系统 Qt ≥6.12——Qt 二进制兼容是单向的，构建机 Qt 6.12.0 → 真实下限 6.12；源码构建实测 Qt 6.11.2 可用）与 `--variant=full`（捆绑最小 Qt：镜像发行版布局 `<prefix>/lib/qt6/{plugins,qml}` + Qt 库在 `<prefix>/lib/`，靠 Qt 自带相对 RUNPATH 解析，**免 patchelf**；`main.cpp` 在 QGuiApplication 前探测并设 `QT_PLUGIN_PATH`/`QML2_IMPORT_PATH`）。依赖收集 = 显式核心集 + 媒体栈动态发现（libcdio/libdvd/libbluray）+ **打包时闭包自检**（未捆绑且非白名单即失败）；`--engine=<已构建引擎>` 跳过 trtexec。
+- **依赖漂移检测**：`scripts/check-deps.sh [--record]` 记录构建时**系统库**快照（路径+mtime+size，排除仓库内自建产物——否则每次重建都误报），系统升级替换后提示重建；staging 目标用 `LD_LIBRARY_PATH` 模拟安装态解析。`--prebuild` 跳过旧产物漂移检查（`build-from-source.sh` 重建前用，仍检查构建前置）；VFX runtime 不在 `check-deps.sh` 内，由 `install.sh` 负责。**soname 变更导致启动失败 → 跑 `build-from-source.sh` 重建**；用户侧排查见 README「故障排查」。
+- `scripts/install.sh`（用户端）：~/.local；VFX 从 **NVIDIA 官方索引 `pypi.nvidia.com`** 取 nvidia-vfx wheel（pypi.org 仅占位 sdist，2026-09 实测），curl 提取不调 pip 不改系统；VFX ~0.6GB 不随 tarball 分发（SLA）。下载前先显示 NVIDIA 许可提示并要求交互输入 `y`（默认 N）；非交互安装必须显式传 `--accept-vfx-license`，下载后的许可文本保留在 `~/.local/share/vsr-player/licenses/nvidia-vfx/`。⚠️ `set -euo pipefail` 下所有探测命令（nvidia-smi / pkg-config / curl 管道）必须 `|| true` 兜底，否则"未检测到"会变成"安装静默中止"（本项目实测踩过两次）。
 
 ### 右键菜单分组 / 空状态 / 打开入口（2026-11-15）
 
