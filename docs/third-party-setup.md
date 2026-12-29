@@ -1,5 +1,7 @@
 # 第三方依赖安装
 
+[English](third-party-setup-en.md) | 中文
+
 > **版权说明**：`third_party/` 目录下的内容为版权敏感材料，**不加入源码管理**。
 > 开发人员按下文说明自行准备。`.gitignore` 已排除整个目录。
 

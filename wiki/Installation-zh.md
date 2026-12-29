@@ -49,6 +49,8 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 NVIDIA 许可提示并要求输入 `y` 同意，非交互安装需加 `--accept-vfx-license`。已经有 VFX 时可加
 `--no-vfx` 跳过；另有 `--no-install` / `--jobs N`。
 
+安装/构建脚本的消息默认跟随系统语言，也可以用 `VSR_LANG=en` 或 `VSR_LANG=zh` 指定英文/中文。
+
 **系统升级之后**（Qt/FFmpeg/媒体库的 soname 变化会让旧二进制失效）：
 
 ```bash

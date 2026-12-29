@@ -112,7 +112,7 @@ shared with mpv.
 
 ```bash
 git clone https://github.com/zhangmq/vsr-player && cd vsr-player
-# prepare third_party/ first: see docs/third-party-setup.md
+# prepare third_party/ first: see docs/third-party-setup-en.md
 ./scripts/build-from-source.sh
 ```
 
@@ -168,7 +168,7 @@ list, JSON IPC commands and the standalone `mpv-vsr` CLI: see the wiki.
 ## Documentation
 
 - **Wiki** — user guides: installation, usage, 3D and single-eye output, Blu-ray, troubleshooting
-- [`docs/third-party-setup.md`](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md) — preparing `third_party/`
+- [`docs/third-party-setup-en.md`](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup-en.md) — preparing `third_party/` (中文: [third-party-setup.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md))
 - [`docs/`](https://github.com/zhangmq/vsr-player/tree/master/docs) — engineering notes and measurements (HDR pipeline, VFX SDK, TrueHDR, 3D conversion, …)
 
 ## Status & scope

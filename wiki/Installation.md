@@ -17,7 +17,7 @@ Three paths, in order of preference.
 
 Third-party SDKs (NvVFX headers/runtime, MDI icon font, mpv source) are **not** bundled in
 the repository — see
-[docs/third-party-setup.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md)
+  [docs/third-party-setup-en.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup-en.md)
 to prepare `third_party/` (needed for source builds).
 
 The build helpers discover CUDA and Qt 6 paths from the environment and common
@@ -46,7 +46,7 @@ libcdio/libbluray were upgraded).
 
 ```bash
 git clone https://github.com/zhangmq/vsr-player && cd vsr-player
-# 1) prepare third_party/ per docs/third-party-setup.md
+# 1) prepare third_party/ per docs/third-party-setup-en.md
 #    (MDI font, mpv source; VFX runtime can be fetched by install.sh;
 #     RIFE ONNX only for -Dfruc_backend=rife)
 ./scripts/build-from-source.sh
@@ -58,6 +58,9 @@ from **NVIDIA's official index** (~0.6 GB wheel, ~1.1 GB once extracted). Before
 it shows NVIDIA's license notice and requires `y`; unattended installs must pass
 `--accept-vfx-license`. Add `--no-vfx` to skip if you already have it, plus
 `--no-install` / `--jobs N`.
+
+Installer and build-script messages follow the system locale; set `VSR_LANG=en` or
+`VSR_LANG=zh` to force English or Chinese.
 
 **After a system upgrade** (Qt/FFmpeg/media-library soname changes break stale binaries):
 
@@ -189,7 +192,7 @@ one embedded in the **About** dialog, so the two never diverge.
 
 1. **Prepare `third_party/`** — NvVFX SDK headers/runtime, MDI icon font, mpv source,
    CUDA 12 archive; RIFE ONNX asset only for `-Dfruc_backend=rife`: follow
-   [docs/third-party-setup.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md).
+   [docs/third-party-setup-en.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup-en.md).
 2. **Build and run:**
 
 ```bash
