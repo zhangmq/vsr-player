@@ -211,10 +211,12 @@ case "$GPU_INFO" in
 esac
 if [ -n "$GPU_INFO" ]; then
     CC="${GPU_INFO##*, }"
-    if [ -n "$CC" ] && [ "${CC%%.*}" -ge 8 ] 2>/dev/null; then
-        echo "  ✅ GPU: $GPU_INFO (Ampere+ → interpolation available)"
+    if [ -n "$CC" ] && LC_ALL=C awk -v cc="$CC" 'BEGIN { exit !(cc + 0 >= 8.9) }'; then
+        ui_say "  ✅ GPU: $GPU_INFO（Ada/Blackwell → 可插帧）" "  ✅ GPU: $GPU_INFO (Ada/Blackwell → interpolation available)"
+    elif [ -n "$CC" ] && LC_ALL=C awk -v cc="$CC" 'BEGIN { exit !(cc + 0 >= 8.0) }'; then
+        ui_say "  ⚠ GPU: $GPU_INFO（VSR 可用；VFG 插帧需要 Ada/Blackwell；RIFE 源码构建需要 Ampere+）" "  ⚠ GPU: $GPU_INFO (VSR available; VFG interpolation needs Ada/Blackwell; RIFE source builds need Ampere+)"
     else
-        echo "  ⚠ GPU: $GPU_INFO (Turing or older → interpolation passes through, VSR unaffected)"
+        ui_say "  ⚠ GPU: $GPU_INFO（Turing 或更早 → 插帧直通，VSR 不受影响）" "  ⚠ GPU: $GPU_INFO (Turing or older → interpolation passes through, VSR unaffected)"
     fi
 else
     echo "  ⚠ nvidia-smi unavailable (no NVIDIA GPU? interpolation/VSR need one)"
