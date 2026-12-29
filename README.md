@@ -141,9 +141,12 @@ be billed ×2/×3/×4.
 
 ```bash
 git clone https://github.com/zhangmq/vsr-player && cd vsr-player
-# prepare third_party/ first: see docs/third-party-setup.md
+# prepare third_party/ first: see docs/third-party-setup-en.md
 ./scripts/build-from-source.sh
 ```
+
+Installer and build-script messages follow the system locale; set `VSR_LANG=en` or
+`VSR_LANG=zh` to force English or Chinese.
 
 **Prebuilt tarball** — `standard` is a **thin package (~7 MB)**: it ships the players,
 libmpv, libdisplay-info, the two Wayland helper modules and a machine-readable
@@ -168,7 +171,7 @@ handler. Packaging variants, manual builds and version compatibility:
 | GPU | RTX 20-series | VSR needs RTX 20+; the default interpolation backend needs **Ada/Blackwell** (Ampere+ for the frozen RIFE source build) |
 | Driver | 570+ | Wayland works out of the box |
 | VFX SDK | 1.3 (`nvidia-vfx` 0.2.0.0) | `install.sh` fetches it from NVIDIA's index, never into a Python environment |
-| Qt | 6.12+ | Otherwise use the prebuilt `full` tarball (bundles Qt) |
+| Qt | 6.11+ for source builds; 6.12+ for the standard tarball | Otherwise use the prebuilt `full` tarball (bundles Qt) |
 
 ## Playing
 
@@ -212,7 +215,8 @@ commands and the standalone `mpv-vsr` CLI: [wiki: Usage](https://github.com/zhan
   [Troubleshooting](https://github.com/zhangmq/vsr-player/wiki/Troubleshooting) ·
   [Development](https://github.com/zhangmq/vsr-player/wiki/Development)
 - [`docs/`](docs) — engineering notes and measurements (HDR pipeline, VFX SDK, TrueHDR, 3D conversion, …)
-- [`docs/third-party-setup.md`](docs/third-party-setup.md) — preparing `third_party/` for source builds
+- [`docs/third-party-setup-en.md`](docs/third-party-setup-en.md) — preparing `third_party/` for source builds
+  (中文：[third-party-setup.md](docs/third-party-setup.md))
 
 ## Status & scope
 

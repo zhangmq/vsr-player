@@ -112,7 +112,7 @@ shared with mpv.
 
 ```bash
 git clone https://github.com/zhangmq/vsr-player && cd vsr-player
-# prepare third_party/ first: see docs/third-party-setup.md
+# prepare third_party/ first: see docs/third-party-setup-en.md
 ./scripts/build-from-source.sh
 ```
 
@@ -136,7 +136,7 @@ video/audio handler.
 | GPU | RTX 20-series | VSR needs RTX 20+; the default interpolation backend needs **Ada/Blackwell** |
 | Driver | 570+ | Wayland works out of the box |
 | VFX SDK | 1.3 (`nvidia-vfx` 0.2.0.0) | `install.sh` downloads it from NVIDIA's index, never into a Python env |
-| Qt | 6.12+ | Build the `full` variant if your distro ships older Qt |
+| Qt | 6.11+ for source builds; 6.12+ for the standard tarball | Build the `full` variant if your distro ships older Qt |
 
 ## Playing
 
@@ -168,7 +168,7 @@ list, JSON IPC commands and the standalone `mpv-vsr` CLI: see the wiki.
 ## Documentation
 
 - **Wiki** — user guides: installation, usage, 3D and single-eye output, Blu-ray, troubleshooting
-- [`docs/third-party-setup.md`](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md) — preparing `third_party/`
+- [`docs/third-party-setup-en.md`](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup-en.md) — preparing `third_party/` (中文: [third-party-setup.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md))
 - [`docs/`](https://github.com/zhangmq/vsr-player/tree/master/docs) — engineering notes and measurements (HDR pipeline, VFX SDK, TrueHDR, 3D conversion, …)
 
 ## Status & scope

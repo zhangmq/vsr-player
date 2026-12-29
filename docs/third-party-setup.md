@@ -1,5 +1,7 @@
 # 第三方依赖安装
 
+[English](third-party-setup-en.md) | 中文
+
 > **版权说明**：`third_party/` 目录下的内容为版权敏感材料，**不加入源码管理**。
 > 开发人员按下文说明自行准备。`.gitignore` 已排除整个目录。
 
@@ -12,7 +14,45 @@
 sudo pacman -S cuda
 ```
 
-头文件位于 `/opt/cuda/include/`，运行时库位于 `/opt/cuda/lib64/`。构建时通过 `CUDA_DIR` 变量指定（默认 `/opt/cuda`）。
+头文件位于 `<CUDA_ROOT>/include/`，运行时库位于 `<CUDA_ROOT>/lib64/`（或 `lib/`）。
+构建脚本依次检查 `CUDA_HOME`、`CUDA_PATH`、`CUDA_DIR`，再尝试 `/opt/cuda`、
+`/usr/local/cuda` 和 `/usr`，因此 Arch 的 `/opt/cuda` 与 Fedora 默认的
+`/usr/local/cuda` 都可直接使用，不需要创建 `/opt/cuda` 软链。
+
+源码构建还要求 CUDA Toolkit 提供 `libnvrtc.so.13`（或 `libnvrtc.so`）和
+`libnvrtc-builtins.so.*`；`scripts/check-deps.sh` 会检查并在缺失时直接失败。
+开发构建会把探测到的 CUDA lib 目录写入 `libmpv` 的 RPATH，安装后不需要手工
+设置 `LD_LIBRARY_PATH`，也不会把 CUDA 库复制到 `~/.local`。
+
+启用 CUDA 硬解还需要 `ffnvcodec`（nv-codec-headers）≥ 11.1.5.1；Ubuntu 24.04
+的包名是 `libffmpeg-nvenc-dev`，Fedora 是 `nv-codec-headers`。`--no-rtx`
+构建不需要它。
+
+## libplacebo
+
+源码构建需要 **libplacebo ≥ 7.387.0**（mpv v0.42.0 的最低版本要求）。
+用 `pkg-config --modversion libplacebo` 检查；Fedora 46 已提供匹配版本，
+Fedora 45 和 Ubuntu 24.04 的发行版版本较旧（Ubuntu 24.04 为 6.338.2），需要
+自行构建 7.387.0 或更新版本。
+
+## 其他源码构建依赖
+
+mpv v0.42.0 还要求 **Vulkan ≥ 1.4.309**、**Wayland ≥ 1.23** 和
+`wayland-protocols ≥ 1.38`；客户端构建需要 `glslc`（shaderc 着色器编译器）
+和 `xxd`（把 SPIR-V 转成 C 数组）。Ubuntu 24.04 自带的 Vulkan 1.3.275 和
+Wayland 1.22 低于要求，需要另外安装/构建；`glslc`、`xxd` 可直接用发行版包。
+`scripts/check-deps.sh` 会检查这些依赖并在缺失时给出明确报错。
+
+客户端源码还使用 Qt 私有头：`HdrOutput.cpp` 需要 `<rhi/qrhi.h>`，可选的
+Wayland idle-inhibit 模块需要 `qpa/qplatformwindow_p.h`。这些头不在公开 Qt
+开发包中，需要单独安装私有开发包：
+
+- Fedora：`qt6-qtbase-private-devel`
+- Debian / Ubuntu：`qt6-base-private-dev`
+- Arch / CachyOS：`qt6-base` 已包含
+
+`scripts/check-deps.sh` 会检查 `rhi/qrhi.h`；缺少 `qpa/qplatformwindow_p.h`
+时会在配置阶段跳过 Wayland idle-inhibit 模块（不阻止构建）。
 
 ## TensorRT
 
@@ -66,6 +106,10 @@ pip install nvidia-vfx --extra-index-url https://pypi.nvidia.com
 > x86_64 wheel，curl 下载并提取 `nvvfx/libs/*` 到 `~/.local/lib/vsr-player/`
 > （环境纯净：不调 pip 安装、不 sudo）；wheel 库为带版本名，脚本补无版本软链
 > （vsr_proc.c 按无版本名 dlopen）。
+> 下载前脚本会显示 NVIDIA 许可提示（Software License Agreement、AI Product-Specific
+> Terms、Open Model License 与第三方声明），默认不下载，只有输入 `y` 才继续；
+> 非交互安装必须显式传 `--accept-vfx-license`（表示安装者已阅读并同意）。下载后
+> wheel 内的许可文件会保存到 `~/.local/share/vsr-player/licenses/nvidia-vfx/`。
 
 ### 安装位置
 

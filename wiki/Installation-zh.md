@@ -11,12 +11,25 @@
 | GPU | NVIDIA RTX 20 系列或更新，用于 VSR；插帧的默认 VFG 后端需要 **Ada/Blackwell**（冻结的 RIFE 源码构建后端需要支持 FP16 Tensor Core 的 Ampere 及以上） | 全部 |
 | Driver | 570+（含 CUDA；Wayland 开箱即用 —— 现代驱动默认启用 DRM modeset） | 全部 |
 | VFX SDK | NVIDIA VFX SDK **1.3**（`nvidia-vfx` 0.2.0.0 wheel）—— 提供 VSR、VFG **和** TrueHDR；`install.sh` 从 NVIDIA 官方索引（`pypi.nvidia.com`）下载并解包，绝不装进 Python 环境 | 全部 |
-| Qt | 6.12+（Quick、QuickControls、Vulkan） | 源码构建 / standard 压缩包（预编译的 `full` 压缩包自带 Qt） |
+| Qt | 源码构建 6.11+；standard 压缩包 6.12+（Quick、QuickControls、Vulkan） | 源码构建 / standard 压缩包（预编译的 `full` 压缩包自带 Qt） |
 | C++ 编译器 | GCC 13+（C++20） | 源码构建 |
-| 构建工具 | meson、ninja、CUDA Toolkit（`/opt/cuda`）；TensorRT（`trtexec`）仅用于构建冻结的 RIFE 后端 | 源码构建 |
+| 构建工具 | meson、ninja、CUDA Toolkit（自动探测 `CUDA_HOME`/`CUDA_PATH`、`/opt/cuda`、`/usr/local/cuda`）、**libplacebo ≥ 7.387.0**、Vulkan ≥ 1.4.309、Wayland ≥ 1.23、ffnvcodec ≥ 11.1.5.1、glslc、xxd（均为 mpv v0.42.0 或源码构建的要求）；TensorRT（`trtexec`）仅用于构建冻结的 RIFE 后端 | 源码构建 |
 
 第三方 SDK（NvVFX 头文件/运行时、MDI 图标字体、mpv 源码）**不**随仓库打包 —— 准备 `third_party/` 的方法见
 [docs/third-party-setup.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md)（源码构建需要这一步）。
+
+构建辅助脚本会从环境变量和常见发行版布局探测 CUDA 与 Qt 6 路径
+（`/opt/cuda`、`/usr/local/cuda`、`/usr/lib/qt6`、`/usr/lib64/qt6`），不需要手工建系统软链。
+Fedora 46 自带 libplacebo 7.387.0；Fedora 45 和 Ubuntu 24.04 的发行版版本较旧，需要自行构建 7.387.0 或更新版本。
+Ubuntu 24.04 的 Qt 6.4、libplacebo 6.338、Vulkan 1.3.275 和 Wayland 1.22 也都低于源码构建要求，
+需要额外准备 Qt 6.11+、libplacebo 7.387+、Vulkan 1.4.309+、Wayland 1.23+；FFmpeg 6.1.1、
+ffnvcodec（`libffmpeg-nvenc-dev`）、glslc 和 xxd 可由系统包提供。
+源码构建还需要 Qt 私有开发头（`rhi/qrhi.h`；`qpa/qplatformwindow_p.h` 供 Wayland
+idle-inhibit 模块使用）：Fedora 需 `qt6-qtbase-private-devel`，Debian/Ubuntu 需
+`qt6-base-private-dev`，Arch 的 `qt6-base` 已包含。
+
+源码构建已在 Qt 6.11.2（Ubuntu 24.04）和 Qt 6.12.1（Fedora 46 / Arch）上验证；
+standard 压缩包仍要求 Qt 6.12+，因为它针对 Qt 6.12 构建。
 
 ## 方案 A（推荐）：源码构建
 
@@ -26,13 +39,17 @@
 ```bash
 git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 # 1) prepare third_party/ per docs/third-party-setup.md
-#    (NvVFX runtime, MDI font, mpv source; RIFE ONNX only for -Dfruc_backend=rife)
+#    (MDI font, mpv source; VFX runtime can be fetched by install.sh;
+#     RIFE ONNX only for -Dfruc_backend=rife)
 ./scripts/build-from-source.sh
 ```
 
 一条命令全包：依赖自检 → 构建 libmpv + 客户端 → 安装到 `~/.local`（无需 sudo）→ 记录依赖快照。首次运行会从
-**NVIDIA 官方索引**抓取 VFX 运行时（wheel 约 0.6 GB，解包后约 1.1 GB）；已经有时可加 `--no-vfx` 跳过，另有
-`--no-install` / `--jobs N`。
+**NVIDIA 官方索引**抓取 VFX 运行时（wheel 约 0.6 GB，解包后约 1.1 GB）；下载前会显示
+NVIDIA 许可提示并要求输入 `y` 同意，非交互安装需加 `--accept-vfx-license`。已经有 VFX 时可加
+`--no-vfx` 跳过；另有 `--no-install` / `--jobs N`。
+
+安装/构建脚本的消息默认跟随系统语言，也可以用 `VSR_LANG=en` 或 `VSR_LANG=zh` 指定英文/中文。
 
 **系统升级之后**（Qt/FFmpeg/媒体库的 soname 变化会让旧二进制失效）：
 
@@ -40,6 +57,32 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 ./scripts/check-deps.sh              # shows drift (build-time snapshot vs current system libs)
 ./scripts/build-from-source.sh       # rebuild with one command
 ```
+
+### 发行版 libplacebo 过旧时自行构建
+
+源码构建要求 **libplacebo ≥ 7.387.0**（mpv v0.42.0 的要求）。Fedora 46 已有匹配版本；
+Fedora 45、Ubuntu 24.04 等发行版较旧，需要自行构建。
+
+先按前面的要求准备好其他源码依赖（尤其是 Vulkan ≥ 1.4.309，以及 libplacebo 的着色器
+编译依赖 shaderc 或 glslang、lcms2 开发包）。libplacebo 仓库使用 git 子模块，必须递归
+克隆；只下载 release tarball 会缺 glad/jinja 等子模块，Meson 配置会失败：
+
+```bash
+git clone --branch v7.387.0 --recurse-submodules https://github.com/haasn/libplacebo.git
+cd libplacebo
+meson setup build --prefix=/usr/local --buildtype=release \
+  -Ddemos=false -Dtests=false
+ninja -C build
+sudo ninja -C build install
+sudo ldconfig
+pkg-config --modversion libplacebo
+```
+
+最后一条命令应输出 ≥ 7.387.0。若 `pkg-config` 找不到，需把安装目录下的 `*.pc` 所在路径
+加入 `PKG_CONFIG_PATH`（例如 `/usr/local/lib/x86_64-linux-gnu/pkgconfig`）；确认能找到后
+再运行 `./scripts/build-from-source.sh`。仓库的构建/安装脚本**不自动编译 libplacebo**，
+发行版没有所需版本时由用户自行安装或构建。可选 Dolby Vision 支持需要 libdovi ≥ 1.6.7；
+缺少它时 libplacebo 仍可构建，但不包含 DV reshape。
 
 ## 方案 B：预编译包
 

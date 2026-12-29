@@ -90,7 +90,7 @@ still plays, no error) — so "it looks fine" does not mean VSR is working. Chec
   (`libnppc.so`, `libcudnn.so`, …) are present — `vsr_proc.c` dlopens unversioned names, and
   a missing symlink breaks the whole VFX chain
 - Re-fetch: run `./scripts/install.sh` (downloads from NVIDIA's official index), or place the
-  files manually per [third-party setup](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md)
+  files manually per [third-party setup](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup-en.md)
 - An outdated driver also makes VFX fail to load: the **VFX version ↔ driver** pair must match
   (see [Installation](Installation))
 

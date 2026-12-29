@@ -11,14 +11,31 @@ Three paths, in order of preference.
 | GPU | NVIDIA RTX 20-series or newer for VSR; frame interpolation needs **Ada/Blackwell** for the default VFG backend (the frozen RIFE source-build backend needs Ampere+ with FP16 Tensor Cores) | all |
 | Driver | 570+ (with CUDA; Wayland works out of the box — DRM modeset is enabled by default on modern drivers) | all |
 | VFX SDK | NVIDIA VFX SDK **1.3** (`nvidia-vfx` 0.2.0.0 wheel) — provides VSR, VFG **and** TrueHDR; `install.sh` downloads and unpacks it from NVIDIA's official index (`pypi.nvidia.com`), never into a Python environment | all |
-| Qt | 6.12+ (Quick, QuickControls, Vulkan) | source build / standard tarball (the prebuilt `full` tarball bundles Qt) |
+| Qt | 6.11+ for source builds; 6.12+ for the standard tarball (Quick, QuickControls, Vulkan) | source build / standard tarball (the prebuilt `full` tarball bundles Qt) |
 | C++ compiler | GCC 13+ (C++20) | source build |
-| Build | meson, ninja, CUDA Toolkit (`/opt/cuda`); TensorRT (`trtexec`) only to build the frozen RIFE backend | source build |
+| Build | meson, ninja, CUDA Toolkit (auto-detected via `CUDA_HOME`/`CUDA_PATH`, `/opt/cuda`, `/usr/local/cuda`), **libplacebo ≥ 7.387.0**, Vulkan ≥ 1.4.309, Wayland ≥ 1.23, ffnvcodec ≥ 11.1.5.1, glslc, xxd (mpv v0.42.0 / source-build requirements); TensorRT (`trtexec`) only to build the frozen RIFE backend | source build |
 
 Third-party SDKs (NvVFX headers/runtime, MDI icon font, mpv source) are **not** bundled in
 the repository — see
-[docs/third-party-setup.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md)
+  [docs/third-party-setup-en.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup-en.md)
 to prepare `third_party/` (needed for source builds).
+
+The build helpers discover CUDA and Qt 6 paths from the environment and common
+distribution layouts (`/opt/cuda`, `/usr/local/cuda`, `/usr/lib/qt6`,
+`/usr/lib64/qt6`); no manual system symlinks are needed. Fedora 46 ships
+libplacebo 7.387.0; Fedora 45 and Ubuntu 24.04 package older versions and
+therefore need a newer libplacebo built from source. Ubuntu 24.04 also ships
+Qt 6.4, Vulkan 1.3.275 and Wayland 1.22, all below the source-build minimums:
+prepare Qt 6.11+, libplacebo 7.387+, Vulkan 1.4.309+ and Wayland 1.23+. FFmpeg
+6.1.1, ffnvcodec (`libffmpeg-nvenc-dev`), glslc and xxd are available as system
+packages. Source builds also need Qt's private development headers (`rhi/qrhi.h`,
+and `qpa/qplatformwindow_p.h` for the Wayland idle-inhibit module): install
+`qt6-qtbase-private-devel` on Fedora or `qt6-base-private-dev` on Debian/Ubuntu;
+Arch's `qt6-base` already includes them.
+
+Source builds have been tested with Qt 6.11.2 (Ubuntu 24.04) and Qt 6.12.1
+(Fedora 46 / Arch). The standard tarball still requires Qt 6.12+ because it is
+built against Qt 6.12.
 
 ## Option A (recommended): build from source
 
@@ -29,15 +46,21 @@ libcdio/libbluray were upgraded).
 
 ```bash
 git clone https://github.com/zhangmq/vsr-player && cd vsr-player
-# 1) prepare third_party/ per docs/third-party-setup.md
-#    (NvVFX runtime, MDI font, mpv source; RIFE ONNX only for -Dfruc_backend=rife)
+# 1) prepare third_party/ per docs/third-party-setup-en.md
+#    (MDI font, mpv source; VFX runtime can be fetched by install.sh;
+#     RIFE ONNX only for -Dfruc_backend=rife)
 ./scripts/build-from-source.sh
 ```
 
 One command does it all: dependency self-check → build libmpv + client → install to
 `~/.local` (no sudo) → record a dependency snapshot. The first run fetches the VFX runtime
-from **NVIDIA's official index** (~0.6 GB wheel, ~1.1 GB once extracted); add `--no-vfx`
-to skip if you already have it, plus `--no-install` / `--jobs N`.
+from **NVIDIA's official index** (~0.6 GB wheel, ~1.1 GB once extracted). Before downloading
+it shows NVIDIA's license notice and requires `y`; unattended installs must pass
+`--accept-vfx-license`. Add `--no-vfx` to skip if you already have it, plus
+`--no-install` / `--jobs N`.
+
+Installer and build-script messages follow the system locale; set `VSR_LANG=en` or
+`VSR_LANG=zh` to force English or Chinese.
 
 **After a system upgrade** (Qt/FFmpeg/media-library soname changes break stale binaries):
 
@@ -45,6 +68,35 @@ to skip if you already have it, plus `--no-install` / `--jobs N`.
 ./scripts/check-deps.sh              # shows drift (build-time snapshot vs current system libs)
 ./scripts/build-from-source.sh       # rebuild with one command
 ```
+
+### Building libplacebo when the distro package is too old
+
+Source builds require **libplacebo ≥ 7.387.0** (the mpv v0.42.0 requirement). Fedora 46
+already ships a matching version; older distros such as Fedora 45 and Ubuntu 24.04 need a
+local build.
+
+First prepare the other source dependencies listed above (especially Vulkan ≥ 1.4.309,
+libplacebo's shader-compiler dependency shaderc or glslang, and the lcms2 development
+package). The libplacebo repository uses git submodules, so clone it recursively; a release
+tarball alone lacks glad/jinja and Meson configuration will fail:
+
+```bash
+git clone --branch v7.387.0 --recurse-submodules https://github.com/haasn/libplacebo.git
+cd libplacebo
+meson setup build --prefix=/usr/local --buildtype=release \
+  -Ddemos=false -Dtests=false
+ninja -C build
+sudo ninja -C build install
+sudo ldconfig
+pkg-config --modversion libplacebo
+```
+
+The last command must report ≥ 7.387.0. If `pkg-config` cannot find it, add the directory
+containing its `*.pc` files to `PKG_CONFIG_PATH` (for example
+`/usr/local/lib/x86_64-linux-gnu/pkgconfig`), then run `./scripts/build-from-source.sh`.
+The repository's build/install scripts do **not** build libplacebo; install or build it
+yourself when the distro package is older than required. Optional Dolby Vision support
+needs libdovi ≥ 1.6.7; without it libplacebo still builds, but omits DV reshaping.
 
 ## Option B: prebuilt tarball
 
@@ -140,7 +192,7 @@ one embedded in the **About** dialog, so the two never diverge.
 
 1. **Prepare `third_party/`** — NvVFX SDK headers/runtime, MDI icon font, mpv source,
    CUDA 12 archive; RIFE ONNX asset only for `-Dfruc_backend=rife`: follow
-   [docs/third-party-setup.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md).
+   [docs/third-party-setup-en.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup-en.md).
 2. **Build and run:**
 
 ```bash

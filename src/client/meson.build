@@ -36,6 +36,9 @@ libplacebo_dep = dependency('libplacebo')
 
 # ── Shader compilation ─────────────────────────────────────────────────
 glslc  = find_program('glslc', required: true)
+# xxd turns the compiled SPIR-V blobs into C arrays. Require it at configure
+# time: the shell pipeline below would otherwise silently write empty headers.
+xxd = find_program('xxd', required: true)
 sh_cmd = [find_program('sh'), '-c',
           'xxd -i "$1" | sed "s|src_client_||g" > "$2"', '--', '@INPUT@', '@OUTPUT@']
 
@@ -54,7 +57,31 @@ c_frag_h = custom_target('composite_frag_spv_h',
 # ── Translations (.ts → .qm, loaded from VSR_TRANSLATIONS_DIR) ────────
 # meson qt6 module 无 add_resources，.qm 由 lrelease 生成到构建目录，
 # main.cpp 经 VSR_TRANSLATIONS_DIR 宏加载（dev 构建路径；打包时可改）。
-lrelease = find_program('/usr/lib/qt6/bin/lrelease', required: true)
+lrelease = find_program('lrelease', 'lrelease-qt6', required: false)
+qmake6 = find_program('qmake6', 'qmake6-qt6', required: false)
+if qmake6.found()
+    _qt_bins_res = run_command(qmake6, '-query', 'QT_INSTALL_BINS', check: false)
+    if _qt_bins_res.returncode() == 0
+        _qt_bins = _qt_bins_res.stdout().strip()
+        if _qt_bins != ''
+            _qt_lrelease = find_program(_qt_bins / 'lrelease',
+                                        _qt_bins / 'lrelease-qt6', required: false)
+            if _qt_lrelease.found()
+                lrelease = _qt_lrelease
+            endif
+        endif
+    endif
+endif
+if not lrelease.found()
+    lrelease = find_program(
+        '/usr/lib/qt6/bin/lrelease', '/usr/lib64/qt6/bin/lrelease',
+        '/usr/lib/qt6/bin/lrelease-qt6', '/usr/lib64/qt6/bin/lrelease-qt6',
+        '/usr/lib/qt6/libexec/lrelease', '/usr/lib64/qt6/libexec/lrelease',
+        required: false)
+endif
+if not lrelease.found()
+    error('lrelease not found; install Qt 6 Linguist tools or make lrelease available in PATH')
+endif
 translations_qm = []
 foreach ts : ['vsr-player_en', 'vsr-player_zh_CN']
     translations_qm += custom_target(ts + '.qm',

@@ -4,8 +4,10 @@
 # 环境纯净原则：
 #   - 只复制文件到应用自属目录（~/.local/bin + ~/.local/lib/vsr-player/）
 #   - 系统依赖（Qt/driver）只检测提示，绝不自动安装
-#   - VFX 获取：curl 从 NVIDIA 官方索引（pypi.nvidia.com）wheel 纯下载 + 解压（不调用 pip 安装器，
-#     不碰 Python 环境）；**下载/提取失败直接报错退出（exit 1）**，不静默降级
+#   - VFX 获取：下载前显示 NVIDIA 许可提示并要求输入 y 同意（非交互安装必须显式传
+#     --accept-vfx-license）；同意后 curl 从 NVIDIA 官方索引（pypi.nvidia.com）wheel
+#     纯下载 + 解压（不调用 pip 安装器，不碰 Python 环境）；**下载/提取失败直接报错
+#     退出（exit 1）**，不静默降级
 #     （VFX 缺失 = VSR 静默直通，静默成功会让人以为装好了；显式 `--no-vfx` 才允许缺）
 #   - PATH 只提示，不修改 shell 配置
 #
@@ -25,20 +27,37 @@
 #   ~/.local/bin/vsr-player、mpv-vsr        # RPATH=$ORIGIN/../lib/vsr-player
 #   ~/.local/lib/vsr-player/                # 捆绑库 + engine + VFX（共用）
 #   ~/.local/share/vsr-player/fonts/        # 图标字体（main.cpp fallback）
+#   ~/.local/share/vsr-player/licenses/nvidia-vfx/ # 自动下载的 NVIDIA 许可文本
 #   ~/.local/share/applications/            # 桌面入口（应用菜单/启动器可见）
 #   ~/.local/share/icons/hicolor/…/apps/    # 桌面图标（svg + 512 PNG）
 #   ~/.local/bin/translations/              # 翻译（main.cpp fallback）
 set -euo pipefail
 
+# Lightweight UI localization. VSR_LANG=zh|en overrides the system locale;
+# non-Chinese locales default to English. No gettext dependency.
+_ui_locale="${VSR_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}"
+case "$_ui_locale" in
+    zh*|*_CN*|*_TW*|*_HK*|*_SG*) UI_LANG=zh ;;
+    *) UI_LANG=en ;;
+esac
+ui_text() {  # ui_text <zh> <en> (no trailing newline)
+    if [ "$UI_LANG" = zh ]; then printf '%s' "$1"; else printf '%s' "$2"; fi
+}
+ui_say() {  # ui_say <zh> <en>
+    ui_text "$1" "$2"; printf '\n'
+}
+
 NO_VFX=0
 NO_RTX=0
 FORCE_DEV=0
+ACCEPT_VFX_LICENSE=0
 for arg in "$@"; do
     case "$arg" in
         --no-vfx) NO_VFX=1 ;;
         --no-rtx) NO_RTX=1; NO_VFX=1 ;;   # 无 NVIDIA 显卡的测试安装（libmpv 必须也是 no-rtx 构建）
         --dev)    FORCE_DEV=1 ;;   # 强制用 build/ dev 树（忽略可能过期的 dist 树）
-        *) echo "未知参数: $arg" >&2; exit 2 ;;
+        --accept-vfx-license) ACCEPT_VFX_LICENSE=1 ;;
+        *) ui_say "未知参数: $arg" "Unknown argument: $arg" >&2; exit 2 ;;
     esac
 done
 
@@ -54,6 +73,7 @@ LIB_DIR="$HOME/.local/lib/vsr-player"
 # 解析的位置就是 <$LIB_DIR 的父目录的父目录>/nvidia_vfx.libs（多处共用，单一事实源）。
 VFX_SIBLING="$(dirname "$(dirname "$LIB_DIR")")/nvidia_vfx.libs"
 FONT_DIR="$HOME/.local/share/vsr-player/fonts"
+LIC_DIR="$HOME/.local/share/vsr-player/licenses/nvidia-vfx"
 
 # dev：libmpv 只认这三个位置（VSR_MPV_BUILD 显式指定 > build/mpv > build/mpv-dist）。
 # build/mpv 自 2026-11-27 起是指向 mpv-dist 的软链；build/mpv-nortx 是
@@ -110,6 +130,10 @@ else
     ENG_SRC="$SRC/engines"
 fi
 echo "=== vsr-player install (mode=$MODE, src=$SRC) ==="
+if [ -r "$SRC/scripts/toolchain-paths.sh" ]; then
+    # shellcheck disable=SC1091
+    . "$SRC/scripts/toolchain-paths.sh"
+fi
 
 # ── 1. 系统依赖检查（只检测提示，不安装）────────────────────────────
 echo "--- [1/6] system check ---"
@@ -130,9 +154,31 @@ else
 fi
 # Soft check only: the manifest no longer lists libnvrtc (nothing links it any
 # more), but the VSR yuv->rgba kernel is compiled by NVRTC at runtime, so its
-# absence means "no AI" rather than "cannot install".
-if ldconfig -p 2>/dev/null | grep -q 'libnvrtc\.so' || \
-   find /usr/lib* /opt/cuda/lib64 -maxdepth 2 -name 'libnvrtc.so*' 2>/dev/null | grep -q .; then
+# absence means "no AI" rather than "cannot install". Source builds already
+# have the CUDA lib dir in libmpv's RPATH; this is just an accurate status
+# check for both source and release installs.
+CUDA_ROOT=""
+if command -v vsr_find_cuda_root >/dev/null 2>&1; then
+    CUDA_ROOT="$(vsr_find_cuda_root || true)"
+fi
+NVRTC_OK=0
+if ldconfig -p 2>/dev/null | grep -q 'libnvrtc\.so'; then
+    NVRTC_OK=1
+elif { [ -f "${LIB_SRC:-}/libnvrtc.so.13" ] || [ -f "${LIB_DIR}/libnvrtc.so.13" ]; }; then
+    NVRTC_OK=1
+elif [ -n "$CUDA_ROOT" ]; then
+    while IFS= read -r _nvrtc_dir; do
+        [ -n "$_nvrtc_dir" ] || continue
+        if { [ -e "$_nvrtc_dir/libnvrtc.so.13" ] || [ -e "$_nvrtc_dir/libnvrtc.so" ]; } && \
+           compgen -G "$_nvrtc_dir/libnvrtc-builtins.so.*" >/dev/null; then
+            NVRTC_OK=1
+            break
+        fi
+    done < <(vsr_cuda_lib_dirs || true)
+elif find /usr/lib* /opt/cuda/lib64 /usr/local/cuda/lib64 -maxdepth 2 -name 'libnvrtc.so*' 2>/dev/null | grep -q .; then
+    NVRTC_OK=1
+fi
+if [ "$NVRTC_OK" -eq 1 ]; then
     echo "  ✅ CUDA NVRTC (libnvrtc.so)"
 else
     echo "  ⚠ no libnvrtc found (CUDA Toolkit) — super-resolution unavailable (its kernel is compiled at runtime)"
@@ -143,13 +189,19 @@ fi
 QT_VER="$(pkg-config --modversion Qt6Quick 2>/dev/null || true)"
 QT_MAJOR="${QT_VER%%.*}"
 QT_MINOR="$(printf '%s' "$QT_VER" | cut -d. -f2)"
+QT_MIN_MINOR=12
+[ "${MODE:-}" = dev ] && QT_MIN_MINOR=11
 if [ -d "$SRC/lib/qt6" ]; then
     echo "  ✅ bundled Qt present (full variant) — system Qt not needed"
-elif [ -n "$QT_VER" ] && [ "${QT_MAJOR:-0}" -ge 6 ] && [ "${QT_MINOR:-0}" -ge 12 ]; then
-    echo "  ✅ Qt $QT_VER (≥6.12)"
+elif [ -n "$QT_VER" ] && [ "${QT_MAJOR:-0}" -ge 6 ] && [ "${QT_MINOR:-0}" -ge "$QT_MIN_MINOR" ]; then
+    echo "  ✅ Qt $QT_VER (≥6.$QT_MIN_MINOR)"
 else
-    echo "  ⚠ Qt not found or <6.12 (Qt >= 6.12 required; the GUI may not start)"
-    echo "     → use the full tarball from the releases page, which bundles Qt: vsr-player-<ver>-linux-x86_64-full.tar.xz"
+    if [ "${MODE:-}" = dev ]; then
+        echo "  ⚠ Qt not found or <6.11 (source builds require Qt >= 6.11; the GUI may not start)"
+    else
+        echo "  ⚠ Qt not found or <6.12 (the standard tarball requires Qt >= 6.12; the GUI may not start)"
+        echo "     → use the full tarball from the releases page, which bundles Qt: vsr-player-<ver>-linux-x86_64-full.tar.xz"
+    fi
 fi
 GPU_INFO="$(nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader 2>/dev/null | head -1 || true)"
 # nvidia-smi 失败时把错误文本打到 stdout（非 stderr），只接受正常 CSV（含逗号）
@@ -159,10 +211,12 @@ case "$GPU_INFO" in
 esac
 if [ -n "$GPU_INFO" ]; then
     CC="${GPU_INFO##*, }"
-    if [ -n "$CC" ] && [ "${CC%%.*}" -ge 8 ] 2>/dev/null; then
-        echo "  ✅ GPU: $GPU_INFO (Ampere+ → interpolation available)"
+    if [ -n "$CC" ] && LC_ALL=C awk -v cc="$CC" 'BEGIN { exit !(cc + 0 >= 8.9) }'; then
+        ui_say "  ✅ GPU: $GPU_INFO（Ada/Blackwell → 可插帧）" "  ✅ GPU: $GPU_INFO (Ada/Blackwell → interpolation available)"
+    elif [ -n "$CC" ] && LC_ALL=C awk -v cc="$CC" 'BEGIN { exit !(cc + 0 >= 8.0) }'; then
+        ui_say "  ⚠ GPU: $GPU_INFO（VSR 可用；VFG 插帧需要 Ada/Blackwell；RIFE 源码构建需要 Ampere+）" "  ⚠ GPU: $GPU_INFO (VSR available; VFG interpolation needs Ada/Blackwell; RIFE source builds need Ampere+)"
     else
-        echo "  ⚠ GPU: $GPU_INFO (Turing or older → interpolation passes through, VSR unaffected)"
+        ui_say "  ⚠ GPU: $GPU_INFO（Turing 或更早 → 插帧直通，VSR 不受影响）" "  ⚠ GPU: $GPU_INFO (Turing or older → interpolation passes through, VSR unaffected)"
     fi
 else
     echo "  ⚠ nvidia-smi unavailable (no NVIDIA GPU? interpolation/VSR need one)"
@@ -421,7 +475,7 @@ elif [ "$HAS_TRT_IN_PKG" -eq 1 ]; then
     echo "  ⚠ engine missing — interpolation passes through (build_release.sh builds it)"
 else
     echo "  ℹ VFG backend: no TRT/engine in this package; interpolation uses VFX VideoFrameGeneration"
-    [ "$HAS_TRT" -eq 1 ] && echo "     （注：$LIB_DIR/ 里有旧版 RIFE 的 TRT 库/引擎残留，不影响 VFG 使用）"
+    [ "$HAS_TRT" -eq 1 ] && ui_say "     （注：$LIB_DIR/ 里有旧版 RIFE 的 TRT 库/引擎残留，不影响 VFG 使用）" "     (note: old RIFE TRT libraries/engines remain in $LIB_DIR/; VFG is unaffected)"
 fi
 # 组件版本表（发版必备）：装到 ~/.local/share/vsr-player/，排障时直接让用户发这个文件
 if [ -f "$SRC/COMPONENTS.md" ]; then
@@ -486,6 +540,74 @@ vfx_fail() {   # VFX 不可用 → 明确报错并退出（手动方式一并给
     echo "     (without nvidia_vfx.libs/ libVideoFXLocal.so fails to load → VSR silently passes through)" >&2
     exit 1
 }
+
+# Interactive license gate for the NVIDIA VFX download. The wheel bundles the
+# NVIDIA terms; installing it creates a license relationship between the user
+# and NVIDIA, not this project. An explicit --accept-vfx-license is required
+# when stdin is not a terminal (or when an automated install wants to proceed).
+vfx_license_gate() {
+    local reply=""
+    if [ "$ACCEPT_VFX_LICENSE" -eq 1 ]; then
+        echo "    NVIDIA VFX license: accepted via --accept-vfx-license"
+        return 0
+    fi
+    if [ "$UI_LANG" = zh ]; then
+    cat <<'EOF'
+  NVIDIA VFX SDK 是 NVIDIA 的专有软件，不随本项目分发，也不受本项目 GPLv2+ 许可约束。
+  继续安装 AI 功能将从 NVIDIA 官方索引下载 nvidia-vfx wheel（约 0.6 GB）：
+    https://pypi.nvidia.com/nvidia-vfx/
+  适用条款（随 wheel 附带，具体版本以 wheel 内为准）：
+    - NVIDIA Software License Agreement
+    - Product-Specific Terms for NVIDIA AI Products
+    - NVIDIA Open Model License Agreement
+    - 第三方许可声明
+  请在继续前阅读当前条款：
+    https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-software-license-agreement/
+    https://www.nvidia.com/en-us/agreements/enterprise-software/
+  NVIDIA SLA 第 8.5 条限制复制和再分发；本项目的发布包不包含该 runtime。
+  本项目不授予任何 NVIDIA 许可；如代表某一实体安装，请确认你有权代表该实体接受这些条款。
+  输入 y 表示你确认已经阅读并同意 NVIDIA 的条款。
+EOF
+    else
+    cat <<'EOF'
+  NVIDIA VFX SDK is proprietary software. It is not distributed by this project
+  and is not covered by this project's GPLv2+ license.
+  Installing AI features requires downloading the nvidia-vfx wheel (~0.6 GB)
+  from NVIDIA's official index:
+    https://pypi.nvidia.com/nvidia-vfx/
+  Applicable terms are bundled with the wheel (versions as shipped):
+    - NVIDIA Software License Agreement
+    - Product-Specific Terms for NVIDIA AI Products
+    - NVIDIA Open Model License Agreement
+    - third-party license notices
+  Read the current terms before continuing:
+    https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-software-license-agreement/
+    https://www.nvidia.com/en-us/agreements/enterprise-software/
+  NVIDIA's SLA section 8.5 restricts copying and redistribution; this project's
+  release packages do not include the runtime.
+  This project grants no NVIDIA license. If you install for an entity, confirm
+  that you are authorized to accept these terms for it.
+  Entering y confirms that you have read and agree to NVIDIA's terms.
+EOF
+    fi
+    if [ ! -t 0 ]; then
+        echo "  ❌ NVIDIA license acceptance requires an interactive terminal." >&2
+        echo "     For unattended installs, re-run with --accept-vfx-license (explicit acceptance)," >&2
+        echo "     or with --no-vfx to install without NVIDIA AI features." >&2
+        return 1
+    fi
+    printf '%s' "$(ui_text '  下载并接受上述 NVIDIA 条款？[y/N] ' '  Download and accept the NVIDIA terms? [y/N] ')"
+    if ! IFS= read -r reply; then
+        echo ""
+        return 1
+    fi
+    echo ""
+    case "$reply" in
+        y|Y|yes|YES) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 VFX_READY=0
 # --no-rtx / --no-vfx：库里**不能留着**上一次带 VFX 安装的残留（实测 ~950 MB）。
 # 否则"无 RTX 安装"名不副实，而且下面这段检查会照样报"VFX SDK 已就位"——
@@ -504,7 +626,7 @@ if [ "$NO_VFX" -eq 1 ]; then
         rm -rf "$VFX_SIBLING"
         echo "  - removed the leftover VFX sibling directory ($VFX_SIBLING)"
     fi
-    [ "$removed" -gt 0 ] && echo "  - 移除遗留的 VFX 运行时（$removed 个文件，--no-vfx/--no-rtx）"
+    [ "$removed" -gt 0 ] && ui_say "  - 移除遗留的 VFX 运行时（$removed 个文件，--no-vfx/--no-rtx）" "  - Removed leftover VFX runtime ($removed files; --no-vfx/--no-rtx)"
 fi
 if [ -f "$LIB_DIR/libNVCVImage.so" ]; then
     if ls "$VFX_SIBLING"/libcudart-*.so.* >/dev/null 2>&1; then
@@ -518,14 +640,15 @@ if [ -f "$LIB_DIR/libNVCVImage.so" ]; then
     fi
 fi
 if [ "$VFX_READY" -eq 0 ]; then
-    echo "  ⚠ VFX SDK missing — super-resolution will pass through (video still plays)"
-    echo "    source: the nvidia-vfx wheel on NVIDIA's index (contains the VFX runtime,"
-    echo "    license: NVIDIA Software License Agreement 2025.05.05 —"
-    echo "    downloading establishes a license relationship with NVIDIA directly; this script only fetches files,"
-    echo "    it never installs into a Python environment and does not redistribute)"
     if [ "$NO_VFX" -eq 1 ]; then
-        echo "    (--no-vfx: automatic download skipped; the manual steps are printed on failure)"
+        echo "  ℹ VFX SDK skipped (--no-vfx/--no-rtx): NVIDIA AI features are unavailable."
     elif command -v curl >/dev/null && command -v unzip >/dev/null; then
+        if ! vfx_license_gate; then
+            echo "  ❌ VFX SDK was not downloaded because the NVIDIA license was not accepted." >&2
+            echo "     Re-run with --no-vfx to install without NVIDIA AI features," >&2
+            echo "     or with --accept-vfx-license if you have read and accept the NVIDIA terms." >&2
+            exit 1
+        fi
         echo "    downloading from NVIDIA's index (~0.6 GB, this takes a while; Ctrl-C cancels)..."
         TMPVFX="$(mktemp -d)"
         # wheel 来源：NVIDIA 官方索引 pypi.nvidia.com（PEP 503 简单索引，相对链接
@@ -575,7 +698,7 @@ if [ "$VFX_READY" -eq 0 ]; then
                     copy_into "$VFX_SIBLING" "$TMPVFX"/nvidia_vfx.libs/*.so* || true
                     ;;
                 *nvvfx/libs/*) ;;   # 旧版 wheel（<0.2.0.0）：本来就没有 nvidia_vfx.libs/，跳过
-                *) echo "  ⚠ wheel 目录清单读取异常，nvidia_vfx.libs 提取已跳过（若库不齐 VSR 将静默直通）" >&2 ;;
+                *) ui_say "  ⚠ wheel 目录清单读取异常，nvidia_vfx.libs 提取已跳过（若库不齐 VSR 将静默直通）" "  ⚠ could not read the wheel directory list; nvidia_vfx.libs extraction skipped (VSR can silently pass through if libraries are missing)" >&2 ;;
             esac
             # vsr_proc.c dlopen 无版本名（libnppc.so/libcudnn.so/...），wheel 只有
             # 带版本名（.so.12/.so.9/.so.1.8.2）——缺软链则 NEEDED 链断 → VFX 全灭
@@ -589,6 +712,22 @@ if [ "$VFX_READY" -eq 0 ]; then
                 for s in "$LIB_DIR/${target}.so."*; do [ -e "$s" ] && src="$s" && break; done
                 [ -n "$src" ] && ln -sf "$(basename "$src")" "$LIB_DIR/$target.so"
             done
+            # Keep NVIDIA's notices with the downloaded runtime: the release
+            # tarball ships the same files under licenses/; the temporary wheel
+            # is removed below.
+            unzip -o -q "$TMPVFX/nvidia_vfx.whl" '*.dist-info/licenses/packaging/*' -d "$TMPVFX" 2>/dev/null || true
+            mkdir -p "$LIC_DIR"
+            lic_found=0
+            while IFS= read -r lic_file; do
+                [ -n "$lic_file" ] || continue
+                cp -f "$lic_file" "$LIC_DIR/"
+                lic_found=$((lic_found + 1))
+            done < <(find "$TMPVFX" -path '*.dist-info/licenses/packaging/*' -type f 2>/dev/null || true)
+            if [ "$lic_found" -gt 0 ]; then
+                echo "    NVIDIA license texts → $LIC_DIR/ ($lic_found files)"
+            else
+                echo "    ⚠ NVIDIA license files were not found in the wheel" >&2
+            fi
             COUNT="$(ls "$LIB_DIR"/*.so 2>/dev/null | wc -l)"
             rm -rf "$TMPVFX"
             if [ "$COUNT" -ge 10 ]; then

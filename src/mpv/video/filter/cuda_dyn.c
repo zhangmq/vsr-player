@@ -20,6 +20,8 @@
  */
 
 #include <dlfcn.h>
+#include <glob.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -186,6 +188,47 @@ static void load_nvrtc(void)
             set_err("libnvrtc: %s", first_err[0] ? first_err : (e2 ? e2 : "not found"));
             fprintf(stderr, "cuda-dyn: %s\n", g_err);
             return;
+        }
+    }
+
+    /* libnvrtc dlopen()s libnvrtc-builtins.so.<abi> itself. Its own directory
+     * is not necessarily in the loader search path (a source build points at
+     * the CUDA toolkit via libmpv's RPATH only). Preload the sibling builtins
+     * from wherever libnvrtc was loaded from, with RTLD_GLOBAL, so that its
+     * later dlopen() by name reuses the already-loaded object. */
+    {
+        Dl_info info;
+        void *probe = dlsym(g_nvrtc_lib, "nvrtcVersion");
+        if (probe && dladdr(probe, &info) && info.dli_fname) {
+            char dir[PATH_MAX];
+            if (snprintf(dir, sizeof(dir), "%s", info.dli_fname) < (int)sizeof(dir)) {
+                char *slash = strrchr(dir, '/');
+                if (slash) {
+                    *slash = '\0';
+                    char pattern[PATH_MAX];
+                    if (snprintf(pattern, sizeof(pattern),
+                                 "%s/libnvrtc-builtins.so.*", dir) < (int)sizeof(pattern)) {
+                        glob_t g;
+                        if (glob(pattern, 0, NULL, &g) == 0) {
+                            const char *best = NULL;
+                            size_t best_len = 0;
+                            for (size_t i = 0; i < g.gl_pathc; i++) {
+                                const char *p = g.gl_pathv[i];
+                                const char *base = strrchr(p, '/');
+                                base = base ? base + 1 : p;
+                                size_t len = strlen(base);
+                                if (!best || len < best_len) {
+                                    best = p;
+                                    best_len = len;
+                                }
+                            }
+                            if (best)
+                                (void)dlopen(best, RTLD_NOW | RTLD_GLOBAL);
+                            globfree(&g);
+                        }
+                    }
+                }
+            }
         }
     }
 

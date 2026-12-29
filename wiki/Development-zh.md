@@ -34,7 +34,7 @@ wiki/               source for the GitHub wiki (see wiki/README.md)
 | `ninja -C build` | 构建 Qt 客户端 |
 | `./scripts/build-from-source.sh` | 端到端：依赖检查 → 构建 → 安装 → 依赖快照 |
 | `./scripts/build_release.sh [--variant=standard\|full] [--fruc-backend=vfg\|rife]` | 发布构建 + dist RPATH + 依赖收集 + 闭合检查 + 压缩包 |
-| `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx]` | 安装到 `~/.local`（dev 模式读取构建树；`--dev` 强制使用；`--no-vfx/--no-rtx` 可避开 900 MB 的 VFX 运行时） |
+| `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | 安装到 `~/.local`（dev 模式读取构建树；`--dev` 强制使用；`--no-vfx/--no-rtx` 可避开 900 MB 的 VFX 运行时；VFX 自动下载需交互同意，非交互用 `--accept-vfx-license`） |
 | `./scripts/check-deps.sh` | 将构建时的依赖快照与当前系统比对 |
 | `./scripts/update-translations.sh` / `--check` | 从源码刷新 `.ts` / 校验完整性 |
 
