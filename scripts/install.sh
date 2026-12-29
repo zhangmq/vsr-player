@@ -33,6 +33,20 @@
 #   ~/.local/bin/translations/              # 翻译（main.cpp fallback）
 set -euo pipefail
 
+# Lightweight UI localization. VSR_LANG=zh|en overrides the system locale;
+# non-Chinese locales default to English. No gettext dependency.
+_ui_locale="${VSR_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}"
+case "$_ui_locale" in
+    zh*|*_CN*|*_TW*|*_HK*|*_SG*) UI_LANG=zh ;;
+    *) UI_LANG=en ;;
+esac
+ui_text() {  # ui_text <zh> <en> (no trailing newline)
+    if [ "$UI_LANG" = zh ]; then printf '%s' "$1"; else printf '%s' "$2"; fi
+}
+ui_say() {  # ui_say <zh> <en>
+    ui_text "$1" "$2"; printf '\n'
+}
+
 NO_VFX=0
 NO_RTX=0
 FORCE_DEV=0
@@ -43,7 +57,7 @@ for arg in "$@"; do
         --no-rtx) NO_RTX=1; NO_VFX=1 ;;   # 无 NVIDIA 显卡的测试安装（libmpv 必须也是 no-rtx 构建）
         --dev)    FORCE_DEV=1 ;;   # 强制用 build/ dev 树（忽略可能过期的 dist 树）
         --accept-vfx-license) ACCEPT_VFX_LICENSE=1 ;;
-        *) echo "未知参数: $arg" >&2; exit 2 ;;
+        *) ui_say "未知参数: $arg" "Unknown argument: $arg" >&2; exit 2 ;;
     esac
 done
 
@@ -459,7 +473,7 @@ elif [ "$HAS_TRT_IN_PKG" -eq 1 ]; then
     echo "  ⚠ engine missing — interpolation passes through (build_release.sh builds it)"
 else
     echo "  ℹ VFG backend: no TRT/engine in this package; interpolation uses VFX VideoFrameGeneration"
-    [ "$HAS_TRT" -eq 1 ] && echo "     （注：$LIB_DIR/ 里有旧版 RIFE 的 TRT 库/引擎残留，不影响 VFG 使用）"
+    [ "$HAS_TRT" -eq 1 ] && ui_say "     （注：$LIB_DIR/ 里有旧版 RIFE 的 TRT 库/引擎残留，不影响 VFG 使用）" "     (note: old RIFE TRT libraries/engines remain in $LIB_DIR/; VFG is unaffected)"
 fi
 # 组件版本表（发版必备）：装到 ~/.local/share/vsr-player/，排障时直接让用户发这个文件
 if [ -f "$SRC/COMPONENTS.md" ]; then
@@ -535,6 +549,7 @@ vfx_license_gate() {
         echo "    NVIDIA VFX license: accepted via --accept-vfx-license"
         return 0
     fi
+    if [ "$UI_LANG" = zh ]; then
     cat <<'EOF'
   NVIDIA VFX SDK 是 NVIDIA 的专有软件，不随本项目分发，也不受本项目 GPLv2+ 许可约束。
   继续安装 AI 功能将从 NVIDIA 官方索引下载 nvidia-vfx wheel（约 0.6 GB）：
@@ -551,13 +566,35 @@ vfx_license_gate() {
   本项目不授予任何 NVIDIA 许可；如代表某一实体安装，请确认你有权代表该实体接受这些条款。
   输入 y 表示你确认已经阅读并同意 NVIDIA 的条款。
 EOF
+    else
+    cat <<'EOF'
+  NVIDIA VFX SDK is proprietary software. It is not distributed by this project
+  and is not covered by this project's GPLv2+ license.
+  Installing AI features requires downloading the nvidia-vfx wheel (~0.6 GB)
+  from NVIDIA's official index:
+    https://pypi.nvidia.com/nvidia-vfx/
+  Applicable terms are bundled with the wheel (versions as shipped):
+    - NVIDIA Software License Agreement
+    - Product-Specific Terms for NVIDIA AI Products
+    - NVIDIA Open Model License Agreement
+    - third-party license notices
+  Read the current terms before continuing:
+    https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-software-license-agreement/
+    https://www.nvidia.com/en-us/agreements/enterprise-software/
+  NVIDIA's SLA section 8.5 restricts copying and redistribution; this project's
+  release packages do not include the runtime.
+  This project grants no NVIDIA license. If you install for an entity, confirm
+  that you are authorized to accept these terms for it.
+  Entering y confirms that you have read and agree to NVIDIA's terms.
+EOF
+    fi
     if [ ! -t 0 ]; then
         echo "  ❌ NVIDIA license acceptance requires an interactive terminal." >&2
         echo "     For unattended installs, re-run with --accept-vfx-license (explicit acceptance)," >&2
         echo "     or with --no-vfx to install without NVIDIA AI features." >&2
         return 1
     fi
-    printf '  下载并接受上述 NVIDIA 条款？[y/N] '
+    printf '%s' "$(ui_text '  下载并接受上述 NVIDIA 条款？[y/N] ' '  Download and accept the NVIDIA terms? [y/N] ')"
     if ! IFS= read -r reply; then
         echo ""
         return 1
@@ -587,7 +624,7 @@ if [ "$NO_VFX" -eq 1 ]; then
         rm -rf "$VFX_SIBLING"
         echo "  - removed the leftover VFX sibling directory ($VFX_SIBLING)"
     fi
-    [ "$removed" -gt 0 ] && echo "  - 移除遗留的 VFX 运行时（$removed 个文件，--no-vfx/--no-rtx）"
+    [ "$removed" -gt 0 ] && ui_say "  - 移除遗留的 VFX 运行时（$removed 个文件，--no-vfx/--no-rtx）" "  - Removed leftover VFX runtime ($removed files; --no-vfx/--no-rtx)"
 fi
 if [ -f "$LIB_DIR/libNVCVImage.so" ]; then
     if ls "$VFX_SIBLING"/libcudart-*.so.* >/dev/null 2>&1; then
@@ -659,7 +696,7 @@ if [ "$VFX_READY" -eq 0 ]; then
                     copy_into "$VFX_SIBLING" "$TMPVFX"/nvidia_vfx.libs/*.so* || true
                     ;;
                 *nvvfx/libs/*) ;;   # 旧版 wheel（<0.2.0.0）：本来就没有 nvidia_vfx.libs/，跳过
-                *) echo "  ⚠ wheel 目录清单读取异常，nvidia_vfx.libs 提取已跳过（若库不齐 VSR 将静默直通）" >&2 ;;
+                *) ui_say "  ⚠ wheel 目录清单读取异常，nvidia_vfx.libs 提取已跳过（若库不齐 VSR 将静默直通）" "  ⚠ could not read the wheel directory list; nvidia_vfx.libs extraction skipped (VSR can silently pass through if libraries are missing)" >&2 ;;
             esac
             # vsr_proc.c dlopen 无版本名（libnppc.so/libcudnn.so/...），wheel 只有
             # 带版本名（.so.12/.so.9/.so.1.8.2）——缺软链则 NEEDED 链断 → VFX 全灭

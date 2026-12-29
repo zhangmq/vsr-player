@@ -6,6 +6,20 @@
 
 set -euo pipefail
 
+# Lightweight UI localization. VSR_LANG=zh|en overrides the system locale;
+# non-Chinese locales default to English. No gettext dependency.
+_ui_locale="${VSR_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}"
+case "$_ui_locale" in
+    zh*|*_CN*|*_TW*|*_HK*|*_SG*) UI_LANG=zh ;;
+    *) UI_LANG=en ;;
+esac
+ui_text() {  # ui_text <zh> <en> (no trailing newline)
+    if [ "$UI_LANG" = zh ]; then printf '%s' "$1"; else printf '%s' "$2"; fi
+}
+ui_say() {  # ui_say <zh> <en>
+    ui_text "$1" "$2"; printf '\n'
+}
+
 # 脚本在 scripts/ 下——项目根 = 脚本目录上一级
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MPV_REF="$PROJECT_ROOT/third_party/mpv"
@@ -18,9 +32,9 @@ MPV_PIN="${MPV_PIN:-b0841e8c4d156b8403dc1876c4cbd9011eb583f3}"   # v0.42.0
 if [ -d "$MPV_REF/.git" ]; then
     have="$(git -C "$MPV_REF" rev-parse HEAD 2>/dev/null || true)"
     if [ -n "$have" ] && [ "$have" != "$MPV_PIN" ]; then
-        echo "⚠ third_party/mpv 当前 $have ≠ 记录基座 $MPV_PIN"
-        echo "  overlay 按该提交制作；基座不同时若编译/链接报错，先 checkout 回它"
-        echo "  （见 docs/third-party-setup.md「mpv 源码」）"
+        ui_say "⚠ third_party/mpv 当前 $have ≠ 记录基座 $MPV_PIN" "⚠ third_party/mpv is at $have, not the recorded base $MPV_PIN"
+        ui_say "  overlay 按该提交制作；基座不同时若编译/链接报错，先 checkout 回它" "  the overlay was made for that commit; if you see compile/link errors with another base, check out the recorded one first"
+        ui_say "  （见 docs/third-party-setup.md「mpv 源码」）" "  (see docs/third-party-setup-en.md, \"mpv source\")"
     fi
 fi
 
