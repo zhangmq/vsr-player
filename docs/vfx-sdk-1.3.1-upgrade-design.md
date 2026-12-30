@@ -10,6 +10,11 @@
 - **默认锁定** `nvidia-vfx 0.2.1.0`（内部 VFX SDK 1.3.1.0）。安装器不再选择
   NVIDIA 索引上的最新版；后续升级通过显式 PR 更新版本号（以及下面的下载指纹）。
 - **不做纯兼容升级**。本次必须接入 TrueHDR 的 **RGB10A2 输入**。
+- **8-bit 源走 10-bit RGB 中间链路**：VSR/VFG 的引擎一律使用 RGB10A2（YUV 由
+  `yuv_to_rgba out=10`，8-bit RGB 由 `NvCVImage_Transfer` 提升）；TrueHDR 的 YUV
+  输入（含 8-bit 源）在 1.3.1 上直接转成 RGB10A2，旧 SDK 回退 RGBA8。实测最终
+  8-bit 输出误差明显降低（§3.2.1/§4.5）。最终 SDR 显示仍是 8-bit；TrueHDR 的
+  RGBA8（8-bit RGB 源）直入保持原路径（源精度已确定，无中间转换）。
 - **不接入 TrueHDR 的 RGBA_F16 / scRGB 输出**：调研结论是它对本项目当前播放场景
   没有实际收益，详见 §2。
 - 保留旧 runtime 的安全回退：0.2.0.0（SDK 1.3.0.0）仍能按旧 8-bit TrueHDR 路径工作；
@@ -73,7 +78,7 @@ NVIDIA 1.3.1 文档和新的 `libnvVFXTrueHDR.so` 字符串都表明：
 `(major << 24) | (minor << 16) | (release << 8) | build`。本项目加载器目前
 没有加载这个符号；本次可以借此对 10-bit 输入做运行时能力判断。
 
-### 1.3 当前代码路径
+### 1.3 当前代码路径（改造前现状；本次改动见 §3.2.1）
 
 - 默认 VFG 链路（`src/client/PlayerViewModel.cpp:vfOption`）：
   `hwup → eye → rot → vsr → truehdr → vfg → VO`。TrueHDR 位于 VSR 之后、
@@ -166,16 +171,19 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
 
 #### 输入位深选择
 
-- **YUV 输入**（VSR 直通/关闭时）：用 `vfx_bits_from_imgfmt(subfmt)` 判断源位深
-  （与 VSR/VFG 同一口径）；10-bit（P010/P016 等）使用 `VFX_BITS_10` 输出，8-bit
-  保持 `VFX_BITS_8`。`desc.bpp[0]` 仍只作为 `yuv_to_rgba_init()` 的输入位宽参数
-  （实测 8-bit 为 8、P010 为 16）；不能用 `bpp[0] > 1` 判断 10-bit。`yuv_to_rgba`
-  已支持 10-bit 输出，不需要新 kernel。
+- **YUV 输入**（VSR 直通/关闭时）：源位深分类仍用 `vfx_bits_from_imgfmt(subfmt)`
+  （日志/兼容口径）；TrueHDR 的 YUV 转换目标位深统一为 10-bit（含 8-bit 源，受
+  SDK ≥ 1.3.1 门控，见下条与 §3.2.1）。`desc.bpp[0]` 仍只作为 `yuv_to_rgba_init()`
+  的输入位宽参数（实测 8-bit 为 8、P010 为 16）；不能用 `bpp[0] > 1` 判断 10-bit。
+  `yuv_to_rgba` 已支持 10-bit 输出，不需要新 kernel。
 - **已经是 RGB 的输入**：`X2BGR10` 直接按 `RGB10A2` 使用；
   `X2RGB10` 的 R/B 位序与 `NVCV_RGB10A2` 不同，不属于本方案要接的直通路径
   （当前链路只产出 `X2BGR10`；该输入按不支持处理并直通/告警，不能误当 RGB10A2）。
-- **8-bit 源不强行升到 10-bit**：没有新增信息量；保持 RGBA8 → 引擎原路径，
-  避免无谓行为变化。只有源本身为 10-bit SDR 时才使用 RGB10A2 输入。
+- **TrueHDR 输入位深**：YUV 输入（含 8-bit 源）在 SDK ≥ 1.3.1 时直接转成
+  RGB10A2（`yuv_to_rgba out=10`）；旧 SDK/取不到版本回退 RGBA8。`X2BGR10` 为
+  10-bit 输入（旧 SDK 走 `NvCVImage_Transfer` 回退）。`RGBA8`（8-bit RGB 源）
+  保持 8-bit——它已经是精确的 8-bit RGB，没有中间 RGB 转换可丢精度；引擎输出
+  仍固定 RGB10A2。
 - **版本门控**：加载 `NvVFX_GetVersion`（`libVideoFX.so`）；
   仅当版本 ≥ 1.3.1.0（`0x01030100`）时允许 TrueHDR 10-bit 输入。
   旧 runtime 或无该符号时退回现有 RGBA8 输入。若版本满足但引擎仍失败，
@@ -207,7 +215,7 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
   - 格式日志显示 `src=N-bit, input=N-bit`，`engine ready` 显示 `input=N-bit`；
   - 更新头注释中“TrueHDR 只吃 RGBA8”的旧约束。
 - 不改 TrueHDR 参数（Luminance/Contrast/Saturation/MiddleGray/DebandingOff）、
-  UI、RPC、OSD、VFG 与客户端 HDR 策略。
+  UI、RPC、OSD 与客户端 HDR 策略；VFG 的位深选择见 §3.2.1。
 - 不需要额外的 TrueHDR 格式选择 `NvVFX_SetU32` 参数：1.3.1 文档说明它从
   `SrcImage0`/`DstImage0` 的 `NvCVImage` 格式自动识别。
 
@@ -215,12 +223,53 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
 
 - 0.2.0.0 runtime：由版本门控选回 8-bit 路径；10-bit SDR 仍可上变换，
   只是保持旧的量化行为。
-- 8-bit 源：仍走原 RGBA8 路径。
+- 8-bit YUV 源：直入 TrueHDR 在 1.3.1 上转为 10-bit 输入，旧 runtime 回退
+  RGBA8；8-bit RGB 源（RGBA8）保持 RGBA8；经 VSR/VFG 后为 10-bit 输入（§3.2.1）。
 - HDR 内容：继续由滤镜自身按 transfer 直通，不进入上变换。
 - 10-bit SDR、8-bit SDR、HDR 片源之间的切换会触发引擎重建；按现有
   `f_reset`/重试语义处理，不在每帧失败后反复 Load。
 - 输入尺寸/位深/颜色矩阵只是沿现有上游状态传播；不增加新的色彩推断逻辑。
 - 继续使用阻塞 CUDA stream（VFX 内部调用语义要求），不改同步策略。
+
+### 3.2.1 8-bit 源的 10-bit RGB 中间链路（VSR/VFG 与 TrueHDR）
+
+- **问题**：`yuv_to_rgba` 的颜色转换、VSR 的超分/VFG 的插帧都会产生落在 8-bit
+  网格之间的值；8-bit 链路在每个滤镜边界把这些值舍入到 8-bit，下一级和最终
+  dither 无法恢复分数部分。最终 SDR 显示虽然仍是 8-bit，mpv 的最终 dither 可以
+  表达 10-bit 输入的分数部分，所以中间容器位深会直接影响最终 8-bit 输出。
+- **策略**：
+  - **VSR/VFG**：CUDA 输入一律使用 10-bit RGB 引擎（`VFX_BITS_10`）。YUV 输入
+    （8/10-bit）由 `yuv_to_rgba out=10` 转成 RGB10A2；8-bit RGB（RGBA/BGRA）由
+    `NvCVImage_Transfer` 提升（映射 `round(v*1023/255)`，8-bit 值往返无损）；
+    10-bit RGB（X2BGR10）直接拷贝。
+  - **TrueHDR**：YUV 输入（含 8-bit）在 SDK ≥ 1.3.1 时转成 RGB10A2，旧 SDK 回退
+    RGBA8；8-bit RGB（RGBA8）直入保持 RGBA8（§3.2）——源已是精确 RGB8，没有
+    中间 RGB 转换可丢精度，引擎输出仍固定 10-bit。
+- **判断口径**：位深按输入帧的 `subfmt`/已有精度决定，不按 TrueHDR 在链上的位置；
+  “直入”只描述该帧未经过上游提升。RGBA8 输入意味着帧内只有 8-bit 值（8-bit RGB
+  源或 RIFE 的 8-bit 输出），不存在可被 TrueHDR 进一步量化的中间 RGB 精度。
+- **代码改动点**：`vfx_loader.{h,c}` 增加 `vfx_rgb8_to_rgb10()`（封装
+  `NvCVImage_Transfer`）；`vf_vsr.c`/`vf_vfg.c` 把引擎位深固定为 10-bit，并把
+  8-bit RGB 输入提升到 RGB10A2；`vf_truehdr.c` 对 YUV 输入请求 10-bit（受既有
+  1.3.1 版本门控），RGBA8 直入保持原路径。
+- **验证**：`build/scratch/precision/RESULTS.md`（12 个平场 patch，静态 30 帧，最终
+  8-bit `rtImage`，无损 FFV1，`kwin_wayland --virtual` 离屏）。相对精确 BT.709
+  转换：无滤镜 A/B RMS 0.098 vs 0.100 LSB（无差异）；VFG 0.324 → 0.090；VSR
+  0.867 → 0.299；VSR+VFG 0.875 → 0.300。YUV→RGB 内核：out=8 RMS 0.236 / max
+  0.500 LSB，out=10 RMS 0.059 / max 0.125；8-bit 输入与 ×4 16-bit 存储输入在
+  out=10 下逐像素相同（0 差异）。新实现用真实 8-bit 源复跑得到相同数值；SDK
+  1.3.0.0 与 1.3.1.0 数值一致。
+  - TrueHDR 直入 8-bit YUV：1.3.1.0 日志 `input=10-bit`，1.3.0.0 按版本门控
+    回退 `input=8-bit`；8-bit RGB（RGBA8）直入保持 8-bit。
+  - RGB8→RGB10A2 转换探针：`NvCVImage_Transfer` 在 `RGBA8`/`BGRA8` 源上映射
+    `v8 → round(v8*1023/255)`（128→514、255→1023），BGRA 通道顺序正确；
+    `lavfi=[format=rgba,hwupload_cuda]` → VFG/VSR 新构建初始化为 `bits=10`、
+    输出 `cuda[x2bgr10]`（旧构建为 `bits=8`）；竖屏 RGB8 VFG rotate 输出与
+    不旋转逐像素一致（PSNR inf）。
+- **代价**：中间帧仍为 4 字节/像素（RGBA8 与 RGB10A2 相同）；8-bit RGB 输入
+  多一次 GPU 转换。本轮未专门测 10-bit 引擎/转换耗时（VFG 状态行两次均约
+  2.0 ms；既有 VSR 8/10-bit 成本实测接近）。未覆盖：渐变/真实内容视觉 A/B、
+  极端色带素材、RGB8 输入的最终 8-bit 精度 A/B（仅做了功能/格式验证）。
 
 ### 3.3 文档、打包与长期记录
 
@@ -289,7 +338,9 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
     RGB10A2 输入（而不是先落 RGBA8），且 `truehdr-status` 为 `mode=active`；
   - 与强制 8-bit 路径（临时诊断开关或旧构建）做画面对照，确认量化改善方向
     正确，记录成本和输出；不要预设“肉眼一定可见”。
-  - 8-bit SDR 源仍显示 RGBA8 输入；HDR 内容仍 passthrough。
+  - 8-bit YUV 源直入 TrueHDR：1.3.1 显示 10-bit 输入，1.3.0 回退 8-bit；8-bit
+    RGB 源（RGBA8）保持 8-bit 输入；经 VSR/VFG 后显示 10-bit 输入（§3.2.1）；
+    HDR 内容仍 passthrough。
 - 旧 runtime：用 0.2.0.0 库运行同一构建，确认 10-bit SDR 回退到 8-bit 输入
   且 TrueHDR 可用；无崩溃/静默直通。
 - TrueHDR 输出侧保持 `X2BGR10`/HDR10；**不测试/不接入 F16 路径**。
@@ -327,9 +378,23 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
 - **mpv 滤镜链**（`--vo=null`，新构建的 `mpv`）：
   - 0.2.0.0 + 10-bit SDR：日志 `sdk=1.3.0.0`、`engine ready ... input=8-bit`，显式回退；
     VSR→TrueHDR（X2BGR10）同样回退 8-bit。
-  - 0.2.1.0 + 10-bit SDR：YUV 直通路径与 VSR 后路径均 `input=10-bit`；8-bit SDR 为
-    `input=8-bit`；VSR 8-bit 与 VFG 8/10-bit 可初始化；HDR10 内容按自守卫直通；
+  - 0.2.1.0 + 10-bit SDR：YUV 直通路径与 VSR 后路径均 `input=10-bit`；HDR10
+    内容按自守卫直通；
     `hwup → vsr → truehdr → vfg` 组合链正常结束。
+  - 0.2.1.0 + 8-bit SDR：8-bit YUV 直入 TrueHDR 为 `input=10-bit`；RGBA8 直入为
+    `input=8-bit`；VSR/VFG 把 8-bit 输入提升为 10-bit（§3.2.1）。
+  - 8-bit SDR + VSR（强制 10-bit）→ TrueHDR：1.3.1.0 日志 `engine ready ... input=10-bit`；
+    1.3.0.0 按版本门控回退 `input=8-bit`，均正常创建。
+- **8-bit 源 10-bit 中间链路**（`build/scratch/precision/`，2026-12-30 复测）：
+  无滤镜对照 A/B RMS 0.0979/0.1002 LSB（无差异）；VFG 仅 0.3238→0.0897；VSR 仅
+  0.8670→0.2985；VSR+VFG 0.8754→0.2998。新实现用 8-bit 源直接跑出与 10-bit 源
+  代理相同的数值；SDK 1.3.0.0 与 1.3.1.0 一致。详见 §3.2.1。
+- **TrueHDR 直入与 RGB8 输入**（2026-12-30 复测）：8-bit YUV 直入 TrueHDR：
+  1.3.1.0 `engine ready ... input=10-bit`，1.3.0.0 `input=8-bit`。
+  `lavfi=[format=rgba,hwupload_cuda],vfg/vsr`：新构建 `bits=10`，输出
+  `cuda[x2bgr10]`；旧构建 `bits=8`。RGBA8/BGRA8→RGB10A2 转换探针通过；
+  竖屏 RGB8 VFG rotate 与不旋转输出逐像素一致（PSNR inf）。RGB8 最终 8-bit
+  精度 A/B 未做（仅功能/格式验证）。
 - **安装器**（隔离 HOME，伪造 NVIDIA 索引/curl，提供真实 0.2.1.0 wheel）：
   - 成功：选中固定文件、SHA-256 通过、提取 22 个库、写入 `VSR-VFX-WHEEL=0.2.1.0`，
     摘要 `VFX: 1.3.1.0 (wheel 0.2.1.0)`。
@@ -354,10 +419,15 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
   若重新发布同版本文件会校验失败，需人工核对后更新常量。
 - **X2RGB10**：当前链路不产出；实现按不支持处理（直通 + 一次性 WARN），不会误当
   RGB10A2。
+- **8-bit 源 → 10-bit RGB 中间链路**：原 §3.2 的“不强行升到 10-bit”决策已按实测
+  改掉（§3.2.1/§4.5）；VSR/VFG 的 YUV 与 RGB8 输入均走 10-bit，TrueHDR 的 YUV
+  输入（含 8-bit）在 1.3.1 上也走 10-bit；PR #116 收编此行为。最终 SDR 输出仍
+  为 8-bit。
 - **未覆盖项**：Ubuntu/Fedora 容器重跑、真实桌面/HDR/交互验收、实际联网下载（本轮用
-  本地镜像承载同一真实 wheel）、`build_release.sh` 完整打包与 COMPONENTS/许可最终核对。
+  本地镜像承载同一真实 wheel）、`build_release.sh` 完整打包与 COMPONENTS/许可最终核对、
+  渐变/真实素材视觉 A/B、VSR/VFG 10-bit 引擎耗时 A/B、RGB8 输入的最终 8-bit 精度 A/B。
 - 本方案不包含：F16 输出、自动更新 VFX、UI 新控件、Python 绑定、其他 VFX 效果
-  参数/行为调整、scRGB HDR 上屏实现。
+  参数/行为调整（上述 8-bit 源位深策略除外）、scRGB HDR 上屏实现。
 
 ## 6. 参考资料
 

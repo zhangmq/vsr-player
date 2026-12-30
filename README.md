@@ -22,7 +22,7 @@ mpv.
 
 - **AI super-resolution + denoise** — real-time 2×/3×/4× (`vf_vsr`); denoise also works at scale=1
 - **AI frame interpolation** — VFX `VideoFrameGeneration` ×2/×3/×4, quality hot-switchable (`vf_vfg`), optional portrait interpolation (`--fruc-portrait-rotate`)
-- **10-bit / HDR end to end** — RGB10A2 through the whole chain (10-bit SDR input reaches TrueHDR as RGB10A2 too), automatic HDR10 output for HDR content, opt-in SDR→HDR10 upconversion (`vf_truehdr`)
+- **10-bit / HDR end to end** — RGB10A2 through the AI stages (8-bit sources are promoted to RGB10A2 inside VSR/VFG, and 8/10-bit YUV reaches TrueHDR as RGB10A2 on SDK 1.3.1), automatic HDR10 output for HDR content, opt-in SDR→HDR10 upconversion (`vf_truehdr`)
 - **Dolby Vision** — reshape to PQ/BT.2020 on CUDA, Vulkan or software paths; works with rotation, single-eye output and thumbnails
 - **Network video** — yt-dlp streams pick a resolution up to the primary display's physical short edge, prefer the best codec the GPU can decode in hardware, and can step down automatically when playback falls behind
 - **3D on XR glasses** (headline feature) — play 3D videos (side-by-side or top-and-bottom) on XR glasses in 3D mode: fullscreen picture on the glasses, controls stay on the desktop

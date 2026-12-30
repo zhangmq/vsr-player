@@ -9,8 +9,10 @@ inside mpv:
   (`vf_vsr`), plus a denoise pass (Low…Ultra) that also works standalone at scale=1
 - **AI frame interpolation** — VFX `VideoFrameGeneration` integer multipliers ×2/×3/×4 with
   a hot-switchable quality mode (`vf_vfg`)
-- **HDR** — the chain carries **10-bit RGB10A2** end to end (`cuda[x2bgr10]`), so HDR and
-  10-bit SDR sources are not crushed to 8 bits before the AI stages; **HDR10 output** is
+- **HDR** — the AI stages carry **10-bit RGB10A2** end to end (`cuda[x2bgr10]`): 8-bit
+  sources are promoted to RGB10A2 inside VSR/VFG, and 8-bit YUV also enters TrueHDR as
+  RGB10A2 on SDK 1.3.1, so HDR/10-bit SDR sources are not crushed to
+  8 bits before the AI stages; **HDR10 output** is
   enabled automatically for HDR content on an HDR-capable display, and **SDR→HDR10
   upconversion** (VFX TrueHDR, `vf_truehdr`) is available behind an opt-in toggle
 - **Dolby Vision** — profile 5/8 (and the base layer of profile 7) reshaped to PQ/BT.2020
@@ -93,6 +95,11 @@ The order is a cost decision, not a matter of taste — each stage sits where it
 - **TrueHDR input precision**: with VFX SDK 1.3.1 (`nvidia-vfx` 0.2.1.0), 10-bit SDR input
   reaches TrueHDR as packed RGB10A2 instead of being reduced to RGBA8; older runtimes keep
   the 8-bit fallback.
+- **10-bit intermediate for 8-bit SDR**: VSR/VFG process 8-bit YUV and 8-bit RGB inputs as
+  RGB10A2 (RGB8 is promoted with NvCVImage_Transfer); the final SDR output is still 8-bit
+  and dithered by mpv. TrueHDR's YUV input, including 8-bit sources, is converted to
+  RGB10A2 on SDK 1.3.1 and falls back to RGBA8 on older runtimes; an 8-bit RGB (RGBA8)
+  input to TrueHDR stays on its exact 8-bit path.
 - **RIFE builds** use a fixed different order — `hwup → rife → vsr` (interpolation at source
   resolution, then upscaling) with `truehdr` at the tail. Frozen: source build only.
 

@@ -565,17 +565,28 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 
 ### 10-bit（HDR）通路（2026-10-17）
 
-**要点**：VFX 1.3 起支持 RGB10A2，10-bit 源不再被压成 8-bit 再进 AI；**typemap 全链 10-bit，末端仍由 mpv tonemap 到 8-bit SDR 输出**（HDR 上屏是另一件事）。完整实测（位序、探针、逐通道对账、limited-range 修正）见 `docs/hdr-pipeline-investigation.md` §17-§19。
+**要点**：VFX 1.3 起支持 RGB10A2，10-bit 源不再被压成 8-bit 再进 AI；8-bit 源在 VSR/VFG 的 RGB 中间环节也以 10-bit 处理（2026-12-30，见下条）；**typemap 全链 10-bit，末端仍由 mpv tonemap 到 8-bit SDR 输出**（HDR 上屏是另一件事）。完整实测（位序、探针、逐通道对账、limited-range 修正）见 `docs/hdr-pipeline-investigation.md` §17-§19。
 
 - **TrueHDR 10-bit 输入（2026-12-30）**：VFX SDK 1.3.1（wheel 0.2.1.0）起 TrueHDR 接受
-  `RGB10A2/P32` 输入；`vf_truehdr` 只在 `NvVFX_GetVersion >= 0x01030100` 时对 10-bit SDR
-  源直接送 RGB10A2（X2BGR10 直接复制，YUV 由共用内核输出 10-bit），8-bit 源仍用 RGBA8；
+  `RGB10A2/P32` 输入；`vf_truehdr` 只在 `NvVFX_GetVersion >= 0x01030100` 时对 YUV 源
+  （含 8-bit）直接转 RGB10A2（X2BGR10 直接复制，YUV 由共用内核输出 10-bit）；
+  **直入的 RGBA8（8-bit RGB 源）保持 8-bit**（源已是精确 RGB8，无中间转换可丢精度）；
   旧 SDK/取不到版本时回退 RGBA8。X2RGB10（R/B 位序不同）不接受。0.2.0.0 的 TrueHDR 对
   RGB10A2 输入会 Create/Load 成功但 Run 返回 -7，**必须按版本门控，不能试错**。
   `vfx_loader` 可选加载 `NvVFX_GetVersion`，启动日志带 `sdk=1.3.1.0`。
   **`RGBA/F16`（scRGB）输出未接**：当前上屏是 HDR10 10-bit，下游 VFG 只支持 8/10-bit，
   `HdrOutput` 的 scRGB 只有探测且策略不会选中；不要仅为这个能力改链路。
-- **开关自动**：`vfx_bits_from_imgfmt()` 按**单个分量的存储字节数**判定（NV12/RGBA=1B→8-bit，P010/P016=2B→10-bit，X2BGR10=强制 10-bit）。⚠ 不能用 `imgfmt_desc.bpp[0]`（整像素位宽，RGBA=32 会被误判 → 花屏）。
+- **8-bit 源走 10-bit RGB 中间链路（2026-12-30）**：`vf_vsr`/`vf_vfg` 的 CUDA 输入
+  一律 10-bit（`VFX_BITS_10`）：YUV 走 `yuv_to_rgba out=10`；8-bit RGB（RGBA/BGRA）
+  用 `vfx_rgb8_to_rgb10()`（`NvCVImage_Transfer`，round(v*1023/255)）提升；10-bit RGB
+  直接拷贝。TrueHDR 的 YUV 输入（含 8-bit）在 1.3.1 也转 10-bit，旧 SDK 回退 RGBA8；
+  RGBA8（8-bit RGB 源）直入保持 8-bit。实测（12 平场，`build/scratch/precision/RESULTS.md`，
+  最终 8-bit rtImage，SDK 1.3.0/1.3.1 数值相同）：VFG RMS 0.324→0.090、VSR 0.867→0.299、
+  VSR+VFG 0.875→0.300；无滤镜 0.098 vs 0.100。YUV→RGB 内核 out=8 vs out=10 RMS
+  0.236 vs 0.059（8-bit LSB）。RGB8→10 转换探针 + lavfi/hwupload_cuda 链（bits=10、
+  输出 cuda[x2bgr10]）通过；旧“8-bit 源不强行升”决策由此反转。最终 SDR 输出仍 8-bit。
+  位深按输入帧格式判断，不按 TrueHDR 是否直入；“直入”只描述该帧未经过上游提升。
+- **位深判定**：`vfx_bits_from_imgfmt()` 按**单个分量的存储字节数**判定（NV12/RGBA=1B→8-bit，P010/P016=2B→10-bit，X2BGR10=强制 10-bit），是“源帧位深”口径；VSR/VFG 的引擎位深固定为 10-bit（见上条），TrueHDR 的 YUV 输入也请求 10-bit（旧 SDK 回退 8-bit），RGBA8 直入保持 8-bit。⚠ 不能用 `imgfmt_desc.bpp[0]`（整像素位宽，RGBA=32 会被误判 → 花屏）。
 - **NvCV 常量**：`NVCV_RGB10A2=13`、`NVCV_P32=11`；`ImageEncodingMode=1` 必须在 `Load()` 前设，输入/输出格式一致。
 - **位序**：打包字小端 `R bit0-9 / G 10-19 / B 20-29 / A 30-31` = `IMGFMT_X2BGR10` = `AV_PIX_FMT_X2BGR10` = `VK_FORMAT_A2B10G10R10_UNORM_PACK32`。⚠ 不是 `X2RGB10`（R/B 会互换）。
 - **FFmpeg CUDA hwframes 不支持 x2bgr10** → 自建 `hw_frames_ctx` 的 `sw_format` 恒用 `RGBA`，10-bit 由帧参数 `hw_subfmt` 承载（`hwdownload` 软路径会退化成 8-bit，本应用 VO 有 interop 不走）。

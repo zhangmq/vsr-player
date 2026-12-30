@@ -367,7 +367,9 @@ HIGH 在 4K 上贵 **3.5×**、帧时间尾部 p90 从 16.5 恶化到 24.1ms（�
   TrueHDR 只有在 SDK ≥ 1.3.1.0（`0x01030100`）时才使用 RGB10A2 输入。
 - `vf_truehdr`：
   - 10-bit SDR 的 YUV 输入由 `yuv_to_rgba` 直接输出 RGB10A2，X2BGR10 直接复制到
-    RGB10A2/P32 引擎输入；8-bit SDR 仍走 RGBA8，HDR 内容仍直通。
+    RGB10A2/P32 引擎输入；8-bit YUV 在 1.3.1 也直接转 RGB10A2，旧 SDK 回退 RGBA8；
+    8-bit RGB（RGBA8）直入保持 8-bit（经 VSR/VFG 提升后为 10-bit，见 §13.4），HDR
+    内容仍直通。
   - 0.2.0.0 或更旧的 runtime 自动回退原有 RGBA8 路径；X2RGB10（R/B 位序不同）不接受。
   - 输入输出尺寸变化仍用 `engine_resize` 热换图；输入位深变化必须重建引擎。
   - 输出仍为 RGB10A2/P32 + HDR10 色彩标注，VFG/VO 路径不变。
@@ -382,8 +384,23 @@ HIGH 在 4K 上贵 **3.5×**、帧时间尾部 p90 从 16.5 恶化到 24.1ms（�
   RGB10A2 均为 `SDK=1.3.1.0, Load=0, Run=0`。
 - mpv 滤镜链（`--vo=null`）：0.2.0.0 对 10-bit SDR 自动回退
   `engine ready ... input=8-bit`；0.2.1.0 对 10-bit YUV 与 VSR 后的 X2BGR10 均为
-  `input=10-bit`，对 8-bit SDR 仍为 `input=8-bit`；VSR/VFG 8/10-bit 与
+  `input=10-bit`；8-bit YUV 直入 TrueHDR 在 1.3.1 为 `input=10-bit`（旧 SDK 回退
+  `input=8-bit`），8-bit RGB（RGBA8）保持 `input=8-bit`；VSR/VFG 8/10-bit 与
   `hwup → vsr → truehdr → vfg` 组合链均正常结束。
 - 安装器（隔离 HOME + 本地真实 wheel）：成功路径选中固定文件、SHA-256 校验通过、
   提取 22 个库、写入 `VSR-VFX-WHEEL=0.2.1.0`，摘要显示
   `VFX: 1.3.1.0 (wheel 0.2.1.0)`；校验失败/索引中无固定 wheel 时均以明确错误退出。
+
+### 13.4 追加：8-bit 源的 10-bit RGB 中间链路（2026-12-30）
+
+- VSR/VFG 的 CUDA 输入一律使用 10-bit RGB10A2：YUV 走 `yuv_to_rgba out=10`；8-bit RGB
+  （RGBA/BGRA）由 `NvCVImage_Transfer` 提升（`v8 → round(v8*1023/255)`）；10-bit RGB
+  直接拷贝。TrueHDR 的 YUV 输入（含 8-bit）在 1.3.1 也转 10-bit，旧 SDK 回退 RGBA8；
+  RGBA8（8-bit RGB 源）直入保持 8-bit（源已是精确 RGB8，无中间转换）。
+- 平场 A/B（最终 8-bit `rtImage`，SDK 1.3.0/1.3.1 数值相同）：VFG RMS 0.324→0.090、
+  VSR 0.867→0.299、VSR+VFG 0.875→0.300 LSB；无滤镜对照 0.098/0.100（无差异）。
+  TrueHDR 直入 8-bit YUV：1.3.1 `input=10-bit`，1.3.0 `input=8-bit`。RGB8→RGB10A2
+  转换探针（RGBA/BGRA 通道与映射）通过；`lavfi=[format=rgba,hwupload_cuda]` → VFG/VSR
+  的 `bits=10` / 输出 `cuda[x2bgr10]`、竖屏 RGB8 VFG rotate 与不旋转逐像素一致均通过。
+  实现、验证与权重说明见 `docs/vfx-sdk-1.3.1-upgrade-design.md` §3.2.1/§4.5 和
+  `build/scratch/precision/RESULTS.md`。

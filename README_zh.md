@@ -15,7 +15,7 @@ Linux 桌面实时 AI 视频处理播放器，直接调用 **NVIDIA Video Effect
 
 - **AI 超分 + 降噪** — 实时 2×/3×/4×（`vf_vsr`），降噪在 scale=1 时也能单独生效
 - **AI 插帧** — VFX `VideoFrameGeneration` ×2/×3/×4，质量档可热切换（`vf_vfg`），可选竖屏插帧优化（`--fruc-portrait-rotate`）
-- **10-bit / HDR 全链** — RGB10A2 贯通整条链（10-bit SDR 输入也以 RGB10A2 送入 TrueHDR）；HDR 内容自动切 HDR10 上屏；SDR→HDR10 上变换为 opt-in（`vf_truehdr`）
+- **10-bit / HDR 全链** — AI 处理链走 RGB10A2（8-bit 源在 VSR/VFG 内提升为 RGB10A2，8/10-bit YUV 在 SDK 1.3.1 上以 RGB10A2 送入 TrueHDR）；HDR 内容自动切 HDR10 上屏；SDR→HDR10 上变换为 opt-in（`vf_truehdr`）
 - **Dolby Vision** — 在 CUDA、Vulkan 或软件路径上完成 reshape；旋转、单眼输出与缩略图同样保持正确
 - **网络视频** — yt-dlp 解析的视频会选不超过主屏物理短边的分辨率，优先 GPU 可硬解的编码，并在播放跟不上时自动降档
 - **XR 眼镜 3D 播放**（核心能力）— 3D 视频（左右或上下并排）直接在眼镜的 3D 模式下全屏播放，桌面保留控制窗口

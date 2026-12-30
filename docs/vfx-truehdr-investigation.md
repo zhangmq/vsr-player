@@ -10,7 +10,10 @@
 > 关闭该分支前，本条目的结论应合并进 `docs/hdr-pipeline-investigation.md`。
 >
 > **2026-12-30 更新**：VFX SDK 1.3.1（nvidia-vfx 0.2.1.0）新增 TrueHDR RGB10A2 输入。
-> 项目现在对 10-bit SDR 直接送 RGB10A2/P32，旧 SDK 仍回退 RGBA8；`RGBA_F16` 输出未接入。
+> 项目现在对 10-bit SDR 直接送 RGB10A2/P32，旧 SDK 仍回退 RGBA8；8-bit YUV 源在
+> VSR/VFG 内已提升为 10-bit RGB（因此经 VSR/VFG 后也会以 RGB10A2 输入 TrueHDR），
+> 直入 TrueHDR 的 8-bit YUV 在 1.3.1 也直接转 10-bit；8-bit RGB（RGBA8）保持 8-bit。
+> `RGBA_F16` 输出未接入。
 > 当前输入路径、版本门控与验证见 `docs/vfx-sdk-1.3.1-upgrade-design.md` 和
 > `docs/vfx-sdk-1.3-investigation.md` §13；下文 §1–§8 的 8-bit 测量保留为 0.2.0.0 基线。
 
@@ -218,11 +221,13 @@ gcc -O2 -o build/scratch/truehdr_probe build/scratch/truehdr_probe.c \
 
 - **输入**：
   - `mpi->params.color.transfer ∈ {PQ, HLG}` → **直通**（HDR 内容）；
-  - 否则 subfmt 是 `RGBA` → 直接喂；是 `X2BGR10`（10-bit 容器的 **SDR** 源）→ 先落到 RGBA8
-    （`NvCVImage_Transfer` 或自建 kernel，一次 D2D）。
-  - **2026-12-30 (SDK 1.3.1)**: 10-bit SDR（X2BGR10，或经共享 YUV 内核转换的 P010/P016）
-    在 `NvVFX_GetVersion` ≥ 1.3.1 时直接以 RGB10A2/P32 送入引擎；旧 SDK 仍走上面的
-    RGBA8 回退。8-bit SDR 仍用 RGBA8，X2RGB10 不接受。
+  - 否则 subfmt 是 `RGBA` → 直接喂（8-bit RGB 源已是精确 RGB8，输出仍固定 10-bit）；
+    是 `X2BGR10`（10-bit 容器的 **SDR** 源）→ 回退路径下先落到 RGBA8（`NvCVImage_Transfer`
+    或自建 kernel，一次 D2D）。
+  - **2026-12-30 (SDK 1.3.1)**: YUV SDR（含 8-bit 源，P010/P016 或共享 YUV 内核输出）与
+    X2BGR10 在 `NvVFX_GetVersion` ≥ 1.3.1 时直接以 RGB10A2/P32 送入引擎；旧 SDK 仍走
+    上面的 RGBA8 回退。直入的 8-bit RGB（RGBA8）保持 8-bit；经 VSR/VFG（2026-12-30 起
+    VSR/VFG 把所有 8-bit 输入转 10-bit）后按 10-bit 输入。X2RGB10 不接受。
 - **输出**：`IMGFMT_CUDA` + `hw_subfmt = IMGFMT_X2BGR10`；`params.color` 置
   **primaries=BT.2020 / transfer=PQ**（其余继承源：`p_w/p_h`/rotate/light）；`repr` 走
   `mp_image_params_guess_csp`（RGB/FULL）。→ 下游 `vfx_bits_from_imgfmt(X2BGR10)=10`、
