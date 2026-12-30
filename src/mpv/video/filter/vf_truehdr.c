@@ -751,23 +751,26 @@ static void f_process(struct mp_filter *f)
 
     double t0 = truehdr_now_ms();
 
-    // 10-bit SDR input uses RGB10A2 only on SDK >= 1.3.1. Older runtimes keep
-    // the previous RGBA8 path (YUV converts down; X2BGR10 uses the in10_img
-    // staging conversion below).
+    // YUV input is converted straight to RGB10A2 (both 8-bit and 10-bit
+    // sources) when the SDK accepts RGB10A2; older runtimes fall back to
+    // RGBA8. RGB8 input (RGBA) is already exact and stays RGBA8.
     int yuv_bd = 0;
     int src_bits = VFX_BITS_8;
+    int want_bits = VFX_BITS_8;
     if (in_yuv) {
         yuv_bd = mp_imgfmt_get_desc(subfmt).bpp[0];
         src_bits = vfx_bits_from_imgfmt(subfmt);
+        want_bits = VFX_BITS_10;
     } else if (in_rgb10) {
         src_bits = VFX_BITS_10;
+        want_bits = VFX_BITS_10;
     }
-    int in_bits = src_bits;
+    int in_bits = want_bits;
     if (in_bits == VFX_BITS_10 && !p->sdk_rgb10_ok) {
         if (!p->sdk_rgb10_warned) {
             p->sdk_rgb10_warned = true;
             MP_INFO(f, "truehdr: VFX SDK < 1.3.1 (or version unknown) — "
-                    "10-bit input unavailable, using RGBA8\n");
+                    "RGB10A2 input unavailable, using RGBA8\n");
         }
         in_bits = VFX_BITS_8;
     }

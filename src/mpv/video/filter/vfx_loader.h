@@ -90,6 +90,14 @@ extern PFN_NvCVImage_Transfer    pfn_NvCVImage_Transfer;
 // 定位并加载 VFX 库 + 解析上述符号；已加载时直接返回 true（幂等）。
 bool vfx_load_libraries(void);
 
+/// Convert an 8-bit RGB CUDA frame (RGBA or BGRA) into an allocated
+/// RGB10A2/P32 NvCVImage (the VSR/VFG engine input buffer) on `stream`.
+/// Uses NvCVImage_Transfer, which maps 0..255 to 0..1023 by rounding.
+/// Returns false if the transfer symbol is missing or the transfer fails.
+bool vfx_rgb8_to_rgb10(const void *src_pixels, int src_pitch,
+                       int src_pixel_format, int width, int height,
+                       struct NvCVImage *dst, CUstream stream);
+
 // Optional SDK version query (NvVFX_GetVersion). Returns 0 when the symbol is
 // unavailable or the call fails. The packed value is
 // (major << 24) | (minor << 16) | (release << 8) | build.

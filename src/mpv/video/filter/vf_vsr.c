@@ -855,12 +855,11 @@ static void f_process(struct mp_filter *f)
     p->frame_count++;
     double t0 = vsr_now_ms();   // 处理计时起点
 
-    // 通路位深：源 subfmt 是 10-bit 打包 RGB（上游 VFG）或源位深 >8
-    //（P010/P016）→ 10-bit 通路（VFX ImageEncodingMode=1 + RGB10A2）；
-    // 否则维持历史 8-bit 行为（逐字节不变，SDR 8-bit 内容零回归）。
-    int bits = (mpi->imgfmt == IMGFMT_CUDA)
-                   ? vfx_bits_from_imgfmt(mpi->params.hw_subfmt)
-                   : VFX_BITS_8;
+    // All CUDA inputs enter the 10-bit RGB engine path: YUV is converted
+    // directly to RGB10A2 and 8-bit RGB is promoted via NvCVImage_Transfer.
+    // An 8-bit engine mode would re-quantize the values VSR generates
+    // (flat-patch A/B: final-output RMS 0.299 vs 0.867 LSB).
+    int bits = (mpi->imgfmt == IMGFMT_CUDA) ? VFX_BITS_10 : VFX_BITS_8;
 
     // Dolby Vision: the frame carries the per-frame RPU (piecewise reshape plus
     // the YCC→RGB / LMS→RGB matrices). The reshape runs in the CUDA YUV→RGB
@@ -1065,8 +1064,19 @@ static void f_process(struct mp_filter *f)
             MP_ERR(f, "vsr: yuv_to_rgba_convert failed\n");
             mp_frame_unref(&frame); mp_filter_internal_mark_failed(f); cuCtxPopCurrent(NULL); return;
         }
+    } else if (is_hw && vfx_bits_from_imgfmt(mpi->params.hw_subfmt) == VFX_BITS_8) {
+        // HW CUDA/RGB8: promote to the engine's RGB10A2 input format.
+        const int subfmt = mpi->params.hw_subfmt;
+        const int pf = subfmt == IMGFMT_BGRA ? NVCV_BGRA : NVCV_RGBA;
+        if (!vfx_rgb8_to_rgb10(mpi->planes[0], mpi->stride[0], pf,
+                               video_w, video_h, &p->vsr.in_img, p->cuda_stream)) {
+            MP_ERR(f, "vsr: RGB8->RGB10A2 transfer failed\n");
+            mp_frame_unref(&frame); mp_filter_internal_mark_failed(f);
+            cuCtxPopCurrent(NULL);
+            return;
+        }
     } else {
-        // HW CUDA/RGBA: copy D2D to vsr.in_pixels (different stride possible)
+        // HW CUDA/RGB10: copy D2D to vsr.in_pixels (different stride possible)
         CUDA_MEMCPY2D copy = {0};
         copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
         copy.srcDevice     = (CUdeviceptr)mpi->planes[0];

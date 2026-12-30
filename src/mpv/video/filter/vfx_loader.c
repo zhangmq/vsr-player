@@ -31,6 +31,31 @@ PFN_NvCVImage_Alloc       pfn_NvCVImage_Alloc;
 PFN_NvCVImage_Dealloc     pfn_NvCVImage_Dealloc;
 PFN_NvCVImage_Transfer    pfn_NvCVImage_Transfer;
 
+bool vfx_rgb8_to_rgb10(const void *src_pixels, int src_pitch,
+                       int src_pixel_format, int width, int height,
+                       struct NvCVImage *dst, CUstream stream)
+{
+    if (!pfn_NvCVImage_Transfer || !src_pixels || !dst || width <= 0 ||
+        height <= 0 || src_pitch <= 0)
+        return false;
+
+    struct NvCVImage src;
+    memset(&src, 0, sizeof(src));
+    src.width = (unsigned)width;
+    src.height = (unsigned)height;
+    src.pitch = src_pitch;
+    src.pixelFormat = src_pixel_format;
+    src.componentType = NVCV_U8;
+    src.pixelBytes = 4;
+    src.componentBytes = 1;
+    src.numComponents = 4;
+    src.planar = 0;
+    src.gpuMem = NVCV_GPU;
+    src.pixels = (void *)src_pixels;
+    src.bufferBytes = (unsigned long long)src_pitch * (unsigned)height;
+    return pfn_NvCVImage_Transfer(&src, dst, 1.0f, stream, NULL) == 0;
+}
+
 // ── Library loading ──────────────────────────────────────────────────────
 
 #define LOAD_SYM(LIB, NAME)                                      \
