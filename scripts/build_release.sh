@@ -5,7 +5,7 @@
 #                                 [--fruc-backend=vfg|rife] [--engine=<已有引擎>]
 #
 # 插帧后端（--fruc-backend，默认 vfg）：
-#   vfg （默认）：NVIDIA VFX SDK 1.3 VideoFrameGeneration（AI 插帧）。发行包**不含**
+#   vfg （默认）：NVIDIA VFX SDK 1.3.1 VideoFrameGeneration（AI 插帧）。发行包**不含**
 #                TensorRT 库（libnvinfer*）也不含 engines/ —— 这是预期布局，不是缺件。
 #   rife        ：RIFE + TensorRT 11 引擎；捆绑 libnvinfer(+plugin).so.11，并打入
 #                engines/rife_full_fp16.engine（用 --engine= 可跳过 trtexec 复用）。
@@ -569,9 +569,12 @@ DEPS_PLACEHOLDER
 
 ## VFX SDK（超分引擎，首次安装需下载）
 tarball 不含 VFX SDK（NVIDIA SLA 限制再分发）。install.sh 检测缺失时
-从 NVIDIA 官方索引 pypi.nvidia.com 选 manylinux wheel 下载并提取（或手动下载后重跑脚本）：
+从 NVIDIA 官方索引 pypi.nvidia.com 下载固定版本 0.2.1.0（SDK 1.3.1.0）的
+manylinux wheel，校验 SHA-256 后提取（或手动下载后重跑脚本）：
 - 官方来源: https://pypi.nvidia.com/nvidia-vfx/（manylinux wheel；pypi.org 只有占位 sdist）
+- 固定版本 / SHA-256: 0.2.1.0 / ade6f9191d43cf9d94d9e950cc11e38c3a790788f85b4565df8ceb578baf37e8
 - 许可: NVIDIA Software License Agreement（licenses/，下载前脚本会提示）
+- 已有 VFX 运行时不会被自动替换；需要升级时请按文档手动替换。
 
 FRUC_SECTION_PLACEHOLDER
 
@@ -581,6 +584,7 @@ FRUC_SECTION_PLACEHOLDER
 - **SDR→HDR10 上变换**（VFX TrueHDR）：画质弹窗里的 `SDR → HDR10` 开关 + `Advanced`
   参数弹窗（目标峰值/亮度、饱和度、对比度、中灰、抗色带），**默认关**。面板非 HDR 也能开：
   此时输出仍为 SDR，由 mpv 把上变换后的 HDR10 帧 tone map 回 SDR。
+- **TrueHDR 输入精度**：固定 SDK 1.3.1 下 10-bit SDR 输入以 RGB10A2 送入；旧 runtime 回退 RGBA8。
 
 ## 测试现状
 项目在有限硬件条件下开发，无法覆盖所有 GPU/驱动/媒体组合——你可能遇到
@@ -628,7 +632,7 @@ RTX 20 系（Turing）及更早不支持 → 插帧自动直通（VSR 不受影�
 else
     FRUC_TITLE='VFX VideoFrameGeneration'
     FRUC_SECTION='## 插帧（VFX VideoFrameGeneration）
-本包为 VFG 后端（NVIDIA VFX SDK 1.3 的 AI 插帧）：**不需要 TensorRT 库，也不含
+本包为 VFG 后端（NVIDIA VFX SDK 1.3.1 的 AI 插帧）：**不需要 TensorRT 库，也不含
 engines/ 与 RIFE engine——这是预期布局**，不是缺件。插帧随 VFX SDK 运行时提供
 （首次安装由 install.sh 下载，见上），需 GPU 支持 FP16 Tensor Cores。'
     FRUC_COMPAT='- 本包为 VFG 后端：无 RIFE 引擎、无 TensorRT 库（因此没有 TRT 版本绑定

@@ -76,6 +76,8 @@ demux → decode → [deint] → [vf_hwup] → [vf_eye] → [vf_rot] → [vf_vsr
 - **`vf_truehdr` 需显式开启，且有自我保护**：它只对 SDR 内容运行（滤镜会重新检查帧的传输函数，HDR
   内容直接直通），且只在开关打开时运行；若显示器处于 SDR 模式，输出保持 SDR，由 mpv 把上变换后的帧
   再色调映射下来。
+- **TrueHDR 输入精度**：VFX SDK 1.3.1（`nvidia-vfx` 0.2.1.0）下，10-bit SDR 输入以打包
+  RGB10A2 送入 TrueHDR，不再先降到 RGBA8；旧 runtime 保留 8-bit 回退。
 - **RIFE 构建**使用另一套固定顺序 —— `hwup → rife → vsr`（在源分辨率上插帧，再超分），`truehdr`
   位于链尾。已冻结：仅源码构建。
 

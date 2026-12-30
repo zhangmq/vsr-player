@@ -567,6 +567,14 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
 
 **要点**：VFX 1.3 起支持 RGB10A2，10-bit 源不再被压成 8-bit 再进 AI；**typemap 全链 10-bit，末端仍由 mpv tonemap 到 8-bit SDR 输出**（HDR 上屏是另一件事）。完整实测（位序、探针、逐通道对账、limited-range 修正）见 `docs/hdr-pipeline-investigation.md` §17-§19。
 
+- **TrueHDR 10-bit 输入（2026-12-30）**：VFX SDK 1.3.1（wheel 0.2.1.0）起 TrueHDR 接受
+  `RGB10A2/P32` 输入；`vf_truehdr` 只在 `NvVFX_GetVersion >= 0x01030100` 时对 10-bit SDR
+  源直接送 RGB10A2（X2BGR10 直接复制，YUV 由共用内核输出 10-bit），8-bit 源仍用 RGBA8；
+  旧 SDK/取不到版本时回退 RGBA8。X2RGB10（R/B 位序不同）不接受。0.2.0.0 的 TrueHDR 对
+  RGB10A2 输入会 Create/Load 成功但 Run 返回 -7，**必须按版本门控，不能试错**。
+  `vfx_loader` 可选加载 `NvVFX_GetVersion`，启动日志带 `sdk=1.3.1.0`。
+  **`RGBA/F16`（scRGB）输出未接**：当前上屏是 HDR10 10-bit，下游 VFG 只支持 8/10-bit，
+  `HdrOutput` 的 scRGB 只有探测且策略不会选中；不要仅为这个能力改链路。
 - **开关自动**：`vfx_bits_from_imgfmt()` 按**单个分量的存储字节数**判定（NV12/RGBA=1B→8-bit，P010/P016=2B→10-bit，X2BGR10=强制 10-bit）。⚠ 不能用 `imgfmt_desc.bpp[0]`（整像素位宽，RGBA=32 会被误判 → 花屏）。
 - **NvCV 常量**：`NVCV_RGB10A2=13`、`NVCV_P32=11`；`ImageEncodingMode=1` 必须在 `Load()` 前设，输入/输出格式一致。
 - **位序**：打包字小端 `R bit0-9 / G 10-19 / B 20-29 / A 30-31` = `IMGFMT_X2BGR10` = `AV_PIX_FMT_X2BGR10` = `VK_FORMAT_A2B10G10R10_UNORM_PACK32`。⚠ 不是 `X2RGB10`（R/B 会互换）。
@@ -2071,7 +2079,7 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     `build_release.sh` + 包内 `install.sh`。
 - 分发（2026-09 重构）：**源码构建为推荐路径**——`scripts/build-from-source.sh`（依赖自检→构建→安装→记录快照）；系统库升级后重跑同一条命令即可恢复。预编译 tarball 两个变体：`build_release.sh`（standard，需系统 Qt ≥6.12——Qt 二进制兼容是单向的，构建机 Qt 6.12.0 → 真实下限 6.12；源码构建实测 Qt 6.11.2 可用）与 `--variant=full`（捆绑最小 Qt：镜像发行版布局 `<prefix>/lib/qt6/{plugins,qml}` + Qt 库在 `<prefix>/lib/`，靠 Qt 自带相对 RUNPATH 解析，**免 patchelf**；`main.cpp` 在 QGuiApplication 前探测并设 `QT_PLUGIN_PATH`/`QML2_IMPORT_PATH`）。依赖收集 = 显式核心集 + 媒体栈动态发现（libcdio/libdvd/libbluray）+ **打包时闭包自检**（未捆绑且非白名单即失败）；`--engine=<已构建引擎>` 跳过 trtexec。
 - **依赖漂移检测**：`scripts/check-deps.sh [--record]` 记录构建时**系统库**快照（路径+mtime+size，排除仓库内自建产物——否则每次重建都误报），系统升级替换后提示重建；staging 目标用 `LD_LIBRARY_PATH` 模拟安装态解析。`--prebuild` 跳过旧产物漂移检查（`build-from-source.sh` 重建前用，仍检查构建前置）；VFX runtime 不在 `check-deps.sh` 内，由 `install.sh` 负责。**soname 变更导致启动失败 → 跑 `build-from-source.sh` 重建**；用户侧排查见 README「故障排查」。
-- `scripts/install.sh`（用户端）：~/.local；VFX 从 **NVIDIA 官方索引 `pypi.nvidia.com`** 取 nvidia-vfx wheel（pypi.org 仅占位 sdist，2026-09 实测），curl 提取不调 pip 不改系统；VFX ~0.6GB 不随 tarball 分发（SLA）。下载前先显示 NVIDIA 许可提示并要求交互输入 `y`（默认 N）；非交互安装必须显式传 `--accept-vfx-license`，下载后的许可文本保留在 `~/.local/share/vsr-player/licenses/nvidia-vfx/`。⚠️ `set -euo pipefail` 下所有探测命令（nvidia-smi / pkg-config / curl 管道）必须 `|| true` 兜底，否则"未检测到"会变成"安装静默中止"（本项目实测踩过两次）。
+- `scripts/install.sh`（用户端）：~/.local；VFX 从 **NVIDIA 官方索引 `pypi.nvidia.com`** 取**固定版本 `nvidia-vfx 0.2.1.0`**（SDK 1.3.1.0；wheel 文件名 + SHA-256 写死在脚本里；pypi.org 仅占位 sdist，2026-09 实测），curl 提取不调 pip 不改系统；**不再按索引选最新版，后续升级需显式 PR 修改常量**。已有 VFX 运行时不会自动替换；成功提取后在 `$LIB_DIR/VSR-VFX-WHEEL` 记 wheel 版本，摘要显示实际版本（未知时不伪造 0.2.0.0）。VFX ~0.6GB 不随 tarball 分发（SLA）。下载前先显示 NVIDIA 许可提示并要求交互输入 `y`（默认 N）；非交互安装必须显式传 `--accept-vfx-license`，下载后的许可文本保留在 `~/.local/share/vsr-player/licenses/nvidia-vfx/`。⚠️ `set -euo pipefail` 下所有探测命令（nvidia-smi / pkg-config / curl 管道）必须 `|| true` 兜底，否则"未检测到"会变成"安装静默中止"（本项目实测踩过两次）。
 
 ### 右键菜单分组 / 空状态 / 打开入口（2026-11-15）
 

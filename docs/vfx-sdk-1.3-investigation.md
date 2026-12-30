@@ -11,6 +11,7 @@ base: fc1d1b4（2026-10-16 rebase 到 master；原 base f794198）
 > **范围**：VFX SDK 1.3 的版本事实、新增 effect（`VideoFrameGeneration` / `TrueHDR`）、VSR 更新（10-bit 通路）、以及为评估它们所做的工作与实测数据。
 > **不含**：本机显示器/HDR 输出管线相关话题（另行讨论）。
 > **状态**：调研与独立探针验证完成；**尚未写任何播放器侧代码**（`vf_vfg` 未实现），分支上无跟踪文件改动。
+> **2026-12-30 追加**：后续已升级固定到 `nvidia-vfx 0.2.1.0`（SDK 1.3.1.0），新增 TrueHDR RGB10A2 输入、安装器固定版本与 SHA-256 校验；见 §13。
 
 ## 0. 结论摘要
 
@@ -150,6 +151,12 @@ wheel 内也**只有三个 effect 库**：`libnvVFXVideoSuperRes.so`、`libnvVFX
 | `DebandingOff` | 0/1 | 0（开） | 开关 |
 
 **输入假设固定**：全范围 **Rec.709 / D65 / gamma 2.2** 的 RGB8——**不识别源色彩空间**，BT.601/limited range 等必须先自行转换。
+
+> **0.2.1.0 补充（2026-12-30）**：TrueHDR 在 SDK 1.3.1 下还可接受 `RGB10A2/P32` 的
+> 10-bit SDR 输入（全范围 Rec.709 / gamma 2.2）；项目已为 10-bit SDR 启用该路径。
+> 上文的图像质量测量是 0.2.0.0 / 8-bit 输入的历史基线。SDK 1.3.1 另新增
+> `RGBA/F16`（scRGB 线性）输出，本项目未接入，原因见
+> `docs/vfx-sdk-1.3.1-upgrade-design.md` §2。
 
 **静图实测**（4 张 2002–2004 年老 JPEG，840×1200 / 690×1000，含 4:2:0 与 4:4:4；素材为私密内容，未纳入仓库）：
 
@@ -329,3 +336,54 @@ HIGH 在 4K 上贵 **3.5×**、帧时间尾部 p90 从 16.5 恶化到 24.1ms（�
 - `docs/memory/fruc-research-conclusion.md` / `hardware-fruc-status.md`：NVOFA 旧路线结论（本轮结论**不改写**它们，只是新增第三条路）
 - `docs/memory/vfx-trt-symlink-rename.md`：TRT10/11 冲突历史（1.3 后不再适用）
 - `docs/third-party-setup.md`：VFX 获取与安装（升级到 1.3 后需同步 cudart 摆位说明）
+
+## 13. 追加：nvidia-vfx 0.2.1.0 / VFX SDK 1.3.1.0（2026-12-30）
+
+### 13.1 版本事实
+
+- wheel：`nvidia-vfx 0.2.1.0`（内部 SDK **1.3.1.0**），NVIDIA 索引产物
+  `nvidia_vfx-0.2.1.0-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`；
+  SHA-256 `ade6f9191d43cf9d94d9e950cc11e38c3a790788f85b4565df8ceb578baf37e8`。
+- wheel 目录结构和原生库名集合不变。对比 0.2.0.0，20 个原生库中 8 个内容变化
+  （`libNVCVImage` / `libVideoFX` / `libVideoFXLocal` / `libnvVFXVideoSuperRes` /
+  `libnvVFXVideoFrameGeneration` / `libnvVFXTrueHDR` / `libnvidia-ngx-vsr.so.1.8.3` /
+  `libnvidia-ngx-truehdr.so.1.2.3`）；cudart、cuDNN、NPP、`libnvngxruntime` 未变。
+  Linux 驱动要求未变（570.190+ / 580.82+ / 590.44+）。
+- `NvVFX_GetVersion(unsigned int *)`（`libVideoFX.so`）返回
+  `(major << 24) | (minor << 16) | (release << 8) | build`；实测 0.2.0.0 返回
+  `1.3.0.0`，0.2.1.0 返回 `1.3.1.0`。TrueHDR 没有单独的输入/输出格式参数，格式由
+  `SrcImage0` / `DstImage0` 的 `NvCVImage` pixelFormat/componentType 自动识别。
+- TrueHDR 输入新增 `RGB10A2 + P32`（10-bit SDR），输出新增 `RGBA + F16`（scRGB 线性）。
+  实测 0.2.0.0 对 RGB10A2 输入可 Create/Load，但 `Run` 返回 `-7`；0.2.1.0 的
+  Create/Load/Run 均为 0。因此 10-bit 输入必须按 SDK 版本门控，不能只靠 Load 成功判断。
+- Python 侧新增 DLPack 输出与 JAX 下 cuDNN 加载修复；本项目不经过 Python 绑定，不受影响。
+
+### 13.2 项目接入
+
+- `scripts/install.sh` 固定下载 `0.2.1.0` wheel 并校验上面的 SHA-256；不再按索引选最新版，
+  成功提取后写入 `$LIB_DIR/VSR-VFX-WHEEL`。已有 VFX 运行时仍不会被自动替换。
+  `build_release.sh` 的包内文档与 `gen-components.sh` 同步固定版本。
+- `vfx_loader` 增加可选的 `NvVFX_GetVersion` 加载与日志（启动行增加 `sdk=1.3.1.0`）；
+  TrueHDR 只有在 SDK ≥ 1.3.1.0（`0x01030100`）时才使用 RGB10A2 输入。
+- `vf_truehdr`：
+  - 10-bit SDR 的 YUV 输入由 `yuv_to_rgba` 直接输出 RGB10A2，X2BGR10 直接复制到
+    RGB10A2/P32 引擎输入；8-bit SDR 仍走 RGBA8，HDR 内容仍直通。
+  - 0.2.0.0 或更旧的 runtime 自动回退原有 RGBA8 路径；X2RGB10（R/B 位序不同）不接受。
+  - 输入输出尺寸变化仍用 `engine_resize` 热换图；输入位深变化必须重建引擎。
+  - 输出仍为 RGB10A2/P32 + HDR10 色彩标注，VFG/VO 路径不变。
+- `RGBA_F16` 输出未接入：当前 HDR 上屏只有 HDR10 10-bit 路径，下游 VFG 只支持 8/10-bit
+  输入；`HdrOutput` 虽然探测 scRGB 交换链，但策略不会选择它。详细决策见
+  `docs/vfx-sdk-1.3.1-upgrade-design.md` §2。
+
+### 13.3 验证记录（宿主 + 真实 wheel）
+
+- 原生探针（`build/scratch/truehdr_input_probe`）：0.2.0.0 的 RGBA8 为
+  `SDK=1.3.0.0, Load=0, Run=0`，RGB10A2 为 `Load=0, Run=-7`；0.2.1.0 的 RGBA8 与
+  RGB10A2 均为 `SDK=1.3.1.0, Load=0, Run=0`。
+- mpv 滤镜链（`--vo=null`）：0.2.0.0 对 10-bit SDR 自动回退
+  `engine ready ... input=8-bit`；0.2.1.0 对 10-bit YUV 与 VSR 后的 X2BGR10 均为
+  `input=10-bit`，对 8-bit SDR 仍为 `input=8-bit`；VSR/VFG 8/10-bit 与
+  `hwup → vsr → truehdr → vfg` 组合链均正常结束。
+- 安装器（隔离 HOME + 本地真实 wheel）：成功路径选中固定文件、SHA-256 校验通过、
+  提取 22 个库、写入 `VSR-VFX-WHEEL=0.2.1.0`，摘要显示
+  `VFX: 1.3.1.0 (wheel 0.2.1.0)`；校验失败/索引中无固定 wheel 时均以明确错误退出。

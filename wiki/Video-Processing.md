@@ -90,6 +90,9 @@ The order is a cost decision, not a matter of taste — each stage sits where it
   re-checks the frame's transfer function and passes HDR content straight through), and
   only when the toggle is on; with the panel in SDR mode the output stays SDR and mpv
   tone-maps the upconverted frames back down.
+- **TrueHDR input precision**: with VFX SDK 1.3.1 (`nvidia-vfx` 0.2.1.0), 10-bit SDR input
+  reaches TrueHDR as packed RGB10A2 instead of being reduced to RGBA8; older runtimes keep
+  the 8-bit fallback.
 - **RIFE builds** use a fixed different order — `hwup → rife → vsr` (interpolation at source
   resolution, then upscaling) with `truehdr` at the tail. Frozen: source build only.
 

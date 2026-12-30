@@ -10,7 +10,7 @@ Three paths, in order of preference.
 |-----------|-------------|------------|
 | GPU | NVIDIA RTX 20-series or newer for VSR; frame interpolation needs **Ada/Blackwell** for the default VFG backend (the frozen RIFE source-build backend needs Ampere+ with FP16 Tensor Cores) | all |
 | Driver | 570+ (with CUDA; Wayland works out of the box — DRM modeset is enabled by default on modern drivers) | all |
-| VFX SDK | NVIDIA VFX SDK **1.3** (`nvidia-vfx` 0.2.0.0 wheel) — provides VSR, VFG **and** TrueHDR; `install.sh` downloads and unpacks it from NVIDIA's official index (`pypi.nvidia.com`), never into a Python environment | all |
+| VFX SDK | NVIDIA VFX SDK **1.3.1** (`nvidia-vfx` 0.2.1.0 wheel, pinned) — provides VSR, VFG **and** TrueHDR, including RGB10A2 input for 10-bit SDR; `install.sh` downloads and verifies the pinned wheel from NVIDIA's official index (`pypi.nvidia.com`), never into a Python environment | all |
 | Qt | 6.11+ for source builds; 6.12+ for the standard tarball (Quick, QuickControls, Vulkan) | source build / standard tarball (the prebuilt `full` tarball bundles Qt) |
 | C++ compiler | GCC 13+ (C++20) | source build |
 | Build | meson, ninja, CUDA Toolkit (auto-detected via `CUDA_HOME`/`CUDA_PATH`, `/opt/cuda`, `/usr/local/cuda`), **libplacebo ≥ 7.387.0**, Vulkan ≥ 1.4.309, Wayland ≥ 1.23, ffnvcodec ≥ 11.1.5.1, glslc, xxd (mpv v0.42.0 / source-build requirements); TensorRT (`trtexec`) only to build the frozen RIFE backend | source build |
@@ -233,29 +233,37 @@ Notes / gotchas:
 
 | Component | Binding | If mismatched |
 |-----------|---------|---------------|
-| **VFX SDK ↔ driver** | The latest NVIDIA-index wheel may require a newer driver; an old driver + new VFX → VSR fails to load | Upgrade the driver, or pin an older VFX version (below) |
+| **VFX SDK ↔ driver** | The pinned SDK (wheel 0.2.1.0) requires Linux driver 570.190+, 580.82+ or 590.44+; an old driver + this VFX → VSR fails to load | Upgrade the driver, or install an older VFX wheel manually (below) |
 | **RIFE engine ↔ TensorRT** (frozen backend, source builds only) | Engine files embed the exact TRT version that built them — deserialization fails on version mismatch (verified in both directions) | Rebuild the engine with your system TRT (`bash tests/fruc/build_rife_full_engine.sh`), or install a matching TRT. The VFX SDK's own TRT 10 libs coexist with RIFE's TRT 11 in one process (RTLD_LOCAL isolation). Not applicable to the default VFG backend |
 | **Qt** | Hard requirement ≥ 6.12 for the source build and the standard tarball | Upgrade the system Qt, or use the prebuilt `full` tarball (bundles Qt) |
 | **GPU** | VSR needs RTX 20+; the default VFG interpolation backend needs **Ada/Blackwell**, the frozen RIFE source-build backend needs Ampere+ | Older GPUs: VSR works, interpolation is unavailable (passthrough) |
 | **Driver** | 570+ for VFX | Upgrade, or pin an older VFX wheel |
 
-### Pinning a VFX SDK version
+### VFX SDK version and manual pinning
 
-`install.sh` never forces a version onto your system — everything lives in
-`~/.local/lib/vsr-player/`, and replacing the VFX files there is the supported way to switch.
+`install.sh` downloads the pinned `nvidia-vfx` **0.2.1.0** wheel (SDK 1.3.1.0,
+SHA-256 verified) when the VFX runtime is missing. It does not overwrite an existing runtime
+and does not follow newer upstream releases; updating the pin is an explicit project change.
+Everything lives under `~/.local/lib/vsr-player/`, so manually replacing those files is still
+the supported way to switch versions.
 
 ```bash
-# 1) list available versions (wheels live on NVIDIA's index, not pypi.org)
-curl -s https://pypi.nvidia.com/nvidia-vfx/ | grep -o 'nvidia_vfx-[0-9.]*-py3-none-manylinux[^"#]*' | sort -u
+# 1) list available wheels (they live on NVIDIA's index, not pypi.org)
+curl -s https://pypi.nvidia.com/nvidia-vfx/ | grep -oE 'nvidia_vfx-[0-9.]+-[^"#]*\.whl' | sort -u
 
 # 2) download a specific version's wheel (pip download only fetches; no install)
-pip download --no-deps --dest /tmp/vfx nvidia-vfx==<version> --index-url https://pypi.nvidia.com
+#    example: the currently pinned version
+pip download --no-deps --dest /tmp/vfx nvidia-vfx==0.2.1.0 --index-url https://pypi.nvidia.com
 
 # 3) extract into the app's lib dir + the sibling dir the VFX libs' RPATH expects
 cd /tmp/vfx && unzip -o nvidia_vfx-*.whl
 cp nvvfx/libs/* ~/.local/lib/vsr-player/
 mkdir -p ~/.local/nvidia_vfx.libs && cp nvidia_vfx.libs/* ~/.local/nvidia_vfx.libs/
 ```
+
+After a manual replacement, recreate the unversioned symlinks if needed (see
+[third-party setup](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup-en.md#symlinks);
+`install.sh` does this automatically). The pinned SHA-256 is recorded in `scripts/install.sh`.
 
 `wheel ≥ 0.2.0.0` also ships `nvidia_vfx.libs/` (`libcudart-<hash>.so.*`); the VFX
 libraries carry `RPATH $ORIGIN/../../nvidia_vfx.libs`, so that directory must land next to
