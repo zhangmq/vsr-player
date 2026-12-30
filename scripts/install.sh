@@ -10,6 +10,8 @@
 #     退出（exit 1）**，不静默降级
 #     （VFX 缺失 = VSR 静默直通，静默成功会让人以为装好了；显式 `--no-vfx` 才允许缺）
 #   - PATH 只提示，不修改 shell 配置
+#   - VFX acquisition is pinned to nvidia-vfx 0.2.1.0 (SDK 1.3.1.0) and
+#     SHA-256 verified; upgrading it is an explicit change to the constants below.
 #
 # 无 NVIDIA 机器（测试/开发用，不做发布包）：
 #   NO_RTX=1 构建 + ./scripts/install.sh --dev --no-rtx
@@ -74,6 +76,15 @@ LIB_DIR="$HOME/.local/lib/vsr-player"
 VFX_SIBLING="$(dirname "$(dirname "$LIB_DIR")")/nvidia_vfx.libs"
 FONT_DIR="$HOME/.local/share/vsr-player/fonts"
 LIC_DIR="$HOME/.local/share/vsr-player/licenses/nvidia-vfx"
+
+# Pinned VFX runtime. Upstream releases can change ABI/behavior, so this is
+# intentionally not "latest"; upgrade through an explicit PR that updates the
+# wheel, hash, and SDK version together.
+VFX_WHEEL_VERSION="0.2.1.0"
+VFX_SDK_VERSION="1.3.1.0"
+VFX_WHEEL_FILE="nvidia_vfx-${VFX_WHEEL_VERSION}-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+VFX_WHEEL_SHA256="ade6f9191d43cf9d94d9e950cc11e38c3a790788f85b4565df8ceb578baf37e8"
+VFX_VERSION_FILE="$LIB_DIR/VSR-VFX-WHEEL"
 
 # dev：libmpv 只认这三个位置（VSR_MPV_BUILD 显式指定 > build/mpv > build/mpv-dist）。
 # build/mpv 自 2026-11-27 起是指向 mpv-dist 的软链；build/mpv-nortx 是
@@ -535,7 +546,8 @@ fi
 echo "--- [5/6] VFX SDK check ---"
 vfx_fail() {   # VFX 不可用 → 明确报错并退出（手动方式一并给出）
     echo "  ❌ VFX SDK unavailable: $*" >&2
-    echo "     manual: download the manylinux x86_64 wheel from https://pypi.nvidia.com/nvidia-vfx/," >&2
+    echo "     manual: download nvidia-vfx $VFX_WHEEL_VERSION ($VFX_WHEEL_FILE) from" >&2
+    echo "     https://pypi.nvidia.com/nvidia-vfx/, verify its SHA-256 is $VFX_WHEEL_SHA256," >&2
     echo "     extract nvvfx/libs/* → $LIB_DIR/ and nvidia_vfx.libs/* → $VFX_SIBLING/, then re-run this script." >&2
     echo "     (without nvidia_vfx.libs/ libVideoFXLocal.so fails to load → VSR silently passes through)" >&2
     exit 1
@@ -552,9 +564,9 @@ vfx_license_gate() {
         return 0
     fi
     if [ "$UI_LANG" = zh ]; then
-    cat <<'EOF'
+    cat <<EOF
   NVIDIA VFX SDK 是 NVIDIA 的专有软件，不随本项目分发，也不受本项目 GPLv2+ 许可约束。
-  继续安装 AI 功能将从 NVIDIA 官方索引下载 nvidia-vfx wheel（约 0.6 GB）：
+  继续安装 AI 功能将从 NVIDIA 官方索引下载 nvidia-vfx ${VFX_WHEEL_VERSION} wheel（约 0.6 GB）：
     https://pypi.nvidia.com/nvidia-vfx/
   适用条款（随 wheel 附带，具体版本以 wheel 内为准）：
     - NVIDIA Software License Agreement
@@ -569,10 +581,10 @@ vfx_license_gate() {
   输入 y 表示你确认已经阅读并同意 NVIDIA 的条款。
 EOF
     else
-    cat <<'EOF'
+    cat <<EOF
   NVIDIA VFX SDK is proprietary software. It is not distributed by this project
   and is not covered by this project's GPLv2+ license.
-  Installing AI features requires downloading the nvidia-vfx wheel (~0.6 GB)
+  Installing AI features requires downloading the nvidia-vfx ${VFX_WHEEL_VERSION} wheel (~0.6 GB)
   from NVIDIA's official index:
     https://pypi.nvidia.com/nvidia-vfx/
   Applicable terms are bundled with the wheel (versions as shipped):
@@ -622,6 +634,7 @@ if [ "$NO_VFX" -eq 1 ]; then
         [ -e "$f" ] || continue
         rm -f "$f" && removed=$((removed + 1))
     done
+    rm -f "$VFX_VERSION_FILE"
     if [ -d "$VFX_SIBLING" ]; then
         rm -rf "$VFX_SIBLING"
         echo "  - removed the leftover VFX sibling directory ($VFX_SIBLING)"
@@ -651,33 +664,42 @@ if [ "$VFX_READY" -eq 0 ]; then
         fi
         echo "    downloading from NVIDIA's index (~0.6 GB, this takes a while; Ctrl-C cancels)..."
         TMPVFX="$(mktemp -d)"
-        # wheel 来源：NVIDIA 官方索引 pypi.nvidia.com（PEP 503 简单索引，相对链接
-        # 带 #sha256 片段）。⚠ pypi.org 上 nvidia-vfx 只有数 KB 的 sdist 占位、
-        # 没有 manylinux wheel（2026-09 实测）——查 pypi.org 必然拿不到 URL。
-        # 探测命令一律带 `|| true`：`set -e` + pipefail 下失败必须走到下面的提示
-        # 分支；历史 bug 是静默中止，用户只看到"安装失败"，看不到手动方式。
+        # The wheel is pinned (VFX_WHEEL_FILE/SHA256 above). NVIDIA's index is a
+        # PEP 503 simple index (relative links with #sha256 fragments); pypi.org
+        # only has a placeholder sdist, but keep a same-version fallback in case
+        # that changes. Never fall back to another version.
         VFX_INDEX="https://pypi.nvidia.com/nvidia-vfx/"
-        WHEEL_FILE="$(curl -fsSL "$VFX_INDEX" 2>/dev/null \
-            | grep -oE 'href="[^"]*"' | sed 's/^href="//; s/"$//; s/#.*$//' \
-            | grep -E 'manylinux.*x86_64\.whl$' | sort -V | tail -1 || true)"
+        VFX_INDEX_HTML="$(curl -fsSL "$VFX_INDEX" 2>/dev/null || true)"
         WHEEL_URL=""
-        [ -n "$WHEEL_FILE" ] && WHEEL_URL="${VFX_INDEX}${WHEEL_FILE}"
-        if [ -z "$WHEEL_URL" ]; then   # 兜底：上游若改回在 pypi.org 发布 wheel
-            WHEEL_URL="$(curl -fsSL https://pypi.org/pypi/nvidia-vfx/json 2>/dev/null \
-                | grep -oE '"url": *"[^"]*manylinux[^"]*\.whl"' | head -1 \
-                | sed -E 's/"url": *"([^"]*)"/\1/' || true)"
-        fi
-        # wheel 文件名形如 nvidia_vfx-0.2.0.0-...-manylinux...whl，版本 = 第一段之后、
-        # 第二个 "-" 之前；解析失败（pypi.org 兜底路径 WHEEL_FILE 为空/命名变化）静默留空
-        VFX_WHEEL_VER=""
-        case "$WHEEL_FILE" in
-            nvidia_vfx-*)
-                VFX_WHEEL_VER="${WHEEL_FILE#nvidia_vfx-}"
-                VFX_WHEEL_VER="${VFX_WHEEL_VER%%-*}"
-                ;;
+        case "$VFX_INDEX_HTML" in
+            *"$VFX_WHEEL_FILE"*) WHEEL_URL="${VFX_INDEX}${VFX_WHEEL_FILE}" ;;
         esac
-        echo "    source: ${WHEEL_URL:-(no usable wheel found)}${VFX_WHEEL_VER:+ (VFX SDK $VFX_WHEEL_VER)}"
-        if [ -n "$WHEEL_URL" ] && curl -fL "$WHEEL_URL" -o "$TMPVFX/nvidia_vfx.whl"; then
+        if [ -z "$WHEEL_URL" ]; then
+            WHEEL_URL="$(curl -fsSL "https://pypi.org/pypi/nvidia-vfx/${VFX_WHEEL_VERSION}/json" 2>/dev/null \
+                | grep -oE '"url": *"[^"]*"' \
+                | sed -E 's/"url": *"([^"]*)"/\1/' \
+                | grep -F "$VFX_WHEEL_FILE" | head -1 || true)"
+        fi
+        if [ -z "$WHEEL_URL" ]; then
+            rm -rf "$TMPVFX"
+            vfx_fail "pinned VFX wheel not found (expected $VFX_WHEEL_FILE)"
+        fi
+        echo "    source: $WHEEL_URL (VFX wheel $VFX_WHEEL_VERSION)"
+        if curl -fL "$WHEEL_URL" -o "$TMPVFX/nvidia_vfx.whl"; then
+            # Verify the pinned artifact before extracting anything.
+            if command -v sha256sum >/dev/null 2>&1; then
+                VFX_GOT_SHA="$(sha256sum "$TMPVFX/nvidia_vfx.whl" | awk '{print $1}')"
+            elif command -v shasum >/dev/null 2>&1; then
+                VFX_GOT_SHA="$(shasum -a 256 "$TMPVFX/nvidia_vfx.whl" | awk '{print $1}')"
+            else
+                rm -rf "$TMPVFX"
+                vfx_fail "sha256sum/shasum not found: cannot verify the pinned VFX wheel"
+            fi
+            if [ "$VFX_GOT_SHA" != "$VFX_WHEEL_SHA256" ]; then
+                rm -rf "$TMPVFX"
+                vfx_fail "VFX wheel checksum mismatch (expected $VFX_WHEEL_SHA256, got ${VFX_GOT_SHA:-none})"
+            fi
+            echo "    verified pinned VFX wheel SHA-256"
             unzip -o -q "$TMPVFX/nvidia_vfx.whl" "nvvfx/libs/*" -d "$TMPVFX"
             # copy_into (temp + rename): these are mapped by a running player.
             copy_into "$LIB_DIR" "$TMPVFX"/nvvfx/libs/*.so* || true
@@ -731,6 +753,7 @@ if [ "$VFX_READY" -eq 0 ]; then
             COUNT="$(ls "$LIB_DIR"/*.so 2>/dev/null | wc -l)"
             rm -rf "$TMPVFX"
             if [ "$COUNT" -ge 10 ]; then
+                printf '%s\n' "$VFX_WHEEL_VERSION" > "$VFX_VERSION_FILE"
                 echo "  ✅ VFX SDK downloaded and extracted ($COUNT libraries) → $LIB_DIR/"
             else
                 vfx_fail "incomplete wheel extraction (only $COUNT libraries)"
@@ -910,8 +933,20 @@ else
 fi
 { [ -f "$LIB_DIR/libNVCVImage.so" ] && ls "$VFX_SIBLING"/libcudart-*.so.* >/dev/null 2>&1; } \
     && VFX_ST="✅" || VFX_ST="❌"
-# VFX SDK 版本：离线从已解压目录推断（libnvVFXVideoFrameGeneration.so 是 1.3/0.2.0.0 新增），不联网
-[ -f "$LIB_DIR/libnvVFXVideoFrameGeneration.so" ] && VFX_VER="1.3+ (0.2.0.0)" || VFX_VER="≤1.2"
+# VFX version: the marker is written when this installer extracts the pinned
+# wheel. Older/manual installs may have no marker (or a different one).
+VFX_INSTALLED_VER="$(head -n 1 "$VFX_VERSION_FILE" 2>/dev/null || true)"
+if [ -f "$LIB_DIR/libnvVFXVideoFrameGeneration.so" ]; then
+    if [ "$VFX_INSTALLED_VER" = "$VFX_WHEEL_VERSION" ]; then
+        VFX_VER="$VFX_SDK_VERSION (wheel $VFX_INSTALLED_VER)"
+    elif [ -n "$VFX_INSTALLED_VER" ]; then
+        VFX_VER="1.3+ (wheel $VFX_INSTALLED_VER)"
+    else
+        VFX_VER="1.3+ (wheel version not recorded)"
+    fi
+else
+    VFX_VER="≤1.2"
+fi
 echo ""
 echo "=== Done ==="
 echo "  GUI:  $BIN_DIR/vsr-player        [VFX:$VFX_ST $TRT_TAG]"

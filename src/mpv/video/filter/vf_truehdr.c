@@ -3,10 +3,12 @@
 // 接在 `vf_vsr` **之后**（方案见 docs/vfx-truehdr-investigation.md §8）。
 //
 // 契约（全部有实测依据，卷号指该文档）：
-//  输入：CUDA 帧，chunky RGB——RGBA8（8-bit 通路）或 X2BGR10（10-bit 容器的
-//    **SDR** 源，先经 NvCVImage_Transfer 落到 RGBA8）；YUV（NV12/P010，VSR
-//    直通时上游就是原始解码帧）经共用的 yuv_to_rgba 内核转 RGBA8。TrueHDR
-//    要求 SDR 编码（Rec.709/D65/≈gamma2.2、全范围）。
+//  Input: CUDA chunky RGBA8 (8-bit path) or X2BGR10 (10-bit SDR containers);
+//    YUV (NV12/P010 when VSR passes raw decoded frames through) is converted
+//    with the shared yuv_to_rgba kernel. TrueHDR requires SDR
+//    (Rec.709/D65/gamma-2.2, full range).
+//    With VFX SDK >= 1.3.1, 10-bit SDR feeds RGB10A2/P32 directly. Older SDKs
+//    keep the legacy RGB10A2 -> RGBA8 staging fallback.
 //  输出：CUDA 帧 + hw_subfmt=X2BGR10（VFX RGB10A2 = mpv IMGFMT_X2BGR10），
 //    色彩参数置 **BT.2020 / PQ**——下游全是既有 10-bit 通路（vfx_bits_from_imgfmt
 //    =10、VFG 走 D2D、VO 按 HDR 处理）。
@@ -46,6 +48,10 @@
 #include "vfx_loader.h"
 #include "cuda_shared.h"
 #include "yuv_to_rgba.h"
+
+// TrueHDR RGB10A2 input was added in VFX SDK 1.3.1.0 (nvidia-vfx 0.2.1.0).
+// NvVFX_GetVersion packs (major << 24) | (minor << 16) | (release << 8) | build.
+#define TRUEHDR_RGB10_MIN_SDK 0x01030100u
 
 static double truehdr_now_ms(void)
 {
@@ -97,24 +103,28 @@ struct priv {
     CUstream  cuda_stream;
     bool      cuda_init_done;
 
-    // ── TrueHDR 引擎（NvVFX effect + 两张 GPU 图）──────────────────────
+    // ── TrueHDR engine (NvVFX effect + GPU images) ────────────────────
     void      *effect;
-    NvCVImage  in_img;        // RGBA8（引擎输入，我方拥有）
-    NvCVImage  in10_img;      // RGB10A2（10-bit SDR 源的中转，lazy）
-    NvCVImage  out_img;       // RGB10A2（引擎输出，我方拥有）
-    bool       imgs_alloc;    // in_img/out_img 已分配
+    NvCVImage  in_img;        // RGBA8 or RGB10A2 engine input
+    NvCVImage  in10_img;      // legacy RGB10A2 staging for SDK < 1.3.1 (lazy)
+    NvCVImage  out_img;       // RGB10A2 engine output
+    bool       imgs_alloc;    // in_img/out_img allocated
     bool       in10_alloc;
     int        eng_w, eng_h;
+    int        eng_in_bits;   // VFX_BITS_8 / VFX_BITS_10 of the loaded engine
+    bool       sdk_rgb10_ok;  // SDK >= 1.3.1.0 supports TrueHDR RGB10A2 input
+    bool       sdk_rgb10_warned;
     bool       loaded;
     // 引擎参数快照（变化即重建；不假设 SetU32 在 Load 后生效）
     int        e_luminance, e_saturation, e_contrast, e_middle_gray, e_debanding_off;
     bool       failed;        // 创建/Load 失败 → 永久直通（不每帧重试）
     bool       failed_warned;
 
-    // ── YUV → RGBA8（共用内核；VSR 直通/关闭时上游是原始解码帧）────────
+    // ── YUV -> RGBA8/RGB10A2 converter (shared kernel; upstream raw frames) ──
     struct yuv_to_rgba yuv_conv;
     bool                yuv_conv_ready;
     int                 yuv_conv_bd;
+    int                 yuv_conv_bits;
     enum yuv_matrix     yuv_conv_matrix;
     enum yuv_range      yuv_conv_range;
 
@@ -243,22 +253,23 @@ static bool ensure_cuda(struct mp_filter *f, struct priv *p,
 
 static bool ensure_yuv_converter(struct mp_filter *f, struct priv *p,
                                  int bit_depth, enum yuv_matrix matrix,
-                                 enum yuv_range range)
+                                 enum yuv_range range, int out_bits)
 {
     if (p->yuv_conv_ready && p->yuv_conv_bd == bit_depth &&
-        p->yuv_conv_matrix == matrix && p->yuv_conv_range == range)
+        p->yuv_conv_matrix == matrix && p->yuv_conv_range == range &&
+        p->yuv_conv_bits == out_bits)
         return true;
 
     if (p->yuv_conv_ready)
         yuv_to_rgba_destroy(&p->yuv_conv);
 
-    // TrueHDR 输入必须是 8-bit SDR（RGBA8）→ out_bits 恒 VFX_BITS_8。
-    if (!yuv_to_rgba_init(&p->yuv_conv, bit_depth, matrix, range, VFX_BITS_8)) {
+    if (!yuv_to_rgba_init(&p->yuv_conv, bit_depth, matrix, range, out_bits)) {
         MP_ERR(f, "truehdr: yuv_to_rgba_init failed (bd=%d)\n", bit_depth);
         p->yuv_conv_ready = false;
         return false;
     }
     p->yuv_conv_bd = bit_depth;
+    p->yuv_conv_bits = out_bits;
     p->yuv_conv_matrix = matrix;
     p->yuv_conv_range = range;
     p->yuv_conv_ready = true;
@@ -266,8 +277,9 @@ static bool ensure_yuv_converter(struct mp_filter *f, struct priv *p,
 }
 
 // ── 引擎（NvVFX effect "TrueHDR"）生命周期 ────────────────────────────────
-// 参数变化**走 SetU32 热更新**（实测 Load 后生效，与重建逐位一致；见下方
-// engine_params_apply），只有尺寸变化 / DebandingOff / SetU32 失败才重建。
+// Parameter changes use SetU32 hot updates (verified after Load; see
+// engine_params_apply). A size, input-encoding, or DebandingOff change, or a
+// SetU32 failure, rebuilds the engine.
 
 static void engine_destroy(struct priv *p)
 {
@@ -275,6 +287,7 @@ static void engine_destroy(struct priv *p)
         pfn_NvVFX_DestroyEffect(p->effect);
     p->effect = NULL;
     p->loaded = false;
+    p->eng_in_bits = 0;
     if (p->imgs_alloc) {
         pfn_NvCVImage_Dealloc(&p->in_img);
         pfn_NvCVImage_Dealloc(&p->out_img);
@@ -288,13 +301,16 @@ static void engine_destroy(struct priv *p)
     }
 }
 
-static bool engine_create(struct mp_filter *f, struct priv *p, int w, int h)
+static bool engine_create(struct mp_filter *f, struct priv *p, int w, int h,
+                          int in_bits)
 {
     struct vf_truehdr_opts *o = p->opts;
+    const int in_pf = (in_bits == VFX_BITS_10) ? NVCV_RGB10A2 : NVCV_RGBA;
+    const int in_ct = (in_bits == VFX_BITS_10) ? NVCV_P32 : NVCV_U8;
 
     engine_destroy(p);
 
-    int ra = pfn_NvCVImage_Alloc(&p->in_img, w, h, NVCV_RGBA, NVCV_U8,
+    int ra = pfn_NvCVImage_Alloc(&p->in_img, w, h, in_pf, in_ct,
                                  NVCV_CHUNKY, NVCV_GPU, 32);
     int rb = pfn_NvCVImage_Alloc(&p->out_img, w, h, NVCV_RGB10A2, NVCV_P32,
                                  NVCV_CHUNKY, NVCV_GPU, 32);
@@ -334,14 +350,15 @@ static bool engine_create(struct mp_filter *f, struct priv *p, int w, int h)
         engine_destroy(p);
         return false;
     }
-    MP_INFO(f, "truehdr: engine ready %dx%d (Load %.0f ms) luminance=%d "
+    MP_INFO(f, "truehdr: engine ready %dx%d input=%d-bit (Load %.0f ms) luminance=%d "
             "contrast=%d saturation=%d middle-gray=%d debanding=%s\n",
-            w, h, truehdr_now_ms() - t0, o->luminance, o->contrast, o->saturation,
+            w, h, in_bits, truehdr_now_ms() - t0, o->luminance, o->contrast, o->saturation,
             o->middle_gray, o->debanding_off ? "OFF(diagnostic)" : "on");
 
     p->loaded = true;
     p->eng_w = w;
     p->eng_h = h;
+    p->eng_in_bits = in_bits;
     p->e_luminance = o->luminance;
     p->e_saturation = o->saturation;
     p->e_contrast = o->contrast;
@@ -402,10 +419,14 @@ static bool engine_params_apply(struct mp_filter *f, struct priv *p)
 /// the ~13 ms Load. It also stops the GPU-memory growth seen when a size change
 /// during playback (fullscreen toggle / VSR scale change / file switch) rebuilt
 /// the engine every time.
-static bool engine_resize(struct mp_filter *f, struct priv *p, int w, int h)
+static bool engine_resize(struct mp_filter *f, struct priv *p, int w, int h,
+                          int in_bits)
 {
     int ow = p->eng_w, oh = p->eng_h;
-    if (!p->effect || !p->loaded || !p->imgs_alloc)
+    const int in_pf = (in_bits == VFX_BITS_10) ? NVCV_RGB10A2 : NVCV_RGBA;
+    const int in_ct = (in_bits == VFX_BITS_10) ? NVCV_P32 : NVCV_U8;
+    if (!p->effect || !p->loaded || !p->imgs_alloc ||
+        p->eng_in_bits != in_bits)
         return false;
 
     pfn_NvCVImage_Dealloc(&p->in_img);
@@ -416,7 +437,7 @@ static bool engine_resize(struct mp_filter *f, struct priv *p, int w, int h)
         p->in10_alloc = false;
     }
 
-    int ra = pfn_NvCVImage_Alloc(&p->in_img, w, h, NVCV_RGBA, NVCV_U8,
+    int ra = pfn_NvCVImage_Alloc(&p->in_img, w, h, in_pf, in_ct,
                                  NVCV_CHUNKY, NVCV_GPU, 32);
     int rb = pfn_NvCVImage_Alloc(&p->out_img, w, h, NVCV_RGB10A2, NVCV_P32,
                                  NVCV_CHUNKY, NVCV_GPU, 32);
@@ -440,7 +461,8 @@ static bool engine_resize(struct mp_filter *f, struct priv *p, int w, int h)
     }
     p->eng_w = w;
     p->eng_h = h;
-    MP_INFO(f, "truehdr: resize %dx%d -> %dx%d (engine kept)\n", ow, oh, w, h);
+    MP_INFO(f, "truehdr: resize %dx%d -> %dx%d (engine kept, %d-bit input)\n",
+            ow, oh, w, h, in_bits);
     return true;
 }
 
@@ -617,6 +639,27 @@ static void emit_status(struct mp_filter *f, struct priv *p, const char *mode)
     p->status_cost_ms = 0;
 }
 
+static bool copy_frame_to_nvcv(struct mp_filter *f, NvCVImage *dst,
+                               const struct mp_image *src, int w, int h,
+                               CUstream stream)
+{
+    CUDA_MEMCPY2D copy = {0};
+
+    copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+    copy.srcDevice     = (CUdeviceptr)src->planes[0];
+    copy.srcPitch      = (size_t)src->stride[0];
+    copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+    copy.dstDevice     = (CUdeviceptr)dst->pixels;
+    copy.dstPitch      = (size_t)dst->pitch;
+    copy.WidthInBytes  = (size_t)w * 4;
+    copy.Height        = (size_t)h;
+    if (cuMemcpy2DAsync(&copy, stream) != CUDA_SUCCESS) {
+        MP_ERR(f, "truehdr: input D2D copy failed\n");
+        return false;
+    }
+    return true;
+}
+
 // ── f_process ──────────────────────────────────────────────────────────────
 
 static void f_process(struct mp_filter *f)
@@ -676,14 +719,17 @@ static void f_process(struct mp_filter *f)
         return;
     }
 
-    // 输入形态判定（TrueHDR 只吃 chunky RGBA8；见头注释）。
+    // TrueHDR takes chunky RGBA8 (8-bit) or RGB10A2 packing (1.3.1+).
+    // The project's 10-bit RGB path is X2BGR10, which matches NVCV_RGB10A2;
+    // X2RGB10 has the opposite R/B order and is deliberately not accepted.
     const int subfmt = mpi->params.hw_subfmt;
     const bool in_rgba8  = (subfmt == IMGFMT_RGBA);
-    const bool in_rgb10  = (subfmt == IMGFMT_X2BGR10 || subfmt == IMGFMT_X2RGB10);
+    const bool in_rgb10  = (subfmt == IMGFMT_X2BGR10);
     const bool in_yuv    = !vfx_imgfmt_is_rgb(subfmt);
     if (!in_rgba8 && !in_rgb10 && !in_yuv) {
         if (!p->fmt_warned) {
-            MP_WARN(f, "truehdr: unsupported input subfmt=%d — passthrough\n", subfmt);
+            MP_WARN(f, "truehdr: unsupported input subfmt=%d "
+                    "(expected RGBA, X2BGR10, or YUV) — passthrough\n", subfmt);
             p->fmt_warned = true;
         }
         emit_status(f, p, "passthrough");
@@ -705,16 +751,40 @@ static void f_process(struct mp_filter *f)
 
     double t0 = truehdr_now_ms();
 
+    // 10-bit SDR input uses RGB10A2 only on SDK >= 1.3.1. Older runtimes keep
+    // the previous RGBA8 path (YUV converts down; X2BGR10 uses the in10_img
+    // staging conversion below).
+    int yuv_bd = 0;
+    int src_bits = VFX_BITS_8;
+    if (in_yuv) {
+        yuv_bd = mp_imgfmt_get_desc(subfmt).bpp[0];
+        src_bits = vfx_bits_from_imgfmt(subfmt);
+    } else if (in_rgb10) {
+        src_bits = VFX_BITS_10;
+    }
+    int in_bits = src_bits;
+    if (in_bits == VFX_BITS_10 && !p->sdk_rgb10_ok) {
+        if (!p->sdk_rgb10_warned) {
+            p->sdk_rgb10_warned = true;
+            MP_INFO(f, "truehdr: VFX SDK < 1.3.1 (or version unknown) — "
+                    "10-bit input unavailable, using RGBA8\n");
+        }
+        in_bits = VFX_BITS_8;
+    }
+
     // ── 引擎（尺寸/参数不匹配则热换图或重建；失败 → 永久直通）────────────
     // 尺寸变化（全屏/缩放/换片）：先试 SetImage 热换（引擎常驻，无 Load）；
     // 失败才退回 destroy + create + Load。
-    if (p->loaded && (p->eng_w != w || p->eng_h != h) && !engine_resize(f, p, w, h))
+    if (p->loaded && p->eng_in_bits != in_bits)
+        engine_destroy(p);
+    if (p->loaded && (p->eng_w != w || p->eng_h != h) &&
+        !engine_resize(f, p, w, h, in_bits))
         engine_destroy(p);
     // 参数变化 → SetU32 轻量更新（零重建，见 engine_params_apply）；失败/尺寸变化
     // → 重建。UI 滑块的节流拖动就走这条路。
     const bool need_rebuild = !p->loaded || !engine_params_apply(f, p);
     if (need_rebuild) {
-        if (!engine_create(f, p, w, h)) {
+        if (!engine_create(f, p, w, h, in_bits)) {
             p->failed = true;
             if (!p->failed_warned) {
                 MP_WARN(f, "truehdr: upconversion unavailable -- passthrough (no retry)\n");
@@ -729,23 +799,21 @@ static void f_process(struct mp_filter *f)
 
     if (!p->fmt_logged) {
         p->fmt_logged = true;
-        MP_INFO(f, "truehdr: %dx%d subfmt=%d (bits=%d) → X2BGR10 HDR10 "
+        MP_INFO(f, "truehdr: %dx%d subfmt=%d (src=%d-bit, input=%d-bit) → X2BGR10 HDR10 "
                 "(primaries=%d transfer=%d max_luma=%d) luminance=%d debanding=%s\n",
-                w, h, subfmt, vfx_bits_from_imgfmt(subfmt),
+                w, h, subfmt, src_bits, in_bits,
                 (int)pl_color_space_hdr10.primaries, (int)pl_color_space_hdr10.transfer,
                 p->e_luminance, p->e_luminance,
                 p->e_debanding_off ? "OFF(diagnostic)" : "on");
     }
 
-    // ── 输入 → in_img（RGBA8）───────────────────────────────────────────
+    // ── Input -> engine input image ──────────────────────────────────────
     bool in_ok = true;
     if (in_yuv) {
-        struct mp_imgfmt_desc desc = mp_imgfmt_get_desc(subfmt);
-        int bd = desc.bpp[0];
         enum yuv_matrix mx = matrix_from_repr(&mpi->params);
         enum yuv_range  rn = range_from_levels(mpi->params.repr.levels);
         const struct pl_dovi_metadata *dovi = dovi_from_image(mpi);
-        if (!ensure_yuv_converter(f, p, bd, mx, rn)) {
+        if (!ensure_yuv_converter(f, p, yuv_bd, mx, rn, in_bits)) {
             in_ok = false;
         } else if (!yuv_to_rgba_convert(&p->yuv_conv,
                                         mpi->planes[0], mpi->stride[0],
@@ -756,19 +824,12 @@ static void f_process(struct mp_filter *f)
             in_ok = false;
         }
     } else if (in_rgba8) {
-        CUDA_MEMCPY2D copy = {0};
-        copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
-        copy.srcDevice     = (CUdeviceptr)mpi->planes[0];
-        copy.srcPitch      = (size_t)mpi->stride[0];
-        copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
-        copy.dstDevice     = (CUdeviceptr)p->in_img.pixels;
-        copy.dstPitch      = (size_t)p->in_img.pitch;
-        copy.WidthInBytes  = (size_t)w * 4;
-        copy.Height        = (size_t)h;
-        in_ok = (cuMemcpy2DAsync(&copy, p->cuda_stream) == CUDA_SUCCESS);
-        if (!in_ok) MP_ERR(f, "truehdr: input D2D copy failed\n");
+        in_ok = copy_frame_to_nvcv(f, &p->in_img, mpi, w, h, p->cuda_stream);
+    } else if (in_bits == VFX_BITS_10) {
+        // X2BGR10 packed RGB matches NVCV_RGB10A2/P32 (R bits 0-9).
+        in_ok = copy_frame_to_nvcv(f, &p->in_img, mpi, w, h, p->cuda_stream);
     } else {
-        // 10-bit 容器的 **SDR** 源（X2BGR10）：先落到 RGBA8。
+        // Legacy SDK fallback: stage RGB10A2, then transfer down to RGBA8.
         if (!p->in10_alloc) {
             int r = pfn_NvCVImage_Alloc(&p->in10_img, w, h, NVCV_RGB10A2,
                                         NVCV_P32, NVCV_CHUNKY, NVCV_GPU, 32);
@@ -780,20 +841,10 @@ static void f_process(struct mp_filter *f)
             }
         }
         if (in_ok) {
-            CUDA_MEMCPY2D copy = {0};
-            copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
-            copy.srcDevice     = (CUdeviceptr)mpi->planes[0];
-            copy.srcPitch      = (size_t)mpi->stride[0];
-            copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
-            copy.dstDevice     = (CUdeviceptr)p->in10_img.pixels;
-            copy.dstPitch      = (size_t)p->in10_img.pitch;
-            copy.WidthInBytes  = (size_t)w * 4;
-            copy.Height        = (size_t)h;
-            if (cuMemcpy2DAsync(&copy, p->cuda_stream) != CUDA_SUCCESS) {
-                MP_ERR(f, "truehdr: input10 D2D copy failed\n");
-                in_ok = false;
-            } else if (pfn_NvCVImage_Transfer(&p->in10_img, &p->in_img, 1.0f,
-                                              p->cuda_stream, NULL) != 0) {
+            in_ok = copy_frame_to_nvcv(f, &p->in10_img, mpi, w, h, p->cuda_stream);
+            if (in_ok &&
+                pfn_NvCVImage_Transfer(&p->in10_img, &p->in_img, 1.0f,
+                                       p->cuda_stream, NULL) != 0) {
                 MP_ERR(f, "truehdr: 10-bit→8-bit transfer failed\n");
                 in_ok = false;
             }
@@ -1042,6 +1093,8 @@ static struct mp_filter *vf_truehdr_create(struct mp_filter *parent, void *optio
         vfx_report_error(f, "truehdr", "sdk", 0, 0, 0);
         p->failed = true;
         p->failed_warned = true;
+    } else {
+        p->sdk_rgb10_ok = vfx_sdk_version() >= TRUEHDR_RGB10_MIN_SDK;
     }
     return f;
 }

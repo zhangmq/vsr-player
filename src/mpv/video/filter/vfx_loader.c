@@ -1,7 +1,8 @@
 // src/mpv/video/filter/vfx_loader.c
-// VFX 库定位与加载层的唯一实现（接口见 vfx_loader.h）——纯搬移自
-// vsr_proc.c：搜索顺序、日志文本、dlopen 顺序与标志、dlsym 符号集合、
-// 失败分支语义均逐字未改。
+// VFX (NVIDIA Video Effects SDK) library discovery and loading layer: the
+// single source of truth for search order, dlopen order/flags, dlsym symbols
+// and failure semantics. The optional NvVFX_GetVersion query drives SDK
+// feature gating (TrueHDR RGB10A2 input requires 1.3.1+).
 #include "vfx_loader.h"
 
 #include <dirent.h>
@@ -22,6 +23,7 @@ PFN_NvVFX_DestroyEffect   pfn_NvVFX_DestroyEffect;
 PFN_NvVFX_SetU32          pfn_NvVFX_SetU32;
 PFN_NvVFX_SetImage        pfn_NvVFX_SetImage;
 PFN_NvVFX_GetImage        pfn_NvVFX_GetImage;
+PFN_NvVFX_GetVersion      pfn_NvVFX_GetVersion;
 PFN_NvVFX_SetCudaStream   pfn_NvVFX_SetCudaStream;
 PFN_NvVFX_Load            pfn_NvVFX_Load;
 PFN_NvVFX_Run             pfn_NvVFX_Run;
@@ -40,6 +42,17 @@ PFN_NvCVImage_Transfer    pfn_NvCVImage_Transfer;
             return false;                                         \
         }                                                         \
     } while (0)
+
+unsigned int vfx_sdk_version(void)
+{
+    unsigned int version = 0;
+
+    if (!g_vfx_lib || !pfn_NvVFX_GetVersion)
+        return 0;
+    if (pfn_NvVFX_GetVersion(&version) != 0)
+        return 0;
+    return version;
+}
 
 bool vfx_load_libraries(void) {
     if (g_vfx_lib) return true;
@@ -185,6 +198,9 @@ bool vfx_load_libraries(void) {
     LOAD_SYM(g_vfx_lib,  NvVFX_SetU32);
     LOAD_SYM(g_vfx_lib,  NvVFX_SetImage);
     LOAD_SYM(g_vfx_lib,  NvVFX_GetImage);
+    // Optional so older SDKs without this symbol still load; callers treat 0
+    // as "SDK version unknown" and use conservative format paths.
+    pfn_NvVFX_GetVersion = (PFN_NvVFX_GetVersion)dlsym(g_vfx_lib, "NvVFX_GetVersion");
     LOAD_SYM(g_vfx_lib,  NvVFX_SetCudaStream);
     LOAD_SYM(g_vfx_lib,  NvVFX_Load);
     LOAD_SYM(g_vfx_lib,  NvVFX_Run);
@@ -213,8 +229,15 @@ bool vfx_load_libraries(void) {
         closedir(dir);
     }
     char *resolved_dir = realpath(nvvfx_dir, NULL);   // 打印规范化绝对路径（否则是拼出来的 ".." 路径）
-    fprintf(stderr, "VSR: NvVFX libraries loaded (nvvfx dir=%s, gen=%s%s%s%s)\n",
+    unsigned int sdk_version = vfx_sdk_version();
+    char sdk_version_str[32] = "";
+    if (sdk_version)
+        snprintf(sdk_version_str, sizeof(sdk_version_str), ", sdk=%u.%u.%u.%u",
+                 (sdk_version >> 24) & 0xffu, (sdk_version >> 16) & 0xffu,
+                 (sdk_version >> 8) & 0xffu, sdk_version & 0xffu);
+    fprintf(stderr, "VSR: NvVFX libraries loaded (nvvfx dir=%s%s, gen=%s%s%s%s)\n",
             resolved_dir ? resolved_dir : nvvfx_dir,
+            sdk_version_str,
             has_vfg ? "1.3+ (VideoFrameGeneration present)"
                     : "legacy (no VideoFrameGeneration)",
             has_truehdr ? ", TrueHDR" : "",
