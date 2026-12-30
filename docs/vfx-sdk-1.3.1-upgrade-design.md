@@ -266,10 +266,10 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
     `lavfi=[format=rgba,hwupload_cuda]` → VFG/VSR 新构建初始化为 `bits=10`、
     输出 `cuda[x2bgr10]`（旧构建为 `bits=8`）；竖屏 RGB8 VFG rotate 输出与
     不旋转逐像素一致（PSNR inf）。
-- **代价**：中间帧仍为 4 字节/像素（RGBA8 与 RGB10A2 相同）；8-bit RGB 输入
-  多一次 GPU 转换。本轮未专门测 10-bit 引擎/转换耗时（VFG 状态行两次均约
-  2.0 ms；既有 VSR 8/10-bit 成本实测接近）。未覆盖：渐变/真实内容视觉 A/B、
-  极端色带素材、RGB8 输入的最终 8-bit 精度 A/B（仅做了功能/格式验证）。
+- **代价与追加实测**：中间帧仍为 4 字节/像素（RGBA8 与 RGB10A2 相同）；8-bit RGB
+  输入多一次 GPU 转换。严格吞吐 A/B（§4.5）未测到回退；渐变/fade/真实素材视觉、
+  RGB8 最终 8-bit 精度和 Ubuntu/Fedora 容器重跑已完成（§4.5）。仍未单独覆盖：
+  极端色带素材、真实桌面/HDR 验收。
 
 ### 3.3 文档、打包与长期记录
 
@@ -306,8 +306,8 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
 ## 4. 验证计划与执行结果
 
 > §4.1–§4.4 保留原计划条目；2026-12-30 的实际执行结果见 §4.5。宿主机为
-> RTX 5060 Ti（驱动 620.85.02）；本轮未在 Ubuntu/Fedora 容器重跑，也没有真实桌面/HDR
-> 手工验收。
+> RTX 5060 Ti（驱动 620.85.02）；Ubuntu 24.04 / Fedora 46 容器重跑已完成，真实桌面/HDR
+> 手工验收仍未覆盖。
 
 ### 4.1 兼容性 / ABI 预检
 
@@ -368,7 +368,10 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
 - [x] F16 输出未被接入，文档记录原因。
 - [x] 版本显示、用户文档与 `gen-components.sh`/`build_release.sh` 文案已同步。
 - [x] `scripts/precommit.sh`、`bash -n`、`git diff --check` 通过。
-- [ ] Ubuntu/Fedora 容器重跑、真实桌面、实际联网下载、发布 tarball 重建与 COMPONENTS 生成（见 §4.5/§5）。
+- [x] Ubuntu 24.04 / Fedora 46 容器重跑（源码构建 + 安装 + headless VSR/VFG/TrueHDR/组合链）。
+- [x] 从 NVIDIA 索引实际联网下载 0.2.1.0 wheel 并校验 SHA-256。
+- [ ] 真实桌面 HDR/交互/输入验收。
+- [ ] `build_release.sh` 完整发布构建与 COMPONENTS 生成。
 
 ### 4.5 实际执行结果（2026-12-30）
 
@@ -394,7 +397,7 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
   `lavfi=[format=rgba,hwupload_cuda],vfg/vsr`：新构建 `bits=10`，输出
   `cuda[x2bgr10]`；旧构建 `bits=8`。RGBA8/BGRA8→RGB10A2 转换探针通过；
   竖屏 RGB8 VFG rotate 与不旋转输出逐像素一致（PSNR inf）。RGB8 最终 8-bit
-  精度 A/B 未做（仅功能/格式验证）。
+  精度 A/B 见本节末尾“追加验证”。
 - **安装器**（隔离 HOME，伪造 NVIDIA 索引/curl，提供真实 0.2.1.0 wheel）：
   - 成功：选中固定文件、SHA-256 通过、提取 22 个库、写入 `VSR-VFX-WHEEL=0.2.1.0`，
     摘要 `VFX: 1.3.1.0 (wheel 0.2.1.0)`。
@@ -404,8 +407,35 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
 - **构建/静态检查**：`scripts/precommit.sh` 通过（键位、qmllint、lupdate/lrelease、
   翻译完整性、`ninja -C build`）；改动脚本 `bash -n`、`git diff --check` 通过。
 
-未覆盖：Ubuntu 24.04 / Fedora 46 容器重跑、真实桌面的 HDR/交互验收、实际从网络下载
-（本轮用本地镜像承载同一真实 wheel）、`build_release.sh` 完整打包与 COMPONENTS 生成。
+- **追加验证（2026-12-30，`build/scratch/precision/RESULTS.md`）**：
+  - **渐变/fade 视觉 A/B**（最终 8-bit `rtImage`，基线 `a0972b7` vs 当前 `58c2ae3`；
+    旧 VFG fade 多一个前置重复帧，已剔除以对齐）：VFG 渐变行均值 RMS 0.2935→0.1106 LSB，
+    VSR 0.8008→0.5053 LSB；VFG fade 线性残差 0.3577→0.0756 LSB、二阶差分
+    0.8698→0.1714；VSR fade 相对期望 RMS 0.7341→0.1556、平均偏差
+    -0.672→-0.095 LSB。真实素材（本地样本，不提交）VFG MAE 0.230 LSB/max 2、
+    VSR MAE 0.907/max 14。
+  - **RGB8 最终 8-bit 精度**：VSR 2× PSNR 30.85→30.90 dB（提升很小）；RGB8 VFG
+    运动测试的逐帧 RMSE 0.9873→1.0377（该测试未改善；差距小于 0.5 LSB，处于插值
+    误差/最终 dither 的量级）；但 RGB8 fade 测试显示时间量化/带状明显改善（线性
+    残差 0.2386→0.0607 LSB、二阶差分 0.9143→0.0380、相对期望 RMS
+    0.3322→0.0787），且 SDK 1.3.0.0/1.3.1.0 区域均值逐位一致。
+  - **严格吞吐 A/B**（1080p30 15 s testsrc2，NVDEC，无 rtImage 落盘，预热后 5 次
+    交替重复；以下为中位吞吐）：VSR-only 80.7→82.4 fps，VFG-only 290.4→294.1 fps，
+    VSR+VFG 91.0→92.3 fps；变化在测量波动内，滤镜 cost 基本不变，未测到 10-bit
+    回退。
+  - **容器重跑**：Ubuntu 24.04.4 与 Fedora 46 内源码构建并通过 `install.sh` 安装真实的
+    nvidia-vfx 0.2.1.0（联网下载、SHA-256 校验、VFX 1.3.1.0；Fedora 首次下载遇到一次
+    curl HTTP/2 错误，重试成功）。安装后的二进制在 headless Weston 2560x1440 下
+    VSR 2×、VFG 2×、TrueHDR 直入、VSR+TrueHDR+VFG 四种模式全部通过：
+    `sdk=1.3.1.0`、VSR/VFG `bits=10`、TrueHDR 8-bit YUV `src=8-bit, input=10-bit`；
+    组合链 VSR/VFG/TrueHDR 均 active；VSR dump 1280x720→2560x1440，干净窗口与
+    VSR dump 的 MAE ≈0.28 LSB、max 1 LSB。Ubuntu 用 nvdec，Fedora 用 libopenh264
+    （功能验证）。
+  - 视觉/耗时 A/B 默认使用开发树 SDK 1.3.0.0；RGB8 fade 在 1.3.1.0 复测一致，容器
+    验证使用 1.3.1.0。
+
+仍未覆盖：真实桌面的 HDR/交互/输入验收、极端色带素材、`build_release.sh` 完整发布构建与
+COMPONENTS 生成。容器重跑和实际联网下载已完成（见上）。
 
 ## 5. 已落地决策、边界与未覆盖项
 
@@ -423,9 +453,10 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
   改掉（§3.2.1/§4.5）；VSR/VFG 的 YUV 与 RGB8 输入均走 10-bit，TrueHDR 的 YUV
   输入（含 8-bit）在 1.3.1 上也走 10-bit；PR #116 收编此行为。最终 SDR 输出仍
   为 8-bit。
-- **未覆盖项**：Ubuntu/Fedora 容器重跑、真实桌面/HDR/交互验收、实际联网下载（本轮用
-  本地镜像承载同一真实 wheel）、`build_release.sh` 完整打包与 COMPONENTS/许可最终核对、
-  渐变/真实素材视觉 A/B、VSR/VFG 10-bit 引擎耗时 A/B、RGB8 输入的最终 8-bit 精度 A/B。
+- **验证范围**：容器重跑、实际联网下载、渐变/真实素材视觉 A/B、VSR/VFG 10-bit 引擎耗时
+  A/B、RGB8 最终 8-bit 精度 A/B 已完成（§4.5；本地证据 `build/scratch/precision/`）。
+  **未覆盖**：真实桌面/HDR/交互验收、极端色带素材、`build_release.sh` 完整发布构建与
+  COMPONENTS/许可最终核对。
 - 本方案不包含：F16 输出、自动更新 VFX、UI 新控件、Python 绑定、其他 VFX 效果
   参数/行为调整（上述 8-bit 源位深策略除外）、scRGB HDR 上屏实现。
 
