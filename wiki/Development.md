@@ -35,13 +35,19 @@ Custom filters live in `src/mpv/video/filter/`: `vf_hwup`, `vf_vsr`, `vf_truehdr
 | `ninja -C build` | build the Qt client |
 | `./scripts/build-from-source.sh` | end-to-end: deps check → build → install → dependency snapshot |
 | `./scripts/build_release.sh [--variant=standard\|full] [--fruc-backend=vfg\|rife]` | release build + dist RPATH + dependency collection + closure check + tarball |
-| `./scripts/build_appimage.sh` | package the full staging tree as a cross-distro AppImage (Ubuntu 24.04 baseline; see the AppImage investigation note) |
+| `./scripts/build_appimage.sh` | build the x86_64 quick-sharun/uruntime AppImage in an Arch container (bundles glibc and the user-space stack; host keeps kernel/firmware, NVIDIA driver and desktop services) |
+| `./scripts/appimage-check.py <AppDir>` | static NEEDED/driver/ISA checks for a quick-sharun AppDir |
 | `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | install to `~/.local` (dev mode reads the build tree; `--dev` forces it; `--no-vfx/--no-rtx` keep the 900 MB VFX runtime out; VFX is optional and unattended installs skip it unless `--accept-vfx-license` is given; the GUI can install it later) |
 | `./scripts/check-deps.sh` | compare build-time dependency snapshot with the current system |
 | `./scripts/update-translations.sh` / `--check` | refresh `.ts` from sources / verify completeness |
 
 `--no-rtx` (or `-Dno_rtx=true` for the mpv build) also disables the CUDA/VFX half of the
 filter chain, which is how the player is smoke-tested on a machine without an NVIDIA GPU.
+
+The AppImage build runs as root inside a disposable standard Arch container; it needs the
+official Qt 6.12.1 tree at `QT_PREFIX`, a CUDA Toolkit, Arch's FFmpeg 9.x/libplacebo
+7.387, LLVM-free Mesa and libdvdread 7.1.1. See the header of `scripts/build_appimage.sh`;
+the script refuses to run on CachyOS because its glibc/start files require x86-64-v3.
 
 Gotchas worth knowing:
 

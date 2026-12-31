@@ -149,27 +149,44 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 Check your Qt with `pkg-config --modversion Qt6Quick`: ≥ 6.12 → standard; otherwise use the
 prebuilt `full` tarball (it carries Qt).
 
-### AppImage (Ubuntu 24.04 baseline, x86_64)
+### AppImage (x86_64)
 
-`./scripts/build_release.sh --variant=full` followed by `./scripts/build_appimage.sh`
-produces `build/vsr-player-<ver>-ubuntu2404-x86_64.AppImage`. The current build has been
-exercised in the project's Ubuntu 24.04, Debian 13 and Fedora 46 test containers and on
-the CachyOS development host, with the host desktop runtime packages installed. **It is a
-development artifact, not an official release, and has not been validated on
-factory-fresh installations.** Make it executable and run it directly (host FUSE), or use
-`APPIMAGE_EXTRACT_AND_RUN=1` where FUSE is unavailable.
+`./scripts/build_appimage.sh` (inside the project's Arch build container) produces
+`build/vsr-player-<ver>-anylinux-x86_64.AppImage`. It is deployed with quick-sharun and
+packed with uruntime, so FUSE is not required: without FUSE it falls back to user
+namespaces or to extracting into a temporary directory. Make it executable and run it
+directly; no installation and no root is needed.
 
-**Disclaimer and host libraries.** The AppImage is provided as-is for testing, with no
-support promise. It links against the host desktop/graphics/audio stack instead of
-bundling all of it. On Ubuntu 24.04.4's default desktop image, for example, the following
-direct dependencies are not installed by default: `libvpl.so.2`, `libOpenCL.so.1`,
-`libva.so.2` (and its `drm`/`x11`/`wayland` variants), `libvdpau.so.1`,
-`libXpresent.so.1`, `libjack.so.0`, and — for the X11 backend — `libxcb-cursor.so.0`.
-Install the corresponding distribution packages (Ubuntu/Debian: `libvpl2
-ocl-icd-libopencl1 libva2 libva-drm2 libva-x11-2 libva-wayland2 libvdpau1 libxpresent1
-libjack-jackd2-0 libxcb-cursor0`); missing libraries appear as dynamic-loader errors.
-Other desktops/distributions may have the same gaps. CA certificates and the NVIDIA
-driver are still required when VFX is used.
+**Bundled.** glibc and its loader, gconv/NSS modules and all user-space libraries the
+application needs: Qt 6.12.1 (official binary, with its ICU 73), FFmpeg 9.1, libplacebo
+7.387, libxml2 2.15.4 with ICU 78, libmpv and the media/audio stacks, the Vulkan loader,
+Mesa's user-space OpenGL/Vulkan/VA-API drivers, the VA-API/VDPAU client libraries, and the
+CUDA runtime used by the AI filters (libnvrtc, its builtins and libcudart). The
+distribution's own glibc, Qt, FFmpeg and Mesa are not used.
+
+**Host boundary.** The following stay on the system: the kernel, its modules and firmware;
+the NVIDIA proprietary driver (libcuda, NVIDIA's Vulkan/OpenGL/EGL drivers, NVDEC/NVENC,
+...); the display server (Wayland compositor or X11); the audio server (PipeWire/PulseAudio)
+and other system services (D-Bus, systemd, ...). On NVIDIA the driver must match the
+installed kernel module. On AMD/Intel the bundled Mesa user-space driver needs a working
+kernel driver and firmware from the system. This is the one boundary that prevents a single
+file with zero host requirements: drivers and firmware are tied to the kernel.
+
+**Requirements.** x86_64 Linux; a working Vulkan 1.4 driver (NVIDIA: the host driver;
+AMD/Intel: the bundled Mesa on top of the host kernel driver/firmware); a system CA trust
+store for the in-app NVIDIA VFX download (for example `ca-certificates`). The player itself
+does not need an NVIDIA GPU. AI features require an NVIDIA Turing or newer GPU and driver
+570.190+ / 580.82+ / 590.44+; with a working Vulkan driver but no compatible NVIDIA GPU or
+driver the player still runs and only the AI features are unavailable.
+
+**Build notes.** The build runs as root in a disposable standard Arch container (not
+CachyOS: its glibc/start files require x86-64-v3 and would make the result unusable on older
+CPUs). It needs the official Qt 6.12.1 tree at `QT_PREFIX`, a CUDA Toolkit, Arch's FFmpeg
+9.x/libplacebo 7.387, an LLVM-free Mesa build, and libdvdread 7.1.1 (mpv v0.42.0 does not
+build against 7.1.2). The header of `scripts/build_appimage.sh` lists the details. The
+script statically checks the deployed AppDir for a complete NEEDED closure, absence of
+NVIDIA driver/VFX libraries, the bundled glibc pieces and baseline x86-64 ISA requirements;
+it does not run the application.
 
 The AppImage is a normal player without VFX. When the runtime is missing, the GPU/driver
 passes the VFX requirement, and a CA trust store is present, the app shows a

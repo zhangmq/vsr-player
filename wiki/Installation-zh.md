@@ -122,22 +122,35 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 
 用 `pkg-config --modversion Qt6Quick` 检查 Qt：≥ 6.12 → 用 standard；否则用预编译的 `full` 压缩包（自带 Qt）。
 
-### AppImage（Ubuntu 24.04 基线，x86_64）
+### AppImage（x86_64）
 
-先执行 `./scripts/build_release.sh --variant=full`，再执行 `./scripts/build_appimage.sh`，产出
-`build/vsr-player-<版本>-ubuntu2404-x86_64.AppImage`。当前构建已在项目的 Ubuntu 24.04、
-Debian 13、Fedora 46 测试容器和 CachyOS 开发机上验证；这些环境都预先安装了宿主桌面运行库。
-**它是开发产物，不是正式发布，也未在出厂默认系统上验证。** 加可执行权限后直接运行（依赖宿主的
-FUSE）；没有 FUSE 时可用 `APPIMAGE_EXTRACT_AND_RUN=1`。
+在项目的 Arch 构建容器中执行 `./scripts/build_appimage.sh`，产出
+`build/vsr-player-<版本>-anylinux-x86_64.AppImage`。它用 quick-sharun 部署、由 uruntime 启动，
+不需要 FUSE：没有 FUSE 时会自动退回 user namespace 或解包到临时目录。加可执行权限后直接运行，
+无需安装、无需 root。
 
-**免责声明与宿主库。** 该 AppImage 按“现状”提供用于测试，不承诺支持。它没有打包全部依赖，
-而是链接宿主的桌面/图形/音频库。例如 Ubuntu 24.04.4 默认桌面镜像不安装以下直接依赖：
-`libvpl.so.2`、`libOpenCL.so.1`、`libva.so.2`（及其 `drm`/`x11`/`wayland` 变体）、
-`libvdpau.so.1`、`libXpresent.so.1`、`libjack.so.0`，以及 X11 后端的
-`libxcb-cursor.so.0`。安装对应发行版包（Ubuntu/Debian：`libvpl2 ocl-icd-libopencl1 libva2
-libva-drm2 libva-x11-2 libva-wayland2 libvdpau1 libxpresent1 libjack-jackd2-0
-libxcb-cursor0`）后再运行；缺少库时加载器会报错。其他桌面/发行版可能有同样缺口。
-使用 VFX 时仍需要 CA 证书与 NVIDIA 驱动。
+**包内自带。** glibc 与动态加载器、gconv/NSS 模块，以及应用所需的全部用户态库：Qt 6.12.1（官方
+二进制，自带 ICU 73）、FFmpeg 9.1、libplacebo 7.387、libxml2 2.15.4 与 ICU 78、libmpv 及媒体/音频栈、
+Vulkan loader、Mesa 的 OpenGL/Vulkan/VA-API 用户态驱动、VA-API/VDPAU 客户端库，以及 AI 滤镜用的 CUDA
+运行时（libnvrtc、其 builtins 与 libcudart）。它不使用发行版自带的 glibc、Qt、FFmpeg 或 Mesa。
+
+**宿主提供。** 内核、内核模块与固件；NVIDIA 专有驱动（`libcuda`、NVIDIA 的 Vulkan/OpenGL/EGL 驱动、
+NVDEC/NVENC 等）；显示服务器（Wayland 合成器或 X11）；音频服务器（PipeWire/PulseAudio）与其他系统
+服务（D-Bus、systemd 等）。NVIDIA 机器上，驱动必须与已安装的内核模块配套。AMD/Intel 机器上，包内 Mesa
+用户态驱动需要系统正常提供内核驱动与固件。这正是无法做到“单文件、零宿主要求”的那条边界：驱动和固件
+与内核绑定。
+
+**要求。** x86_64 Linux；可用的 Vulkan 1.4 驱动（NVIDIA：宿主驱动；AMD/Intel：包内 Mesa + 宿主内核
+驱动/固件）；用于应用内下载 NVIDIA VFX 的系统 CA 信任库（如 `ca-certificates`）。播放器本身不需要
+NVIDIA GPU。AI 功能要求 NVIDIA Turing 或更新 GPU 与 570.190+ / 580.82+ / 590.44+ 驱动；若 Vulkan
+驱动可用但 GPU/驱动不受支持，播放器仍可运行，只是 AI 功能不可用。
+
+**构建说明。** 构建在一次性标准 Arch 容器中以 root 运行（不能用 CachyOS：其 glibc/启动文件要求
+x86-64-v3，产物在较老 CPU 上无法启动）。需要 `QT_PREFIX` 下的官方 Qt 6.12.1、CUDA Toolkit、Arch
+FFmpeg 9.x / libplacebo 7.387、无 LLVM 的 Mesa，以及 libdvdread 7.1.1（mpv v0.42.0 不能针对 7.1.2
+编译）。细节见 `scripts/build_appimage.sh` 头部。脚本会对部署后的 AppDir 做静态检查：NEEDED 闭包
+完整、不含 NVIDIA 驱动/VFX 库、glibc 组件齐全、所有 ELF 不要求高于 baseline 的 x86-64 ISA；它不会
+运行应用。
 
 AppImage 在没有 VFX 时是普通播放器。若运行时缺失、GPU/驱动满足 VFX 要求且系统有 CA 证书库，
 应用会在启动时显示 **“Download NVIDIA VFX runtime?”** 对话框，**不会自动下载**。选择

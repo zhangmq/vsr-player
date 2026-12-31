@@ -161,12 +161,19 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ```
 
 The prebuilt tarball installs a **VSR Player** launcher entry and can be used as the default
-video/audio handler. An **AppImage** (Ubuntu 24.04 baseline, x86_64) is built with
-`scripts/build_appimage.sh`. The AppImage is a development/test artifact, not an official
-release; it is exercised only in the project's test containers and CachyOS development
-host and relies on host desktop libraries. See
-[wiki: Installation](https://github.com/zhangmq/vsr-player/wiki/Installation) for the
-disclaimer and known host-library gaps. VFX is optional in every package: the AppImage/GUI offers the
+video/audio handler. An **x86_64 AppImage** is built with `scripts/build_appimage.sh`. It
+bundles its user-space stack — glibc and its loader, Qt, FFmpeg, libplacebo, Mesa's
+user-space OpenGL/Vulkan/VA-API drivers, the Vulkan loader and the other application
+libraries — so the distribution's own glibc, Qt and FFmpeg are not used, and FUSE is not
+required. The host provides only the kernel-coupled and service layer: kernel, modules and
+firmware; the NVIDIA proprietary driver (including its Vulkan/OpenGL/CUDA/NVDEC
+libraries); and the desktop/audio services. The system CA trust store is still needed for
+the in-app VFX download. On NVIDIA the system's driver must match its
+kernel module; on AMD/Intel the Mesa user-space drivers are bundled while the kernel driver
+and firmware still come from the system. A working Vulkan 1.4 driver is required, and AI
+features additionally need a supported NVIDIA GPU and driver. See
+[wiki: Installation](https://github.com/zhangmq/vsr-player/wiki/Installation) for the exact
+boundary. VFX is optional in every package: the AppImage/GUI offers the
 pinned runtime download on startup when VFX is missing (or later from the VFX panel), and
 `install.sh` asks before downloading; non-interactive installs skip VFX unless
 `--accept-vfx-license` is passed. The player itself works normally without VFX. Packaging
@@ -180,7 +187,7 @@ variants, manual builds and version compatibility:
 | GPU | RTX 20-series | VSR needs RTX 20+; the default interpolation backend needs **Ada/Blackwell** (Ampere+ for the frozen RIFE source build) |
 | Driver | 570.190+, 580.82+ or 590.44+ (newer branches accepted) | Required by the pinned VFX SDK 1.3.1; Wayland works out of the box |
 | VFX SDK | 1.3.1 (`nvidia-vfx` 0.2.1.0, pinned), optional | When missing, the AppImage/GUI offers the download on startup and from the VFX panel. `install.sh` asks first; non-interactive installs download only with `--accept-vfx-license`. SHA-256 verified, never into a Python environment. GUI downloads also need a system CA store (e.g. `ca-certificates`) |
-| Qt | 6.11+ for source builds; 6.12+ for the standard tarball | Otherwise use the prebuilt `full` tarball (bundles Qt) |
+| Qt | 6.11+ for source builds; 6.12+ for the standard tarball | The AppImage and the prebuilt `full` tarball bundle Qt; the AppImage needs no system Qt |
 
 ## Playing
 

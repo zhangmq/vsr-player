@@ -127,8 +127,13 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ```
 
 The prebuilt tarball installs a **VSR Player** launcher entry and can be used as the default
-video/audio handler. An AppImage (Ubuntu 24.04 baseline, x86_64) is built with
-`scripts/build_appimage.sh`. VFX is optional: the AppImage/GUI prompts to download the pinned
+video/audio handler. An **x86_64 AppImage** is built with `scripts/build_appimage.sh`; it
+bundles its user-space stack (glibc, Qt, FFmpeg, libplacebo, Mesa, the Vulkan loader, ...),
+so it does not use the distribution's glibc/Qt/FFmpeg and needs no FUSE. Only the
+kernel/modules/firmware, the NVIDIA proprietary driver, the desktop/audio services, and the
+system CA trust store needed by the optional VFX download stay on the host; see
+[wiki: Installation](https://github.com/zhangmq/vsr-player/wiki/Installation)
+for the driver boundary. VFX is optional: the AppImage/GUI prompts to download the pinned
 runtime at startup when it is missing (or later from the VFX panel), and `install.sh` asks
 before downloading; non-interactive installs skip VFX unless `--accept-vfx-license` is passed.
 
@@ -139,7 +144,7 @@ before downloading; non-interactive installs skip VFX unless `--accept-vfx-licen
 | GPU | RTX 20-series | VSR needs RTX 20+; the default interpolation backend needs **Ada/Blackwell** |
 | Driver | 570.190+, 580.82+ or 590.44+ (newer branches accepted) | Required by the pinned VFX SDK 1.3.1; Wayland works out of the box |
 | VFX SDK | 1.3.1 (`nvidia-vfx` 0.2.1.0, pinned), optional | The GUI/AppImage offers the download on startup and in the VFX panel; `install.sh` asks first (non-interactive needs `--accept-vfx-license`). SHA-256 verified, never into a Python env; the GUI download needs a system CA store |
-| Qt | 6.11+ for source builds; 6.12+ for the standard tarball | Build the `full` variant if your distro ships older Qt |
+| Qt | 6.11+ for source builds; 6.12+ for the standard tarball | The AppImage and `full` tarball bundle Qt; build the `full` variant if your distro ships older Qt |
 
 ## Playing
 

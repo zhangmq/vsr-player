@@ -34,13 +34,19 @@ wiki/               source for the GitHub wiki (see wiki/README.md)
 | `ninja -C build` | 构建 Qt 客户端 |
 | `./scripts/build-from-source.sh` | 端到端：依赖检查 → 构建 → 安装 → 依赖快照 |
 | `./scripts/build_release.sh [--variant=standard\|full] [--fruc-backend=vfg\|rife]` | 发布构建 + dist RPATH + 依赖收集 + 闭合检查 + 压缩包 |
-| `./scripts/build_appimage.sh` | 把 full 暂存树打成跨发行版 AppImage（Ubuntu 24.04 基线；见 AppImage 调研记录） |
+| `./scripts/build_appimage.sh` | 在 Arch 容器中构建 x86_64 quick-sharun/uruntime AppImage（自带 glibc 与用户态栈；宿主只保留内核/固件、NVIDIA 驱动与桌面服务） |
+| `./scripts/appimage-check.py <AppDir>` | 对 quick-sharun AppDir 做 NEEDED / 驱动 / ISA 静态检查 |
 | `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | 安装到 `~/.local`（dev 模式读取构建树；`--dev` 强制使用；`--no-vfx/--no-rtx` 可避开 900 MB 的 VFX 运行时；VFX 是可选组件，非交互安装默认跳过，显式 `--accept-vfx-license` 才自动下载；之后可从图形界面安装） |
 | `./scripts/check-deps.sh` | 将构建时的依赖快照与当前系统比对 |
 | `./scripts/update-translations.sh` / `--check` | 从源码刷新 `.ts` / 校验完整性 |
 
 `--no-rtx`（mpv 构建则用 `-Dno_rtx=true`）还会关掉滤镜链的 CUDA/VFX 一半，没有 NVIDIA GPU 的
 机器就是靠它做冒烟测试的。
+
+AppImage 的构建以 root 身份在一次性标准 Arch 容器中进行；需要 `QT_PREFIX` 下的官方 Qt 6.12.1、
+CUDA Toolkit、Arch 的 FFmpeg 9.x / libplacebo 7.387、无 LLVM 的 Mesa，以及 libdvdread 7.1.1。
+细节见 `scripts/build_appimage.sh` 头部；由于 CachyOS 的 glibc/启动文件要求 x86-64-v3，脚本拒绝在
+CachyOS 上运行。
 
 值得知道的坑：
 
