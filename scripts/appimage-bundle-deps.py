@@ -11,9 +11,11 @@ are bundled: the project requires Vulkan >= 1.4.309 and Wayland >= 1.23, which
 Ubuntu 24.04 does not provide; the host still supplies the NVIDIA Vulkan ICD
 and the Wayland compositor.
 
-libpcre2 stays on the host as well: it is a core host library used by
-libselinux and by the bundled GLib.  Keeping both sides on the distro's copy
-avoids mixing a bundled pcre2 with the host libselinux (Fedora warned about
+libselinux is bundled as well: the bundled libgio/libmount need it and some
+otherwise compatible hosts (for example the CachyOS development host) do not
+install the separate package.  libpcre2 stays on the host: it is a core host
+library used by the bundled libselinux and GLib.  Keeping the distro's copy
+avoids mixing a bundled pcre2 with other host libraries (Fedora warned about
 missing symbol version information when the AppImage shipped its own pcre2).
 
 Run this inside the target-baseline build environment (Ubuntu 24.04 for the
@@ -41,7 +43,7 @@ BLOCK = re.compile(
     r"libcuda|libnvidia|libEGL|libGLX|libOpenGL|libGL\.|libGLES|"
     r"libGLdispatch|libgbm|libdrm|libva|libvdpau|libvpl|libOpenCL|"
     r"libX|libxcb|libxkbcommon|"
-    r"libasound|libpulse|libpipewire|libjack|libsystemd|libudev|libselinux|"
+    r"libasound|libpulse|libpipewire|libjack|libsystemd|libudev|"
     r"libcap\.so|libpcre2)"
 )
 
