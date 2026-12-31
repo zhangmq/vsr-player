@@ -1,15 +1,28 @@
 #!/usr/bin/env python3
 """Close an AppDir's shared-library dependency set from the build machine.
 
+This AppImage is a development artifact, not an official release.  It is
+exercised in the project's Ubuntu 24.04 / Debian 13 / Fedora 46 containers and
+the CachyOS development host with their host runtime packages installed; it is
+not validated on factory-fresh systems.  See wiki/Installation.md for the
+disclaimer and host requirements.
+
 The AppImage keeps the host's NVIDIA driver and the desktop/audio/service
 stack that is coupled to it (glibc/libstdc++, EGL/GL, X11/xcb, xkbcommon,
 DRM/GBM, OpenCL, VA/VDPAU/VPL, ALSA/PulseAudio/PipeWire/JACK, systemd, ...).
-Every other shared-library dependency is copied from the build machine into
-AppDir/usr/lib so the image does not depend on the target distro's versions of
-those libraries.  In particular the Vulkan loader and Wayland client libraries
-are bundled: the project requires Vulkan >= 1.4.309 and Wayland >= 1.23, which
-Ubuntu 24.04 does not provide; the host still supplies the NVIDIA Vulkan ICD
-and the Wayland compositor.
+It also leaves the official excludelist base/font libraries to the host:
+fontconfig, freetype, harfbuzz, fribidi, zlib, expat, gpg-error, gmp, com_err
+and libusb-1.0.  Every other shared-library dependency is copied from the
+build machine into AppDir/usr/lib so the image does not depend on the target
+distro's versions of those libraries.
+
+The project requires Vulkan >= 1.4.309 and Wayland >= 1.23, which Ubuntu 24.04
+does not provide, so the Vulkan loader and Wayland client libraries are
+bundled; the host still supplies the NVIDIA Vulkan ICD and the Wayland
+compositor.  libwayland-client is the one active excludelist entry we keep
+bundled on purpose (mpv needs >= 1.23); the excludelist warns about Mesa
+interaction, so Wayland is exercised under headless Weston in the containers
+and real desktops remain a known gap.
 
 libselinux is bundled as well: the bundled libgio/libmount need it and some
 otherwise compatible hosts (for example the CachyOS development host) do not
@@ -44,7 +57,10 @@ BLOCK = re.compile(
     r"libGLdispatch|libgbm|libdrm|libva|libvdpau|libvpl|libOpenCL|"
     r"libX|libxcb|libxkbcommon|"
     r"libasound|libpulse|libpipewire|libjack|libsystemd|libudev|"
-    r"libcap\.so|libpcre2)"
+    r"libcap\.so|libpcre2|"
+    # Official excludelist base/font libraries left to the target system.
+    r"libcom_err|libexpat|libfontconfig|libfreetype|libfribidi|libgmp\.so|"
+    r"libgpg-error|libharfbuzz|libusb-1\.0|libz\.so)"
 )
 
 ELF_MAGIC = b"\x7fELF"

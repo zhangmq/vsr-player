@@ -125,6 +125,7 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ```
 
 预编译压缩包会装上 **VSR Player** 启动器入口，可设为视频/音频默认打开方式。项目也会构建 **AppImage**（Ubuntu 24.04 基线、x86_64；`scripts/build_appimage.sh`）。所有包里的 VFX 都是可选组件：AppImage/图形界面在 VFX 缺失时会于启动时提示从 NVIDIA 下载固定版本，VFX 面板里也可随时下载；`install.sh` 会先询问，非交互安装需显式传 `--accept-vfx-license` 才会下载。没有 VFX 时播放器照常工作。打包变体、手工构建与版本兼容性见 [wiki：安装](https://github.com/zhangmq/vsr-player/wiki/Installation)。
+该 AppImage 目前是开发/测试产物，不是正式发布：它只在项目预先装好桌面运行库的测试环境和 CachyOS 开发机上验证过，并依赖宿主提供部分桌面库。免责声明与已知缺口见 [wiki：安装](https://github.com/zhangmq/vsr-player/wiki/Installation) 的 AppImage 一节。所有包里的 VFX 都是可选组件：AppImage/图形界面在 VFX 缺失时会于启动时提示从 NVIDIA 下载固定版本，VFX 面板里也可随时下载；`install.sh` 会先询问，非交互安装需显式传 `--accept-vfx-license` 才会下载。没有 VFX 时播放器照常工作。打包变体、手工构建与版本兼容性见 [wiki：安装](https://github.com/zhangmq/vsr-player/wiki/Installation)。
 
 ## 前置要求
 

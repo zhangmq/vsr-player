@@ -162,7 +162,11 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 
 The prebuilt tarball installs a **VSR Player** launcher entry and can be used as the default
 video/audio handler. An **AppImage** (Ubuntu 24.04 baseline, x86_64) is built with
-`scripts/build_appimage.sh`. VFX is optional in every package: the AppImage/GUI offers the
+`scripts/build_appimage.sh`. The AppImage is a development/test artifact, not an official
+release; it is exercised only in the project's test containers and CachyOS development
+host and relies on host desktop libraries. See
+[wiki: Installation](https://github.com/zhangmq/vsr-player/wiki/Installation) for the
+disclaimer and known host-library gaps. VFX is optional in every package: the AppImage/GUI offers the
 pinned runtime download on startup when VFX is missing (or later from the VFX panel), and
 `install.sh` asks before downloading; non-interactive installs skip VFX unless
 `--accept-vfx-license` is passed. The player itself works normally without VFX. Packaging

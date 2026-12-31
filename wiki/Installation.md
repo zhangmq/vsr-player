@@ -153,8 +153,23 @@ prebuilt `full` tarball (it carries Qt).
 
 `./scripts/build_release.sh --variant=full` followed by `./scripts/build_appimage.sh`
 produces `build/vsr-player-<ver>-ubuntu2404-x86_64.AppImage`. The current build has been
-tested on Ubuntu 24.04, Debian 13 and Fedora 46. Make it executable and run it directly
-(host FUSE), or use `APPIMAGE_EXTRACT_AND_RUN=1` where FUSE is unavailable.
+exercised in the project's Ubuntu 24.04, Debian 13 and Fedora 46 test containers and on
+the CachyOS development host, with the host desktop runtime packages installed. **It is a
+development artifact, not an official release, and has not been validated on
+factory-fresh installations.** Make it executable and run it directly (host FUSE), or use
+`APPIMAGE_EXTRACT_AND_RUN=1` where FUSE is unavailable.
+
+**Disclaimer and host libraries.** The AppImage is provided as-is for testing, with no
+support promise. It links against the host desktop/graphics/audio stack instead of
+bundling all of it. On Ubuntu 24.04.4's default desktop image, for example, the following
+direct dependencies are not installed by default: `libvpl.so.2`, `libOpenCL.so.1`,
+`libva.so.2` (and its `drm`/`x11`/`wayland` variants), `libvdpau.so.1`,
+`libXpresent.so.1`, `libjack.so.0`, and — for the X11 backend — `libxcb-cursor.so.0`.
+Install the corresponding distribution packages (Ubuntu/Debian: `libvpl2
+ocl-icd-libopencl1 libva2 libva-drm2 libva-x11-2 libva-wayland2 libvdpau1 libxpresent1
+libjack-jackd2-0 libxcb-cursor0`); missing libraries appear as dynamic-loader errors.
+Other desktops/distributions may have the same gaps. CA certificates and the NVIDIA
+driver are still required when VFX is used.
 
 The AppImage is a normal player without VFX. When the runtime is missing, the GPU/driver
 passes the VFX requirement, and a CA trust store is present, the app shows a

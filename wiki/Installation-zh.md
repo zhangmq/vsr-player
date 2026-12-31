@@ -125,9 +125,19 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ### AppImage（Ubuntu 24.04 基线，x86_64）
 
 先执行 `./scripts/build_release.sh --variant=full`，再执行 `./scripts/build_appimage.sh`，产出
-`build/vsr-player-<版本>-ubuntu2404-x86_64.AppImage`。当前构建已在 Ubuntu 24.04、Debian 13 和
-Fedora 46 上验证。加可执行权限后直接运行（依赖宿主的 FUSE）；没有 FUSE 时可用
-`APPIMAGE_EXTRACT_AND_RUN=1`。
+`build/vsr-player-<版本>-ubuntu2404-x86_64.AppImage`。当前构建已在项目的 Ubuntu 24.04、
+Debian 13、Fedora 46 测试容器和 CachyOS 开发机上验证；这些环境都预先安装了宿主桌面运行库。
+**它是开发产物，不是正式发布，也未在出厂默认系统上验证。** 加可执行权限后直接运行（依赖宿主的
+FUSE）；没有 FUSE 时可用 `APPIMAGE_EXTRACT_AND_RUN=1`。
+
+**免责声明与宿主库。** 该 AppImage 按“现状”提供用于测试，不承诺支持。它没有打包全部依赖，
+而是链接宿主的桌面/图形/音频库。例如 Ubuntu 24.04.4 默认桌面镜像不安装以下直接依赖：
+`libvpl.so.2`、`libOpenCL.so.1`、`libva.so.2`（及其 `drm`/`x11`/`wayland` 变体）、
+`libvdpau.so.1`、`libXpresent.so.1`、`libjack.so.0`，以及 X11 后端的
+`libxcb-cursor.so.0`。安装对应发行版包（Ubuntu/Debian：`libvpl2 ocl-icd-libopencl1 libva2
+libva-drm2 libva-x11-2 libva-wayland2 libvdpau1 libxpresent1 libjack-jackd2-0
+libxcb-cursor0`）后再运行；缺少库时加载器会报错。其他桌面/发行版可能有同样缺口。
+使用 VFX 时仍需要 CA 证书与 NVIDIA 驱动。
 
 AppImage 在没有 VFX 时是普通播放器。若运行时缺失、GPU/驱动满足 VFX 要求且系统有 CA 证书库，
 应用会在启动时显示 **“Download NVIDIA VFX runtime?”** 对话框，**不会自动下载**。选择
