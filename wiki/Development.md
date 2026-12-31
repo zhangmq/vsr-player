@@ -97,6 +97,7 @@ playlist contents.
 | `docs/hdr-pipeline-investigation.md` | 10-bit chain, HDR10 output, colour management measurements |
 | `docs/seekbar-thumbnail-research.md` | hover-thumbnail design: geometry, DPR, network-stream frame extraction |
 | `docs/vfx-sdk-1.3-investigation.md` | VFX SDK 1.3 capabilities and API findings |
+| `docs/vfx-sdk-1.3.1-upgrade-design.md` | VFX SDK 1.3.1 / nvidia-vfx 0.2.1.0 upgrade design, TrueHDR RGB10A2 input, and F16 evaluation |
 | `docs/vfx-truehdr-investigation.md` | SDR→HDR10 upconversion parameters and behaviour |
 | `docs/mvc-3d-open-source.md` | MVC decoding landscape / why it is not done in the player |
 | `docs/ff2mpv-support-research.md` | browser integration notes |

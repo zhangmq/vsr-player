@@ -92,8 +92,8 @@ cp nvidia-maxine-vfx/nvvfx/include/nvVideoEffects.h  third_party/nvvfx/include/
 
 ```bash
 # manylinux wheel 只在 NVIDIA 官方索引；pypi.org 上 nvidia-vfx 只有数 KB 的
-# sdist 占位、没有 wheel（2026-09 实测）
-pip install nvidia-vfx --extra-index-url https://pypi.nvidia.com
+# sdist 占位、没有 wheel（2026-09 实测）；固定到项目验证的版本（SDK 1.3.1.0）
+pip install nvidia-vfx==0.2.1.0 --extra-index-url https://pypi.nvidia.com
 ```
 
 **方式 B — NGC（需 NVIDIA 账号）：**
@@ -102,10 +102,12 @@ pip install nvidia-vfx --extra-index-url https://pypi.nvidia.com
 
 > **用户端分发（非开发机）**：发布 tarball **不含 VFX**（SLA 8.5 禁止被许可人向
 > 第三方分发，EA 评估许可）。`scripts/install.sh`（用户端）检测缺失时自动从
-> **NVIDIA 官方索引 `https://pypi.nvidia.com/nvidia-vfx/`** 选最新 manylinux
-> x86_64 wheel，curl 下载并提取 `nvvfx/libs/*` 到 `~/.local/lib/vsr-player/`
+> **NVIDIA 官方索引 `https://pypi.nvidia.com/nvidia-vfx/`** 下载固定版本的
+> `nvidia-vfx 0.2.1.0` manylinux x86_64 wheel（先校验 SHA-256），curl 下载并提取
+> `nvvfx/libs/*` 到 `~/.local/lib/vsr-player/`
 > （环境纯净：不调 pip 安装、不 sudo）；wheel 库为带版本名，脚本补无版本软链
 > （vsr_proc.c 按无版本名 dlopen）。
+> 新版本不会自动跟随；升级固定版本需要显式修改安装脚本。
 > 下载前脚本会显示 NVIDIA 许可提示（Software License Agreement、AI Product-Specific
 > Terms、Open Model License 与第三方声明），默认不下载，只有输入 `y` 才继续；
 > 非交互安装必须显式传 `--accept-vfx-license`（表示安装者已阅读并同意）。下载后

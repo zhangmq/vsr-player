@@ -91,6 +91,7 @@ QML 的快捷键。
 | `docs/hdr-pipeline-investigation.md` | 10-bit 链、HDR10 输出、色彩管理实测 |
 | `docs/seekbar-thumbnail-research.md` | 悬停缩略图设计：几何、DPR、网络流抽帧 |
 | `docs/vfx-sdk-1.3-investigation.md` | VFX SDK 1.3 的能力与 API 发现 |
+| `docs/vfx-sdk-1.3.1-upgrade-design.md` | VFX SDK 1.3.1 / nvidia-vfx 0.2.1.0 升级方案、TrueHDR RGB10A2 输入与 F16 调研 |
 | `docs/vfx-truehdr-investigation.md` | SDR→HDR10 上变换的参数与行为 |
 | `docs/mvc-3d-open-source.md` | MVC 解码现状 / 为什么不在播放器里做 |
 | `docs/ff2mpv-support-research.md` | 浏览器集成记录 |

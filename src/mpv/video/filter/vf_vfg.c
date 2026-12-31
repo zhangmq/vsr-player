@@ -1019,6 +1019,39 @@ static bool stage_input(struct mp_filter *f, struct priv *p,
         }
         return true;
     }
+    if (p->vfg.bits == VFX_BITS_10 &&
+        vfx_bits_from_imgfmt(cur->params.hw_subfmt) == VFX_BITS_8) {
+        // 8-bit RGB source: promote to RGB10A2 for the 10-bit engine.
+        const int pf = cur->params.hw_subfmt == IMGFMT_BGRA ? NVCV_BGRA : NVCV_RGBA;
+        if (p->rotate_active) {
+            if (!ensure_rot_tmp(f, p, p->video_w, p->video_h))
+                return false;
+            if ((cur->stride[0] % 4) || (p->vfg.in_pitch[idx] % 4)) {
+                MP_ERR(f, "vfg: rotation requires 4-byte aligned RGB pitches (%d/%d)\n",
+                       cur->stride[0], p->vfg.in_pitch[idx]);
+                return false;
+            }
+            // Rotate the 8-bit RGB into the 32-bit scratch (destination width
+            // is cur->h), then promote the rotated image to RGB10A2.
+            if (!launch_rot32(f, p, cur->planes[0], cur->stride[0] / 4,
+                              (void *)p->rot_tmp, cur->h, cur->w, cur->h, 1))
+                return false;
+            if (!vfx_rgb8_to_rgb10((const void *)p->rot_tmp, cur->h * 4, pf,
+                                   cur->h, cur->w, &p->vfg.in_img[idx],
+                                   p->cuda_stream)) {
+                MP_ERR(f, "vfg: RGB8->RGB10A2 transfer failed\n");
+                return false;
+            }
+            return true;
+        }
+        if (!vfx_rgb8_to_rgb10(cur->planes[0], cur->stride[0], pf,
+                               p->video_w, p->video_h, &p->vfg.in_img[idx],
+                               p->cuda_stream)) {
+            MP_ERR(f, "vfg: RGB8->RGB10A2 transfer failed\n");
+            return false;
+        }
+        return true;
+    }
     if (p->rotate_active) {
         if ((cur->stride[0] % 4) || (p->vfg.in_pitch[idx] % 4)) {
             MP_ERR(f, "vfg: rotation requires 4-byte aligned RGB pitches (%d/%d)\n",
@@ -1250,9 +1283,10 @@ static void f_process(struct mp_filter *f)
     }
     cuCtxPushCurrent(p->cuda_ref->ctx);
 
-    // 通路位深：源 subfmt 已是 10-bit 打包 RGB（上游 vsr）或源位深 >8
-    //（P010/P016）→ 10-bit 通路；否则维持 8-bit 历史行为。
-    int bits = vfx_bits_from_imgfmt(cur->params.hw_subfmt);
+    // Same policy as vf_vsr: all inputs enter the 10-bit RGB engine path.
+    // 8-bit RGB inputs are promoted in stage_input(); an 8-bit engine mode
+    // would re-quantize the values VFG generates.
+    int bits = VFX_BITS_10;
     const bool rotate = p->opts->portrait_rotate && in_w < in_h;
     const int eng_w = rotate ? in_h : in_w;
     const int eng_h = rotate ? in_w : in_h;

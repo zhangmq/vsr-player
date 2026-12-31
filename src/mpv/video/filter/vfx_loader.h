@@ -59,6 +59,7 @@ typedef void (*PFN_NvVFX_DestroyEffect)(void*);
 typedef int (*PFN_NvVFX_SetU32)(void*, const char*, unsigned int);
 typedef int (*PFN_NvVFX_SetImage)(void*, const char*, NvCVImage*);
 typedef int (*PFN_NvVFX_GetImage)(void*, const char*, NvCVImage*);
+typedef int (*PFN_NvVFX_GetVersion)(unsigned int *version);
 typedef int (*PFN_NvVFX_SetCudaStream)(void*, const char*, CUstream);
 typedef int (*PFN_NvVFX_Load)(void*);
 typedef int (*PFN_NvVFX_Run)(void*, int);
@@ -78,6 +79,7 @@ extern PFN_NvVFX_DestroyEffect   pfn_NvVFX_DestroyEffect;
 extern PFN_NvVFX_SetU32          pfn_NvVFX_SetU32;
 extern PFN_NvVFX_SetImage        pfn_NvVFX_SetImage;
 extern PFN_NvVFX_GetImage        pfn_NvVFX_GetImage;
+extern PFN_NvVFX_GetVersion      pfn_NvVFX_GetVersion;
 extern PFN_NvVFX_SetCudaStream   pfn_NvVFX_SetCudaStream;
 extern PFN_NvVFX_Load            pfn_NvVFX_Load;
 extern PFN_NvVFX_Run             pfn_NvVFX_Run;
@@ -87,6 +89,19 @@ extern PFN_NvCVImage_Transfer    pfn_NvCVImage_Transfer;
 
 // 定位并加载 VFX 库 + 解析上述符号；已加载时直接返回 true（幂等）。
 bool vfx_load_libraries(void);
+
+/// Convert an 8-bit RGB CUDA frame (RGBA or BGRA) into an allocated
+/// RGB10A2/P32 NvCVImage (the VSR/VFG engine input buffer) on `stream`.
+/// Uses NvCVImage_Transfer, which maps 0..255 to 0..1023 by rounding.
+/// Returns false if the transfer symbol is missing or the transfer fails.
+bool vfx_rgb8_to_rgb10(const void *src_pixels, int src_pitch,
+                       int src_pixel_format, int width, int height,
+                       struct NvCVImage *dst, CUstream stream);
+
+// Optional SDK version query (NvVFX_GetVersion). Returns 0 when the symbol is
+// unavailable or the call fails. The packed value is
+// (major << 24) | (minor << 16) | (release << 8) | build.
+unsigned int vfx_sdk_version(void);
 
 #ifdef __cplusplus
 }

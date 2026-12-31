@@ -7,8 +7,10 @@ NVIDIA Video Effects SDK 提供的全部能力都接进了 mpv 内的一条 GPU 
 - **AI 超分与降噪** —— 基于 Tensor Core 的实时 2×/3×/4× 超分（`vf_vsr`），外加一遍降噪
   （Low…Ultra），降噪在 scale=1 时也能单独使用
 - **AI 插帧** —— VFX `VideoFrameGeneration` 整数倍率 ×2/×3/×4，画质模式可热切换（`vf_vfg`）
-- **HDR** —— 整条链端到端保持 **10-bit RGB10A2**（`cuda[x2bgr10]`），HDR 与 10-bit SDR 片源在
-  进入 AI 环节之前不会被压成 8-bit；**HDR10 输出**在 HDR 内容遇到支持 HDR 的显示器时自动启用，
+- **HDR** —— AI 处理链端到端保持 **10-bit RGB10A2**（`cuda[x2bgr10]`）：8-bit 源在
+  VSR/VFG 内提升为 RGB10A2，8-bit YUV 在 SDK 1.3.1 上也以 RGB10A2 送入 TrueHDR，
+  HDR 与 10-bit SDR 片源在进入 AI 环节之前不会被压成 8-bit；
+  **HDR10 输出**在 HDR 内容遇到支持 HDR 的显示器时自动启用，
   **SDR→HDR10 上变换**（VFX TrueHDR，`vf_truehdr`）则放在一个需显式开启的开关后面
 - **Dolby Vision** —— Profile 5/8（以及 Profile 7 的 base layer）在滤镜链里 reshape 到
   PQ/BT.2020，CUDA、Vulkan 与软件路径都支持
@@ -76,6 +78,12 @@ demux → decode → [deint] → [vf_hwup] → [vf_eye] → [vf_rot] → [vf_vsr
 - **`vf_truehdr` 需显式开启，且有自我保护**：它只对 SDR 内容运行（滤镜会重新检查帧的传输函数，HDR
   内容直接直通），且只在开关打开时运行；若显示器处于 SDR 模式，输出保持 SDR，由 mpv 把上变换后的帧
   再色调映射下来。
+- **TrueHDR 输入精度**：VFX SDK 1.3.1（`nvidia-vfx` 0.2.1.0）下，10-bit SDR 输入以打包
+  RGB10A2 送入 TrueHDR，不再先降到 RGBA8；旧 runtime 保留 8-bit 回退。
+- **8-bit SDR 的 10-bit 中间链路**：VSR/VFG 把 8-bit YUV 与 8-bit RGB 输入都按 RGB10A2
+  处理（RGB8 经 NvCVImage_Transfer 提升）；最终 SDR 输出仍是 8-bit，由 mpv 做 dither。
+  TrueHDR 的 YUV 输入（含 8-bit 源）在 SDK 1.3.1 上转 10-bit，旧 runtime 回退 RGBA8；
+  8-bit RGB（RGBA8）直入 TrueHDR 保持其精确的 8-bit 路径。
 - **RIFE 构建**使用另一套固定顺序 —— `hwup → rife → vsr`（在源分辨率上插帧，再超分），`truehdr`
   位于链尾。已冻结：仅源码构建。
 

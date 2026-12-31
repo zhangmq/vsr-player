@@ -109,8 +109,8 @@ cp nvidia-maxine-vfx/nvvfx/include/nvVideoEffects.h  third_party/nvvfx/include/
 ```bash
 # manylinux wheels are only on NVIDIA's official index; on pypi.org the
 # nvidia-vfx package is a few-KB sdist placeholder without a wheel
-# (verified in 2026-09)
-pip install nvidia-vfx --extra-index-url https://pypi.nvidia.com
+# (verified in 2026-09); pin the project-tested version (SDK 1.3.1.0)
+pip install nvidia-vfx==0.2.1.0 --extra-index-url https://pypi.nvidia.com
 ```
 
 **Option B — NGC (requires an NVIDIA account):**
@@ -121,13 +121,16 @@ Download the Linux VFX SDK from
 > **End-user distribution (non-dev machines)**: Release tarballs do **not**
 > include VFX (SLA 8.5 prohibits licensees from redistributing it to third
 > parties; EA evaluation license). When the runtime is missing,
-> `scripts/install.sh` (the end-user installer) selects the latest manylinux
-> x86_64 wheel from **NVIDIA's official index
-> `https://pypi.nvidia.com/nvidia-vfx/`**, downloads it with curl and extracts
+> `scripts/install.sh` (the end-user installer) downloads the pinned
+> `nvidia-vfx 0.2.1.0` manylinux x86_64 wheel (SHA-256 verified) from
+> **NVIDIA's official index
+> `https://pypi.nvidia.com/nvidia-vfx/`**, fetches it with curl and extracts
 > `nvvfx/libs/*` into `~/.local/lib/vsr-player/` (keeping the environment
 > clean: no pip install, no sudo). Wheel libraries have versioned names, and
 > the script creates unversioned symlinks (`vsr_proc.c` dlopens unversioned
 > names).
+> Newer upstream releases are not followed automatically; updating the pin is
+> an explicit change to the installer.
 > Before downloading, the script shows NVIDIA's license notice (Software
 > License Agreement, AI Product-Specific Terms, Open Model License and
 > third-party notices); the default is not to download, and it continues only

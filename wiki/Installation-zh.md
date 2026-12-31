@@ -10,7 +10,7 @@
 |-----------|-------------|------------|
 | GPU | NVIDIA RTX 20 系列或更新，用于 VSR；插帧的默认 VFG 后端需要 **Ada/Blackwell**（冻结的 RIFE 源码构建后端需要支持 FP16 Tensor Core 的 Ampere 及以上） | 全部 |
 | Driver | 570+（含 CUDA；Wayland 开箱即用 —— 现代驱动默认启用 DRM modeset） | 全部 |
-| VFX SDK | NVIDIA VFX SDK **1.3**（`nvidia-vfx` 0.2.0.0 wheel）—— 提供 VSR、VFG **和** TrueHDR；`install.sh` 从 NVIDIA 官方索引（`pypi.nvidia.com`）下载并解包，绝不装进 Python 环境 | 全部 |
+| VFX SDK | NVIDIA VFX SDK **1.3.1**（`nvidia-vfx` 0.2.1.0 wheel，固定版本）—— 提供 VSR、VFG **和** TrueHDR，并支持 10-bit SDR 以 RGB10A2 输入；`install.sh` 从 NVIDIA 官方索引（`pypi.nvidia.com`）下载并校验固定的 wheel，绝不装进 Python 环境 | 全部 |
 | Qt | 源码构建 6.11+；standard 压缩包 6.12+（Quick、QuickControls、Vulkan） | 源码构建 / standard 压缩包（预编译的 `full` 压缩包自带 Qt） |
 | C++ 编译器 | GCC 13+（C++20） | 源码构建 |
 | 构建工具 | meson、ninja、CUDA Toolkit（自动探测 `CUDA_HOME`/`CUDA_PATH`、`/opt/cuda`、`/usr/local/cuda`）、**libplacebo ≥ 7.387.0**、Vulkan ≥ 1.4.309、Wayland ≥ 1.23、ffnvcodec ≥ 11.1.5.1、glslc、xxd（均为 mpv v0.42.0 或源码构建的要求）；TensorRT（`trtexec`）仅用于构建冻结的 RIFE 后端 | 源码构建 |
@@ -186,29 +186,36 @@ ninja -C build                  # build the Qt client
 
 | 组件 | 约束 | 不匹配时 |
 |-----------|---------|---------------|
-| **VFX SDK ↔ 驱动** | NVIDIA 索引上最新的 wheel 可能要求更新的驱动；旧驱动 + 新 VFX → VSR 加载失败 | 升级驱动，或锁定较旧的 VFX 版本（见下文） |
+| **VFX SDK ↔ 驱动** | 固定的 SDK（wheel 0.2.1.0）需要 Linux 驱动 570.190+、580.82+ 或 590.44+；旧驱动 + 此 VFX → VSR 加载失败 | 升级驱动，或按下文手动安装较旧的 VFX wheel |
 | **RIFE 引擎 ↔ TensorRT**（冻结后端，仅源码构建） | 引擎文件内嵌构建它的确切 TRT 版本 —— 版本不匹配会导致反序列化失败（双向均已验证） | 用系统 TRT 重建引擎（`bash tests/fruc/build_rife_full_engine.sh`），或安装匹配的 TRT。VFX SDK 自带的 TRT 10 库与 RIFE 的 TRT 11 可在同一进程内共存（RTLD_LOCAL 隔离）。不适用于默认的 VFG 后端 |
 | **Qt** | 源码构建与 standard 压缩包硬性要求 ≥ 6.12 | 升级系统 Qt，或改用预编译的 `full` 压缩包（自带 Qt） |
 | **GPU** | VSR 需要 RTX 20+；默认的 VFG 插帧后端需要 **Ada/Blackwell**，冻结的 RIFE 源码构建后端需要 Ampere+ | 更旧的 GPU：VSR 可用，插帧不可用（直通） |
 | **驱动** | VFX 需要 570+ | 升级，或锁定较旧的 VFX wheel |
 
-### 锁定 VFX SDK 版本
+### VFX SDK 版本与手动锁定
 
-`install.sh` 从不把版本强加到你的系统上 —— 所有文件都在 `~/.local/lib/vsr-player/`，替换那里的 VFX 文件
-就是受支持的切换方式。
+`install.sh` 在缺少 VFX 时下载固定的 `nvidia-vfx` **0.2.1.0** wheel（SDK 1.3.1.0，
+校验 SHA-256）。它不会覆盖已有运行时，也不会跟随 NVIDIA 后续发布的版本；更新固定版本是
+显式的项目改动。所有文件位于 `~/.local/lib/vsr-player/`，手动替换那里的文件仍是受支持的
+切换方式。
 
 ```bash
-# 1) list available versions (wheels live on NVIDIA's index, not pypi.org)
-curl -s https://pypi.nvidia.com/nvidia-vfx/ | grep -o 'nvidia_vfx-[0-9.]*-py3-none-manylinux[^"#]*' | sort -u
+# 1) list available wheels (they live on NVIDIA's index, not pypi.org)
+curl -s https://pypi.nvidia.com/nvidia-vfx/ | grep -oE 'nvidia_vfx-[0-9.]+-[^"#]*\.whl' | sort -u
 
 # 2) download a specific version's wheel (pip download only fetches; no install)
-pip download --no-deps --dest /tmp/vfx nvidia-vfx==<version> --index-url https://pypi.nvidia.com
+#    example: the currently pinned version
+pip download --no-deps --dest /tmp/vfx nvidia-vfx==0.2.1.0 --index-url https://pypi.nvidia.com
 
 # 3) extract into the app's lib dir + the sibling dir the VFX libs' RPATH expects
 cd /tmp/vfx && unzip -o nvidia_vfx-*.whl
 cp nvvfx/libs/* ~/.local/lib/vsr-player/
 mkdir -p ~/.local/nvidia_vfx.libs && cp nvidia_vfx.libs/* ~/.local/nvidia_vfx.libs/
 ```
+
+手动替换后如需要，补建无版本软链（见
+[第三方依赖安装](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md#符号链接)；
+`install.sh` 自动路径会补齐）。固定版本的 SHA-256 记录在 `scripts/install.sh`。
 
 `wheel ≥ 0.2.0.0` 还会带上 `nvidia_vfx.libs/`（`libcudart-<hash>.so.*`）；VFX 库带
 `RPATH $ORIGIN/../../nvidia_vfx.libs`，因此该目录必须落在应用 lib 目录旁边（如上），否则 VFX 链加载失败。

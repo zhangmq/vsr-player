@@ -10,7 +10,7 @@ Linux 上的实时 AI 视频处理播放器，直接构建在 **NVIDIA Video Eff
 
 - **AI 超分与降噪** —— 实时 2×/3×/4×（`vf_vsr`），降噪在 scale=1 时同样可用
 - **AI 插帧** —— VFX `VideoFrameGeneration` ×2/×3/×4，画质档位可热切换（`vf_vfg`），可选竖屏插帧优化（`--fruc-portrait-rotate`）
-- **端到端 10-bit / HDR** —— 整条链走 RGB10A2，HDR 内容自动输出 HDR10，SDR→HDR10 上变换需显式开启（`vf_truehdr`）
+- **端到端 10-bit / HDR** —— AI 处理链走 RGB10A2（8-bit 源在 VSR/VFG 内提升为 RGB10A2，8/10-bit YUV 在 SDK 1.3.1 上以 RGB10A2 送入 TrueHDR），HDR 内容自动输出 HDR10，SDR→HDR10 上变换需显式开启（`vf_truehdr`）
 - **Dolby Vision** —— 在 CUDA、Vulkan 或软件路径上完成 reshape；旋转、单眼输出与缩略图同样保持正确
 - **网络视频** —— yt-dlp 解析的视频会选不超过主屏物理短边的分辨率，优先 GPU 可硬解的编码，并在播放跟不上时自动降档
 - **XR 眼镜上的 3D** —— 把 3D 视频（左右并排或上下）以 3D 模式输出到 XR 眼镜：眼镜上显示全屏画面，控件留在桌面。其余功能（蓝光 ISO、2D 输出、旋转、播放列表命名）都是围绕它做的配套工作
@@ -106,7 +106,7 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 |---|---|---|
 | GPU | RTX 20 系列 | VSR 需要 RTX 20 及以上；默认插帧后端需要 **Ada/Blackwell** |
 | Driver | 570+ | Wayland 开箱即用 |
-| VFX SDK | 1.3（`nvidia-vfx` 0.2.0.0） | `install.sh` 从 NVIDIA 的索引下载，绝不装进 Python 环境 |
+| VFX SDK | 1.3.1（`nvidia-vfx` 0.2.1.0，固定版本） | `install.sh` 从 NVIDIA 索引下载固定 wheel 并校验 SHA-256，绝不装进 Python 环境 |
 | Qt | 源码构建 6.11+；standard 压缩包 6.12+ | 若发行版自带的 Qt 较旧，请构建 `full` 变体 |
 
 ## 播放

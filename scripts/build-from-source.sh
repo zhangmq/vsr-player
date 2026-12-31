@@ -18,7 +18,7 @@
 #                                             # 时用 --no-rtx；AI 恒直通）
 #
 # 插帧后端（--fruc-backend=vfg|rife，默认 vfg）：
-#   vfg ：NVIDIA VFX SDK 1.3 VideoFrameGeneration（AI 插帧）——不需要 TensorRT。
+#   vfg ：NVIDIA VFX SDK 1.3.1 VideoFrameGeneration（AI 插帧）——不需要 TensorRT。
 #   rife：RIFE + TensorRT 引擎——需要系统 TensorRT（trtexec）构建引擎。
 #
 # 前置：meson、ninja、gcc/clang、Qt6 开发包 + 私有头（≥6.11，实测 6.11.2；
@@ -27,7 +27,8 @@
 #       CUDA Toolkit（自动探测 CUDA_HOME/CUDA_PATH、/opt/cuda、/usr/local/cuda）+
 #       ffnvcodec ≥ 11.1.5.1（非 --no-rtx）、libplacebo ≥ 7.387.0（mpv v0.42.0 要求）；
 #       VFX SDK 运行时见 docs/third-party-setup.md；缺失时 install.sh 会先显示 NVIDIA
-#       许可提示并询问是否下载（约 0.6 GB）。非交互安装用 --accept-vfx-license。
+#       许可提示并询问是否下载固定版本 0.2.1.0（约 0.6 GB，SHA-256 校验）。
+#       非交互安装用 --accept-vfx-license。
 #       TensorRT/trtexec 仅 rife 后端需要（构建 RIFE 引擎），vfg 不检查。
 set -euo pipefail
 
@@ -69,7 +70,7 @@ Usage:
                                               # --no-rtx; AI passes through)
 
 Interpolation backend (--fruc-backend=vfg|rife; default vfg):
-  vfg : NVIDIA VFX SDK 1.3 VideoFrameGeneration (AI interpolation) — no TensorRT.
+  vfg : NVIDIA VFX SDK 1.3.1 VideoFrameGeneration (AI interpolation) — no TensorRT.
   rife: RIFE + TensorRT engine — needs system TensorRT (trtexec) to build the engine.
 
 Prerequisites: meson, ninja, gcc/clang, Qt 6 dev + private headers (>= 6.11;
@@ -77,7 +78,8 @@ Prerequisites: meson, ninja, gcc/clang, Qt 6 dev + private headers (>= 6.11;
   Wayland >= 1.23, glslc, xxd, CUDA Toolkit (auto-detected via CUDA_HOME/CUDA_PATH,
   /opt/cuda, /usr/local/cuda) + ffnvcodec >= 11.1.5.1 (unless --no-rtx),
   libplacebo >= 7.387.0. VFX runtime: see docs/third-party-setup-en.md; if missing,
-  install.sh shows NVIDIA's license notice and asks before downloading (~0.6 GB).
+  install.sh shows NVIDIA's license notice and asks before downloading the pinned
+  nvidia-vfx 0.2.1.0 wheel (~0.6 GB, SHA-256 verified).
   Unattended installs need --accept-vfx-license. TensorRT/trtexec is needed only
   for the rife backend (engine build); vfg does not check for it.
   UI language: VSR_LANG=zh|en (default: system locale).

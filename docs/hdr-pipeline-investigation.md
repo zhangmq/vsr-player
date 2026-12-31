@@ -241,6 +241,11 @@ DstImage0     - interpolated output frame: same encoding/size as inputs ...; RGB
 
 **实施结果**（细节与坑见 `AGENTS.md`「10-bit（HDR）通路」）：链路已通，VSR/VFG 都是 RGB10A2，VO 直接吃 `cuda[x2bgr10]`（需 mpv overlay 补丁 `video/out/placebo/ra_pl.c`，否则退回 CPU hwdownload）。8-bit SDR 内容仍走 RGBA8，零回归。实测 10-bit 引擎耗时与 8-bit 相同（960x540→1080p 1.36 vs 1.43 ms；1080p→4K 5.39 vs 5.69 ms）；4K HDR 上 VSR 1:1 denoise 16.6 ms + VFG 2.9 ms，24fps 源跟得上。合成 BT.2020/PQ 色条（420）与 mpv 原生路径逐通道吻合（148.0/0/40.8 vs 145/0/39.7）。遗留：色度 range 归一化偏差 ~6%、软解 10-bit 经 hwup 偏暗、444/422 输入未支持（均见 AGENTS.md 的"已知遗留"）。
 
+> **2026-12-30 更新**：8-bit 源（YUV 与 RGB8）在 VSR/VFG 内已统一提升为 10-bit RGB；
+> TrueHDR 的 YUV 输入（含 8-bit）在 SDK 1.3.1 上也转 RGB10A2，旧 SDK 回退 RGBA8；
+> RGBA8（8-bit RGB 源）直入 TrueHDR 保持 8-bit。上面“8-bit SDR 仍走 RGBA8”是当时的
+> 实现记录。最终 SDR 输出仍为 8-bit，由 mpv 做最终 dither。
+
 **A 的一个变体（值得单列）**：`P010 → tonemap 到 SDR 10-bit → VSR/VFG`。
 AI 看到的是训练分布内的 SDR 数据，理论上画质更好；但需要在滤镜链里加一个 GPU tonemapper
 （libplacebo/CUDA），而且之后 mpv 会把它当 SDR 处理——等于放弃 HDR 元数据，与"支持 HDR 内容"的目标背离。
