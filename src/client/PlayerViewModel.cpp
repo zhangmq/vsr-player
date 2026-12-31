@@ -4480,6 +4480,13 @@ int PlayerViewModel::vfxNodeCostMiB(const QString &node) {
     return 400;   // truehdr
 }
 
+void PlayerViewModel::noteVfxRuntimeInstalled() {
+    if (!vfxUnavailable_) return;
+    vfxUnavailable_ = false;
+    emit vfxUnavailableChanged();
+    MLOG_INFO("vfx: runtime installed -> VFX controls re-enabled");
+}
+
 void PlayerViewModel::onVfxError(const QString &line) {
     auto field = [&line](const char *key) {
         const QString k = QString::fromLatin1(key) + QLatin1Char('=');

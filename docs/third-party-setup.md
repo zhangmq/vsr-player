@@ -101,16 +101,22 @@ pip install nvidia-vfx==0.2.1.0 --extra-index-url https://pypi.nvidia.com
 从 [NVIDIA NGC](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/maxine/collections/maxine_linux_vfx_sdk_collection_ea) 下载 Linux VFX SDK。
 
 > **用户端分发（非开发机）**：发布 tarball **不含 VFX**（SLA 8.5 禁止被许可人向
-> 第三方分发，EA 评估许可）。`scripts/install.sh`（用户端）检测缺失时自动从
-> **NVIDIA 官方索引 `https://pypi.nvidia.com/nvidia-vfx/`** 下载固定版本的
+> 第三方分发，EA 评估许可）。VFX 是可选组件：`scripts/install.sh`（用户端）检测缺失时
+> 会询问是否从 **NVIDIA 官方索引 `https://pypi.nvidia.com/nvidia-vfx/`** 下载固定版本的
 > `nvidia-vfx 0.2.1.0` manylinux x86_64 wheel（先校验 SHA-256），curl 下载并提取
 > `nvvfx/libs/*` 到 `~/.local/lib/vsr-player/`
 > （环境纯净：不调 pip 安装、不 sudo）；wheel 库为带版本名，脚本补无版本软链
-> （vsr_proc.c 按无版本名 dlopen）。
+> （vsr_proc.c 按无版本名 dlopen）。应用也可在启动时（运行时缺失且 GPU/驱动预检通过）或
+> VFX 面板中下载同一固定 wheel；使用相同的 NVIDIA 来源与 SHA-256 校验。AppImage 同样
+> 不打包 VFX 运行时。
 > 新版本不会自动跟随；升级固定版本需要显式修改安装脚本。
 > 下载前脚本会显示 NVIDIA 许可提示（Software License Agreement、AI Product-Specific
 > Terms、Open Model License 与第三方声明），默认不下载，只有输入 `y` 才继续；
-> 非交互安装必须显式传 `--accept-vfx-license`（表示安装者已阅读并同意）。下载后
+> GUI 显示同样的提示，只在用户主动点 Download 后才下载，不代用户接受 NVIDIA 条款。
+> 非交互安装只有显式传 `--accept-vfx-license` 才会下载；否则跳过 VFX，播放器仍正常
+> 安装，之后可在应用内补装。GUI 下载需要系统 CA 证书库与 OpenSSL/TLS 支持；GPU/驱动
+> 预检按 NVIDIA VFX 0.2.1.0 要求（Turing 及以上；Linux 驱动 570.190+、580.82+ 或
+> 590.44+）。下载后
 > wheel 内的许可文件会保存到 `~/.local/share/vsr-player/licenses/nvidia-vfx/`。
 
 ### 安装位置

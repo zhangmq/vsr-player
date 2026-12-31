@@ -637,78 +637,78 @@
         <translation>首次运行：正在编译 AI 内核…</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4538"/>
+        <location filename="../PlayerViewModel.cpp" line="4545"/>
         <source>Out of video memory, playback stopped</source>
         <translation>显存不足，播放已停止</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4539"/>
+        <location filename="../PlayerViewModel.cpp" line="4546"/>
         <source>Playback stopped: graphics driver error</source>
         <translation>播放已停止：图形驱动错误</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4545"/>
+        <location filename="../PlayerViewModel.cpp" line="4552"/>
         <source>Possible cause: VFX settings too high / app VRAM leak</source>
         <translation>可能原因：VFX 参数过高 / 应用显存泄漏</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4547"/>
-        <location filename="../PlayerViewModel.cpp" line="4548"/>
+        <location filename="../PlayerViewModel.cpp" line="4554"/>
+        <location filename="../PlayerViewModel.cpp" line="4555"/>
         <source>See the log for details</source>
         <translation>详见日志</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4617"/>
+        <location filename="../PlayerViewModel.cpp" line="4624"/>
         <source>Unrecognized format</source>
         <translation>无法识别的格式</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4618"/>
+        <location filename="../PlayerViewModel.cpp" line="4625"/>
         <source>Nothing to play</source>
         <translation>没有可播放的内容</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4619"/>
+        <location filename="../PlayerViewModel.cpp" line="4626"/>
         <source>Could not load the file</source>
         <translation>无法载入文件</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4620"/>
+        <location filename="../PlayerViewModel.cpp" line="4627"/>
         <source>Not supported</source>
         <translation>不支持此格式</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4621"/>
+        <location filename="../PlayerViewModel.cpp" line="4628"/>
         <source>Audio output failed to start</source>
         <translation>音频输出初始化失败</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4622"/>
+        <location filename="../PlayerViewModel.cpp" line="4629"/>
         <source>Video output failed to start</source>
         <translation>视频输出初始化失败</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4623"/>
+        <location filename="../PlayerViewModel.cpp" line="4630"/>
         <source>Invalid request</source>
         <translation>无效的请求</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4624"/>
+        <location filename="../PlayerViewModel.cpp" line="4631"/>
         <source>Not implemented</source>
         <translation>尚未实现</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4625"/>
+        <location filename="../PlayerViewModel.cpp" line="4632"/>
         <source>Out of memory</source>
         <translation>内存不足</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4627"/>
+        <location filename="../PlayerViewModel.cpp" line="4634"/>
         <source>Could not open the stream</source>
         <translation>无法打开串流</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4628"/>
+        <location filename="../PlayerViewModel.cpp" line="4635"/>
         <source>Could not open the file</source>
         <translation>无法打开文件</translation>
     </message>
@@ -847,47 +847,57 @@
         <translation>超高</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="108"/>
+        <location filename="../ui/QualityPopup.qml" line="117"/>
+        <source>NVIDIA VFX runtime</source>
+        <translation>NVIDIA VFX 运行时</translation>
+    </message>
+    <message>
+        <location filename="../ui/QualityPopup.qml" line="139"/>
+        <source>Download VFX runtime</source>
+        <translation>下载 VFX 运行时</translation>
+    </message>
+    <message>
+        <location filename="../ui/QualityPopup.qml" line="163"/>
         <source>Scale</source>
         <translation>缩放</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="129"/>
+        <location filename="../ui/QualityPopup.qml" line="184"/>
         <source>Upscale quality</source>
         <translation>超分质量</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="150"/>
+        <location filename="../ui/QualityPopup.qml" line="205"/>
         <source>Force denoise (active when scale=1)</source>
         <translation>强制降噪（scale=1时生效）</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="171"/>
+        <location filename="../ui/QualityPopup.qml" line="226"/>
         <source>Frame interpolation</source>
         <translation>帧插值</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="197"/>
+        <location filename="../ui/QualityPopup.qml" line="252"/>
         <source>Interpolation quality</source>
         <translation>插帧质量</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="224"/>
+        <location filename="../ui/QualityPopup.qml" line="279"/>
         <source>Max interpolation frame rate</source>
         <translation>插帧最大帧率</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="251"/>
+        <location filename="../ui/QualityPopup.qml" line="306"/>
         <source>Portrait interpolation</source>
         <translation>竖屏插帧优化</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="268"/>
+        <location filename="../ui/QualityPopup.qml" line="323"/>
         <source>SDR → HDR10</source>
         <translation>SDR → HDR10</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="284"/>
+        <location filename="../ui/QualityPopup.qml" line="339"/>
         <source>Advanced</source>
         <translation>高级</translation>
     </message>
@@ -1176,6 +1186,233 @@
     </message>
 </context>
 <context>
+    <name>VfxInstallPopup</name>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="35"/>
+        <source>NVIDIA VFX runtime installed</source>
+        <translation>NVIDIA VFX 运行时已安装</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="36"/>
+        <source>NVIDIA VFX runtime installation failed</source>
+        <translation>NVIDIA VFX 运行时安装失败</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="37"/>
+        <source>Downloading NVIDIA VFX runtime</source>
+        <translation>正在下载 NVIDIA VFX 运行时</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="38"/>
+        <source>Installing NVIDIA VFX runtime</source>
+        <translation>正在安装 NVIDIA VFX 运行时</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="39"/>
+        <source>NVIDIA VFX runtime unavailable</source>
+        <translation>NVIDIA VFX 运行时不可用</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="40"/>
+        <source>Download NVIDIA VFX runtime?</source>
+        <translation>下载 NVIDIA VFX 运行时？</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="92"/>
+        <source>VSR, FRUC and TrueHDR require the NVIDIA Video Effects SDK, which is not included with this AppImage.</source>
+        <translation>VSR、FRUC 和 TrueHDR 需要 NVIDIA Video Effects SDK，此 AppImage 未包含该组件。</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="99"/>
+        <source>The player works without it, but those core features stay unavailable. Clicking Download fetches the runtime from NVIDIA; NVIDIA&apos;s license terms apply, and this app does not accept them for you.</source>
+        <translation>没有它，播放器仍可使用，但核心功能无法启用。点击“下载”会从 NVIDIA 获取运行时；NVIDIA 的许可条款适用，本应用不会代你接受这些条款。</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="106"/>
+        <source>Choose Later to continue using the player. You can download the runtime from the VFX panel at any time.</source>
+        <translation>选择“延后”可继续使用播放器；之后也可以随时从 VFX 面板下载该运行时。</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="116"/>
+        <source>View NVIDIA license terms</source>
+        <translation>查看 NVIDIA 许可条款</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="157"/>
+        <source>Don&apos;t show on next startup</source>
+        <translation>下一次启动不显示</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="188"/>
+        <source>Downloading… %1%</source>
+        <translation>正在下载… %1%</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="189"/>
+        <source>Verifying download…</source>
+        <translation>正在校验下载文件…</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="190"/>
+        <source>Installing runtime…</source>
+        <translation>正在安装运行时…</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="213"/>
+        <source>The VFX runtime is ready. You can now use VSR, FRUC and TrueHDR.</source>
+        <translation>VFX 运行时已就绪，现在可以使用 VSR、FRUC 和 TrueHDR。</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="223"/>
+        <source>Unknown error</source>
+        <translation>未知错误</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="237"/>
+        <source>Download</source>
+        <translation>下载</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="243"/>
+        <source>Later</source>
+        <translation>延后</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="248"/>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="253"/>
+        <source>Retry</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="259"/>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+</context>
+<context>
+    <name>VfxInstaller</name>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="581"/>
+        <source>NVIDIA VFX requires a Turing or newer GPU.</source>
+        <translation>NVIDIA VFX 需要 Turing 或更新的 GPU。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="583"/>
+        <source>NVIDIA driver %1 does not meet the VFX SDK requirement (570.190+, 580.82+, or 590.44+).</source>
+        <translation>当前 NVIDIA 驱动 %1 不满足 VFX SDK 要求（570.190+ / 580.82+ / 590.44+）。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="589"/>
+        <source>System CA certificates or OpenSSL/TLS support are unavailable. Install the ca-certificates package, then try again.</source>
+        <translation>系统 CA 证书或 OpenSSL/TLS 支持不可用。请安装 ca-certificates 包后重试。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="635"/>
+        <source>HOME is not set; the user VFX runtime cannot be installed.</source>
+        <translation>HOME 未设置，无法安装用户级 VFX 运行时。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="640"/>
+        <source>VFX is not supported on this GPU or driver.</source>
+        <translation>当前 GPU 或驱动不支持 VFX。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="646"/>
+        <source>The system certificate store is not available.</source>
+        <translation>系统证书库不可用。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="651"/>
+        <location filename="../VfxInstaller.cpp" line="894"/>
+        <source>Could not create the VFX download cache directory.</source>
+        <translation>无法创建 VFX 下载缓存目录。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="713"/>
+        <source>The NVIDIA VFX download URL is invalid or not HTTPS.</source>
+        <translation>NVIDIA VFX 下载地址无效或不是 HTTPS。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="720"/>
+        <source>Could not create the download file: %1</source>
+        <translation>无法创建下载文件：%1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="792"/>
+        <source>Could not save the downloaded VFX runtime: %1</source>
+        <translation>无法保存下载的 VFX 运行时：%1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="796"/>
+        <source>Download failed: %1</source>
+        <translation>下载失败：%1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="830"/>
+        <source>Could not resolve the NVIDIA VFX download URL: %1</source>
+        <translation>无法解析 NVIDIA VFX 下载地址：%1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="836"/>
+        <source>Could not parse the NVIDIA VFX PyPI metadata.</source>
+        <translation>无法解析 NVIDIA VFX 的 PyPI 元数据。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="850"/>
+        <source>The pinned NVIDIA VFX package was not found in the PyPI metadata.</source>
+        <translation>在 PyPI 元数据中未找到固定版本的 NVIDIA VFX 包。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="857"/>
+        <source>Internal error: unexpected VFX download state.</source>
+        <translation>内部错误：意外的 VFX 下载状态。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="862"/>
+        <source>Internal error: download file was lost.</source>
+        <translation>内部错误：下载文件丢失。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="873"/>
+        <source>The downloaded VFX runtime failed checksum verification.</source>
+        <translation>下载的 VFX 运行时未通过校验和验证。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="879"/>
+        <source>Could not finalize the downloaded VFX runtime: %1</source>
+        <translation>无法完成下载的 VFX 运行时：%1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="890"/>
+        <source>VFX installation paths are not available.</source>
+        <translation>VFX 安装路径不可用。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="905"/>
+        <source>Could not start the VFX installation worker.</source>
+        <translation>无法启动 VFX 安装任务。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="922"/>
+        <source>VFX runtime files are missing after installation.</source>
+        <translation>安装后缺少 VFX 运行时文件。</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="936"/>
+        <source>VFX runtime installation failed: %1</source>
+        <translation>VFX 运行时安装失败：%1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="937"/>
+        <source>unknown error</source>
+        <translation>未知错误</translation>
+    </message>
+</context>
+<context>
     <name>VolumePopup</name>
     <message>
         <location filename="../ui/VolumePopup.qml" line="56"/>
@@ -1191,54 +1428,54 @@
 <context>
     <name>main</name>
     <message>
-        <location filename="../main.qml" line="633"/>
+        <location filename="../main.qml" line="656"/>
         <source>Open media</source>
         <translation>打开媒体</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="645"/>
+        <location filename="../main.qml" line="668"/>
         <source>Audio files (*.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>音频文件 (*.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="637"/>
-        <location filename="../main.qml" line="646"/>
+        <location filename="../main.qml" line="660"/>
+        <location filename="../main.qml" line="669"/>
         <source>Subtitle files (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</source>
         <translation>字幕文件 (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="624"/>
+        <location filename="../main.qml" line="647"/>
         <source>Add folder to playlist</source>
         <translation>追加文件夹到播放列表</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="625"/>
+        <location filename="../main.qml" line="648"/>
         <source>Open folder</source>
         <translation>打开文件夹</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="638"/>
-        <location filename="../main.qml" line="647"/>
+        <location filename="../main.qml" line="661"/>
+        <location filename="../main.qml" line="670"/>
         <source>All files (*)</source>
         <translation>所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="640"/>
+        <location filename="../main.qml" line="663"/>
         <source>Media files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>媒体文件 (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="641"/>
+        <location filename="../main.qml" line="664"/>
         <source>Video files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</source>
         <translation>视频文件 (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="644"/>
+        <location filename="../main.qml" line="667"/>
         <source>Blu-ray images (*.iso)</source>
         <translation>蓝光镜像 (*.iso)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="844"/>
+        <location filename="../main.qml" line="867"/>
         <source>请戴上眼镜观看</source>
         <translation>请戴上眼镜观看</translation>
     </message>

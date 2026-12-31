@@ -44,6 +44,7 @@ INPUTS=(
     "$CLIENT"/ui/*.qml
     "$CLIENT"/ui/components/*.qml
     "$CLIENT/PlayerViewModel.cpp"
+    "$CLIENT/VfxInstaller.cpp"
     "$CLIENT/FrucBackend.h"
 )
 
@@ -53,9 +54,11 @@ INPUTS=(
 missing_literals() {
     local ts="$1"
     python3 - "$ts" "${INPUTS[@]}" <<'PYEOF'
-import re, sys
+import html, re, sys
 ts, files = sys.argv[1], sys.argv[2:]
-have = set(re.findall(r'<source>(.*?)</source>', open(ts, encoding='utf-8').read(), re.S))
+# lupdate writes XML entities for characters such as ' in <source>; compare
+# against the unescaped literal from the Qt source.
+have = set(html.unescape(s) for s in re.findall(r'<source>(.*?)</source>', open(ts, encoding='utf-8').read(), re.S))
 pat = re.compile(r'(?<![A-Za-z0-9_])(?:qsTr|tr)\(\s*"((?:[^"\\]|\\.)*)"\s*\)|'
                  r'QT_TRANSLATE_NOOP\(\s*"[^"]*"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)')
 missing, total = [], 0

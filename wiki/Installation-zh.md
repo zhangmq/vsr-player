@@ -9,11 +9,11 @@
 | 组件 | 要求 | 适用范围 |
 |-----------|-------------|------------|
 | GPU | NVIDIA RTX 20 系列或更新，用于 VSR；插帧的默认 VFG 后端需要 **Ada/Blackwell**（冻结的 RIFE 源码构建后端需要支持 FP16 Tensor Core 的 Ampere 及以上） | 全部 |
-| Driver | 570+（含 CUDA；Wayland 开箱即用 —— 现代驱动默认启用 DRM modeset） | 全部 |
-| VFX SDK | NVIDIA VFX SDK **1.3.1**（`nvidia-vfx` 0.2.1.0 wheel，固定版本）—— 提供 VSR、VFG **和** TrueHDR，并支持 10-bit SDR 以 RGB10A2 输入；`install.sh` 从 NVIDIA 官方索引（`pypi.nvidia.com`）下载并校验固定的 wheel，绝不装进 Python 环境 | 全部 |
+| Driver | 570.190+、580.82+ 或 590.44+（更新的分支也接受），固定版本 VFX SDK 的要求；需 CUDA。Wayland 开箱即用 —— 现代驱动默认启用 DRM modeset | 全部 |
+| VFX SDK | NVIDIA VFX SDK **1.3.1**（`nvidia-vfx` 0.2.1.0 wheel，固定版本），**可选** —— 提供 VSR、VFG **和** TrueHDR，并支持 10-bit SDR 以 RGB10A2 输入。`install.sh` 会询问是否从 NVIDIA 官方索引（`pypi.nvidia.com`）下载并校验固定 wheel，绝不装进 Python 环境；GUI/AppImage 在运行时缺失时于启动时提示，VFX 面板也提供下载入口。非交互 `install.sh` 仅在显式传 `--accept-vfx-license` 时下载。GUI 下载需要系统 CA 证书库（如 `ca-certificates`） | 全部 |
 | Qt | 源码构建 6.11+；standard 压缩包 6.12+（Quick、QuickControls、Vulkan） | 源码构建 / standard 压缩包（预编译的 `full` 压缩包自带 Qt） |
 | C++ 编译器 | GCC 13+（C++20） | 源码构建 |
-| 构建工具 | meson、ninja、CUDA Toolkit（自动探测 `CUDA_HOME`/`CUDA_PATH`、`/opt/cuda`、`/usr/local/cuda`）、**libplacebo ≥ 7.387.0**、Vulkan ≥ 1.4.309、Wayland ≥ 1.23、ffnvcodec ≥ 11.1.5.1、glslc、xxd（均为 mpv v0.42.0 或源码构建的要求）；TensorRT（`trtexec`）仅用于构建冻结的 RIFE 后端 | 源码构建 |
+| 构建工具 | meson、ninja、CUDA Toolkit（自动探测 `CUDA_HOME`/`CUDA_PATH`、`/opt/cuda`、`/usr/local/cuda`）、**libplacebo ≥ 7.387.0**、Vulkan ≥ 1.4.309、Wayland ≥ 1.23、ffnvcodec ≥ 11.1.5.1、glslc、xxd、**libarchive ≥ 3.4**、Qt Network 及其 TLS 插件（均为 mpv v0.42.0 或源码构建的要求）；TensorRT（`trtexec`）仅用于构建冻结的 RIFE 后端 | 源码构建 |
 
 第三方 SDK（NvVFX 头文件/运行时、MDI 图标字体、mpv 源码）**不**随仓库打包 —— 准备 `third_party/` 的方法见
 [docs/third-party-setup.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup.md)（源码构建需要这一步）。
@@ -44,10 +44,11 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 ./scripts/build-from-source.sh
 ```
 
-一条命令全包：依赖自检 → 构建 libmpv + 客户端 → 安装到 `~/.local`（无需 sudo）→ 记录依赖快照。首次运行会从
-**NVIDIA 官方索引**抓取 VFX 运行时（wheel 约 0.6 GB，解包后约 1.1 GB）；下载前会显示
-NVIDIA 许可提示并要求输入 `y` 同意，非交互安装需加 `--accept-vfx-license`。已经有 VFX 时可加
-`--no-vfx` 跳过；另有 `--no-install` / `--jobs N`。
+一条命令全包：依赖自检 → 构建 libmpv + 客户端 → 安装到 `~/.local`（无需 sudo）→ 记录依赖快照。VFX 运行时是
+**可选组件**：缺失时安装器会显示 NVIDIA 许可提示，询问后才从**NVIDIA 官方索引**下载（wheel 约 0.6 GB，
+解包后约 1.1 GB）。非交互安装只有在显式传 `--accept-vfx-license` 时才会下载；否则会跳过 VFX，播放器
+仍正常安装。之后可以在应用里（启动提示或 VFX 面板）下载同一固定版本。加 `--no-vfx` 可跳过；
+另有 `--no-install` / `--jobs N`。
 
 安装/构建脚本的消息默认跟随系统语言，也可以用 `VSR_LANG=en` 或 `VSR_LANG=zh` 指定英文/中文。
 
@@ -92,7 +93,7 @@ pkg-config --modversion libplacebo
 |---|---|---|
 | 包内携带 | **薄包（约 7 MB）**：`vsr-player`、`mpv-vsr`、`libmpv.so.2`、`libdisplay-info.so.<N>`（EDID 解析）、两个 Wayland 辅助模块（`libvsr-color-feedback`、`libvsr-idle-wayland`）、`deps.manifest`（系统必须提供什么的可机读清单）、`dep-hints.sh`（按发行版给出安装指引）、`VSR-FFMPEG-MAJOR`（构建期 FFmpeg 主版本）、图标字体、翻译、许可证、桌面资源、`COMPONENTS.md` | 同样的内容 **+ 所有在发行版升级中真实出过问题的东西**：FFmpeg ×7、CUDA 运行时、Qt6（库 / 平台插件 / QML 模块）、光盘媒体栈、libplacebo 及其着色器栈、libmujs、libsndio |
 | 来自系统 | **其余全部**：FFmpeg 9.x（`libav*`，精确 soname 如 `libavcodec.so.63`，由 `deps.manifest` 校验）、CUDA 驱动/运行时、Vulkan loader、Wayland/X11 客户端库、音频栈（PipeWire/Pulse/ALSA/JACK）、媒体栈（libcdio/libdvd/libbluray）、libplacebo、libass、libarchive 等，以及 **Qt ≥ 6.12** | 只保留无法携带的 ABI：glibc/C++ 运行时、NVIDIA 驱动、Vulkan loader、DRM/GBM、X11/Wayland 客户端库、音频服务器库 |
-| VFX 运行时 | **从不打包**（NVIDIA 的 SLA 禁止再分发）—— `install.sh` 从 NVIDIA 索引下载，或你自行放到 `~/.local/lib/vsr-player/` | 同上 |
+| VFX 运行时 | **从不打包**（NVIDIA 的 SLA 禁止再分发）—— 可选：`install.sh` 会询问后从 NVIDIA 索引下载，应用也可在启动时或 VFX 面板下载同一固定 wheel；或你自行放到 `~/.local/lib/vsr-player/` | 同上 |
 | 适用 | 使用 FFmpeg 9.x 与 Qt ≥ 6.12 的滚动发行版（Arch/CachyOS/Fedora…） | Qt < 6.12 的发行版，或希望 Qt 自包含时 |
 
 `standard` 按约定就是薄包：系统库留在系统里，包内提供 `deps.manifest` —— 每个必需的 soname 一行，并注明谁需要它。
@@ -121,6 +122,23 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 
 用 `pkg-config --modversion Qt6Quick` 检查 Qt：≥ 6.12 → 用 standard；否则用预编译的 `full` 压缩包（自带 Qt）。
 
+### AppImage（Ubuntu 24.04 基线，x86_64）
+
+先执行 `./scripts/build_release.sh --variant=full`，再执行 `./scripts/build_appimage.sh`，产出
+`build/vsr-player-<版本>-ubuntu2404-x86_64.AppImage`。当前构建已在 Ubuntu 24.04、Debian 13 和
+Fedora 46 上验证。加可执行权限后直接运行（依赖宿主的 FUSE）；没有 FUSE 时可用
+`APPIMAGE_EXTRACT_AND_RUN=1`。
+
+AppImage 在没有 VFX 时是普通播放器。若运行时缺失、GPU/驱动满足 VFX 要求且系统有 CA 证书库，
+应用会在启动时显示 **“Download NVIDIA VFX runtime?”** 对话框，**不会自动下载**。选择
+**Later** 可继续使用播放器；默认在运行时仍缺失时每次启动都会再次提示，除非在弹窗中勾选
+**“下一次启动不显示”**。VFX 面板始终有下载入口，从面板再次打开该弹窗即可取消勾选。
+下载使用与 `install.sh` 相同的固定版本 `nvidia-vfx 0.2.1.0` wheel 与 SHA-256 校验；SDK 适用
+NVIDIA 的条款，本应用不会代用户接受这些条款。GPU/驱动不受支持或缺少 CA 证书库时，对话框会
+说明原因并禁用下载。安装到 `~/.local/lib/vsr-player/` 与 `~/.local/nvidia_vfx.libs/`，不需要
+sudo；VFX 库本身不包含在 AppImage 中。AppImage 自带下载所需的 Qt TLS 后端；系统需提供 CA
+证书与 NVIDIA 驱动。
+
 **在没有 NVIDIA GPU 的机器上构建** —— `bash scripts/build-from-source.sh --no-rtx`（mpv 构建则用
 `-Dno_rtx=true`）会完全去掉 CUDA/VFX 部分，因此二进制能在没有 N 卡的机器上启动。AI 功能从构造上就不存在；
 这用于测试播放器外壳与打包检查。下限是 6.12，因为包是用 **Qt 6.12.0** 构建的，而 Qt 6 的二进制兼容性是
@@ -128,8 +146,8 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 
 **预编译包在没有 NVIDIA GPU 的机器上** —— 发行包不链接任何 CUDA 库：`libmpv` 在运行时解析驱动与
 NVRTC（日志里的 `cuda-dyn`），因此在 AMD/Intel 机器上也能安装并启动。AI 滤镜退化为直通、画质菜单
-禁用；`install.sh` 对缺少驱动只告警、不再中止安装。安装时仍会下载 VFX 运行时，因为安装是唯一的下载
-机会 —— 今天独显被禁用或挂起，不代表以后不会用到。
+禁用；`install.sh` 对缺少驱动只告警、不再中止安装。VFX 是可选组件，之后可在装有受支持 GPU 的
+机器上从应用内安装；启动提示只在 AI 可用时出现。
 
 **可选的 `-rife` 包已停止提供**（自 0.4.0 起）：RIFE 后端已冻结，不再以预编译包的形式分发。它仍作为
 源码构建选项保留 —— `./scripts/build-from-source.sh --fruc-backend=rife`，或用
@@ -194,10 +212,10 @@ ninja -C build                  # build the Qt client
 
 ### VFX SDK 版本与手动锁定
 
-`install.sh` 在缺少 VFX 时下载固定的 `nvidia-vfx` **0.2.1.0** wheel（SDK 1.3.1.0，
-校验 SHA-256）。它不会覆盖已有运行时，也不会跟随 NVIDIA 后续发布的版本；更新固定版本是
-显式的项目改动。所有文件位于 `~/.local/lib/vsr-player/`，手动替换那里的文件仍是受支持的
-切换方式。
+`install.sh` 与应用内下载器在缺少 VFX 时使用固定的 `nvidia-vfx` **0.2.1.0** wheel（SDK
+1.3.1.0，校验 SHA-256）。两者都不会覆盖已有运行时，也不会跟随 NVIDIA 后续发布的版本；
+更新固定版本是显式的项目改动。所有文件位于 `~/.local/lib/vsr-player/`，手动替换那里的
+文件仍是受支持的切换方式。
 
 ```bash
 # 1) list available wheels (they live on NVIDIA's index, not pypi.org)

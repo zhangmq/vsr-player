@@ -34,7 +34,8 @@ wiki/               source for the GitHub wiki (see wiki/README.md)
 | `ninja -C build` | 构建 Qt 客户端 |
 | `./scripts/build-from-source.sh` | 端到端：依赖检查 → 构建 → 安装 → 依赖快照 |
 | `./scripts/build_release.sh [--variant=standard\|full] [--fruc-backend=vfg\|rife]` | 发布构建 + dist RPATH + 依赖收集 + 闭合检查 + 压缩包 |
-| `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | 安装到 `~/.local`（dev 模式读取构建树；`--dev` 强制使用；`--no-vfx/--no-rtx` 可避开 900 MB 的 VFX 运行时；VFX 自动下载需交互同意，非交互用 `--accept-vfx-license`） |
+| `./scripts/build_appimage.sh` | 把 full 暂存树打成跨发行版 AppImage（Ubuntu 24.04 基线；见 AppImage 调研记录） |
+| `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | 安装到 `~/.local`（dev 模式读取构建树；`--dev` 强制使用；`--no-vfx/--no-rtx` 可避开 900 MB 的 VFX 运行时；VFX 是可选组件，非交互安装默认跳过，显式 `--accept-vfx-license` 才自动下载；之后可从图形界面安装） |
 | `./scripts/check-deps.sh` | 将构建时的依赖快照与当前系统比对 |
 | `./scripts/update-translations.sh` / `--check` | 从源码刷新 `.ts` / 校验完整性 |
 
@@ -55,7 +56,7 @@ wiki/               source for the GitHub wiki (see wiki/README.md)
 |---|---|
 | `tests/vfg/vfg_timing_probe.c` | 纯 NvVFX 的 VFG 计时，不涉及播放器（横屏与竖屏路径） |
 | `tests/fs_stress.sh` | 全屏切换压力测试（设备丢失回归） |
-| `tests/install/install_cases.sh` | `install.sh` 回归用例（隔离 HOME）：全新/重跑/升级、坏包、发行版依赖指引、FFmpeg 主版本告警、full→standard |
+| `tests/install/install_cases.sh` | `install.sh` 回归用例（隔离 HOME）：全新/重跑/升级、坏包、发行版依赖指引、FFmpeg 主版本告警、full→standard、非交互下跳过可选 VFX、假 curl 模拟 VFX 下载失败仍安装播放器 |
 | `tests/hotkeys/test_hotkeys.py` | 键位表、弹出面板交接、菜单状态机、单眼分支 —— 通过 JSON IPC 驱动真实播放器并注入按键 |
 | `tests/hotkeys/test_stereo_keys.py` | 用第二块屏幕充当眼镜的真实 3D 会话：按键路由、帮助叠加层、两个窗口、退出/恢复 |
 | `tests/hotkeys/test_thumbnails.py` | 悬停缩略图：尺寸与 DPR、网络流、首次悬停回放、重试冷却、菜单开关 |
@@ -98,6 +99,7 @@ QML 的快捷键。
 | `docs/trt-engine-investigation.md` | 冻结 RIFE 后端的 TensorRT 引擎兼容性 |
 | `docs/fruc-distribution-design.md` | 插帧后端与打包 |
 | `docs/mpv-reference-index.md` | 打补丁时使用的 mpv 源码参考索引 |
+| `docs/notes/appimage-cross-distro-investigation.md` | AppImage 基线、打包、跨发行版验证、可选 VFX 流程与已知限制 |
 
 ## 参与贡献
 

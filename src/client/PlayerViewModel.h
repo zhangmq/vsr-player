@@ -566,6 +566,9 @@ public:
     QString mediaPhaseDetail() const { return mediaPhaseDetail_; }
     QString mediaPhaseTitle() const { return mediaPhaseTitle_; }
     bool vfxUnavailable() const { return vfxUnavailable_; }
+    /// Clear the runtime-SDK failure flag after the optional VFX runtime was
+    /// installed from the GUI, so the Quality/VFX panel can be retried.
+    void noteVfxRuntimeInstalled();
     bool canRetryOpen() const;
     bool mediaPhaseIsFolder() const { return mediaPhaseIsFolder_; }
     /// 重新打开上一次失败的目标（仅网络源；本地不提供重试）。

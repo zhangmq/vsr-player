@@ -76,9 +76,13 @@ PopupBase {
     /// VFX SDK 载入失败（滤镜 reason=sdk）：内容全部依赖 SDK → 整体禁用，
     /// 原因显示在 Quality 按钮的 tooltip 上（与 AI 不可用同一套做法）。
     property bool vfxUnavailable: false
+    property bool vfxRuntimeInstalled: true
+    property bool vfxHardwareSupported: true
+    property string vfxPreflightError: ""
     property bool upHdrEffective: false
     signal upHdrEnabledPicked(bool v)
     signal advancedRequested()
+    signal downloadVfxRequested()
 
     Flickable {
         id: flick
@@ -102,8 +106,59 @@ PopupBase {
             id: contentColumn
             width: flick.width
             spacing: 12
-            enabled: root.aiAvailable && !root.vfxUnavailable   // 禁用 = 子项收不到鼠标事件
-            opacity: (root.aiAvailable && !root.vfxUnavailable) ? 1.0 : 0.4
+
+            // The optional NVIDIA runtime is missing: show the user-level
+            // download entry instead of AI settings that cannot work yet.
+            Column {
+                visible: !root.vfxRuntimeInstalled && root.aiAvailable
+                width: parent.width
+                spacing: 12
+                Text {
+                    text: qsTr("NVIDIA VFX runtime")
+                    color: Theme.textSecondary
+                    font.pixelSize: 13
+                }
+                Text {
+                    visible: root.vfxPreflightError.length > 0
+                    width: parent.width
+                    text: root.vfxPreflightError
+                    color: Theme.accent
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                }
+                Rectangle {
+                    visible: root.vfxHardwareSupported
+                             && root.vfxPreflightError.length === 0
+                    width: downloadLabel.implicitWidth + 24
+                    height: 32
+                    radius: 4
+                    color: downloadHover.containsMouse ? Theme.controlHover : Theme.accentSoft
+                    Text {
+                        id: downloadLabel
+                        anchors.centerIn: parent
+                        text: qsTr("Download VFX runtime")
+                        color: Theme.accent
+                        font.pixelSize: 13
+                    }
+                    MouseArea {
+                        id: downloadHover
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.downloadVfxRequested()
+                    }
+                }
+            }
+
+            Column {
+                id: controlsColumn
+                width: parent.width
+                spacing: 12
+                visible: root.vfxRuntimeInstalled || !root.aiAvailable
+                enabled: root.aiAvailable && !root.vfxUnavailable
+                         && root.vfxHardwareSupported
+                opacity: (root.aiAvailable && !root.vfxUnavailable
+                          && root.vfxHardwareSupported) ? 1.0 : 0.4
 
             Text { text: qsTr("Scale"); color: Theme.textSecondary; font.pixelSize: 13 }
             Flow { spacing: 6; anchors { left: parent.left; right: parent.right }
@@ -285,6 +340,7 @@ PopupBase {
                     onClicked: root.advancedRequested()
                 }
             }
+        }
         }
     }
 }

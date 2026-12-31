@@ -9,11 +9,11 @@ Three paths, in order of preference.
 | Component | Requirement | Applies to |
 |-----------|-------------|------------|
 | GPU | NVIDIA RTX 20-series or newer for VSR; frame interpolation needs **Ada/Blackwell** for the default VFG backend (the frozen RIFE source-build backend needs Ampere+ with FP16 Tensor Cores) | all |
-| Driver | 570+ (with CUDA; Wayland works out of the box — DRM modeset is enabled by default on modern drivers) | all |
-| VFX SDK | NVIDIA VFX SDK **1.3.1** (`nvidia-vfx` 0.2.1.0 wheel, pinned) — provides VSR, VFG **and** TrueHDR, including RGB10A2 input for 10-bit SDR; `install.sh` downloads and verifies the pinned wheel from NVIDIA's official index (`pypi.nvidia.com`), never into a Python environment | all |
+| Driver | 570.190+, 580.82+ or 590.44+ (newer branches accepted) for the pinned VFX SDK; requires CUDA. Wayland works out of the box — DRM modeset is enabled by default on modern drivers | all |
+| VFX SDK | NVIDIA VFX SDK **1.3.1** (`nvidia-vfx` 0.2.1.0 wheel, pinned), **optional** — provides VSR, VFG **and** TrueHDR, including RGB10A2 input for 10-bit SDR. `install.sh` offers the pinned wheel from NVIDIA's official index (`pypi.nvidia.com`) and verifies its SHA-256, never into a Python environment; the GUI/AppImage prompts at startup when the runtime is missing, and the VFX panel has a download entry. Non-interactive `install.sh` downloads only with `--accept-vfx-license`. GUI downloads need a system CA trust store (e.g. `ca-certificates`) | all |
 | Qt | 6.11+ for source builds; 6.12+ for the standard tarball (Quick, QuickControls, Vulkan) | source build / standard tarball (the prebuilt `full` tarball bundles Qt) |
 | C++ compiler | GCC 13+ (C++20) | source build |
-| Build | meson, ninja, CUDA Toolkit (auto-detected via `CUDA_HOME`/`CUDA_PATH`, `/opt/cuda`, `/usr/local/cuda`), **libplacebo ≥ 7.387.0**, Vulkan ≥ 1.4.309, Wayland ≥ 1.23, ffnvcodec ≥ 11.1.5.1, glslc, xxd (mpv v0.42.0 / source-build requirements); TensorRT (`trtexec`) only to build the frozen RIFE backend | source build |
+| Build | meson, ninja, CUDA Toolkit (auto-detected via `CUDA_HOME`/`CUDA_PATH`, `/opt/cuda`, `/usr/local/cuda`), **libplacebo ≥ 7.387.0**, Vulkan ≥ 1.4.309, Wayland ≥ 1.23, ffnvcodec ≥ 11.1.5.1, glslc, xxd, **libarchive ≥ 3.4**, Qt Network + its TLS plugin (mpv v0.42.0 / source-build requirements); TensorRT (`trtexec`) only to build the frozen RIFE backend | source build |
 
 Third-party SDKs (NvVFX headers/runtime, MDI icon font, mpv source) are **not** bundled in
 the repository — see
@@ -53,11 +53,13 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 ```
 
 One command does it all: dependency self-check → build libmpv + client → install to
-`~/.local` (no sudo) → record a dependency snapshot. The first run fetches the VFX runtime
-from **NVIDIA's official index** (~0.6 GB wheel, ~1.1 GB once extracted). Before downloading
-it shows NVIDIA's license notice and requires `y`; unattended installs must pass
-`--accept-vfx-license`. Add `--no-vfx` to skip if you already have it, plus
-`--no-install` / `--jobs N`.
+`~/.local` (no sudo) → record a dependency snapshot. The VFX runtime is **optional**. If it
+is missing, the installer shows NVIDIA's license notice and asks before downloading the
+pinned wheel from **NVIDIA's official index** (~0.6 GB wheel, ~1.1 GB once extracted).
+Unattended installs download it only with `--accept-vfx-license`; without it, or if you
+refuse, the VFX runtime is skipped and the player install still succeeds. You can install
+the same pinned runtime later from the app (startup prompt or VFX panel). Add `--no-vfx` to
+skip it, plus `--no-install` / `--jobs N`.
 
 Installer and build-script messages follow the system locale; set `VSR_LANG=en` or
 `VSR_LANG=zh` to force English or Chinese.
@@ -106,7 +108,7 @@ For when you would rather not compile, or your distro lacks FFmpeg 9.x developme
 |---|---|---|
 | What it ships | **thin (~7 MB)**: `vsr-player`, `mpv-vsr`, `libmpv.so.2`, `libdisplay-info.so.<N>` (EDID parser), the two Wayland helper modules (`libvsr-color-feedback`, `libvsr-idle-wayland`), `deps.manifest` (machine-readable list of what the system must provide), `dep-hints.sh` (distro-aware install guidance), `VSR-FFMPEG-MAJOR` (build-time FFmpeg major), icon font, translations, licenses, desktop assets, `COMPONENTS.md` | the same **+ everything that has actually broken on distro upgrades**: FFmpeg ×7, CUDA runtime, Qt6 (libraries / platform plugins / QML modules), the optical-media stack, libplacebo + its shader stack, libmujs, libsndio |
 | Comes from the system | **everything else**: FFmpeg 9.x (`libav*`, exact sonames such as `libavcodec.so.63`, verified through `deps.manifest`), CUDA driver/runtime, Vulkan loader, Wayland/X11 client libs, the audio stack (PipeWire/Pulse/ALSA/JACK), the media stack (libcdio/libdvd/libbluray), libplacebo, libass, libarchive, …, plus **Qt ≥ 6.12** | only the ABI that cannot be carried: glibc/C++ runtime, NVIDIA driver, Vulkan loader, DRM/GBM, X11/Wayland client libs, the audio server libraries |
-| VFX runtime | **never bundled** (NVIDIA's SLA forbids redistribution) — `install.sh` downloads it from NVIDIA's index, or you place it in `~/.local/lib/vsr-player/` yourself | same |
+| VFX runtime | **never bundled** (NVIDIA's SLA forbids redistribution) — optional: `install.sh` offers the pinned NVIDIA wheel, and the app can download the same wheel at startup or from the VFX panel; or place it in `~/.local/lib/vsr-player/` yourself | same |
 | For | rolling-release distros (Arch/CachyOS/Fedora…) with FFmpeg 9.x and Qt ≥ 6.12 | distros with Qt < 6.12, or when you want a self-contained Qt |
 
 `standard` is thin by contract: system libraries stay on the system, and the package ships
@@ -147,6 +149,28 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 Check your Qt with `pkg-config --modversion Qt6Quick`: ≥ 6.12 → standard; otherwise use the
 prebuilt `full` tarball (it carries Qt).
 
+### AppImage (Ubuntu 24.04 baseline, x86_64)
+
+`./scripts/build_release.sh --variant=full` followed by `./scripts/build_appimage.sh`
+produces `build/vsr-player-<ver>-ubuntu2404-x86_64.AppImage`. The current build has been
+tested on Ubuntu 24.04, Debian 13 and Fedora 46. Make it executable and run it directly
+(host FUSE), or use `APPIMAGE_EXTRACT_AND_RUN=1` where FUSE is unavailable.
+
+The AppImage is a normal player without VFX. When the runtime is missing, the GPU/driver
+passes the VFX requirement, and a CA trust store is present, the app shows a
+**"Download NVIDIA VFX runtime?"** dialog at startup; it does **not** download automatically.
+Choose **Later** to keep using the player. The prompt returns on later launches while the
+runtime is still missing unless **Don't show on next startup** is ticked in the dialog;
+the VFX panel always exposes a download entry, and opening that dialog again allows
+clearing the option. The download
+uses the same pinned `nvidia-vfx 0.2.1.0` wheel and SHA-256 verification as `install.sh`;
+NVIDIA's terms apply to the SDK, and the app does not accept those terms on your behalf. If
+the GPU/driver is unsupported or the CA store is missing, the dialog explains why and
+disables Download. Installation goes to `~/.local/lib/vsr-player/` and
+`~/.local/nvidia_vfx.libs/`, with no sudo; the VFX libraries themselves are never part of
+the AppImage. The AppImage bundles the Qt TLS backend used for the download; the system must
+provide the CA certificates and the NVIDIA driver.
+
 **Building without an NVIDIA GPU** — `bash scripts/build-from-source.sh --no-rtx`
 (`-Dno_rtx=true` for the mpv build) leaves the CUDA/VFX part out entirely, so the binary
 starts on a machine without an N card. The AI features are absent by construction; this is
@@ -158,9 +182,8 @@ meant for testing the player shell and for packaging checks. The floor is 6.12 b
 nothing from CUDA: `libmpv` resolves the driver and NVRTC at runtime (`cuda-dyn` in the
 log), so they install and start on AMD/Intel hosts too. The AI filters fall back to
 passthrough and the quality menu is disabled; `install.sh` only warns about the missing
-driver instead of aborting. Installing still fetches the VFX runtime, because install time
-is the only download opportunity — a disabled or parked GPU today does not mean none
-tomorrow.
+driver instead of aborting. VFX is optional and can be installed later from the app on a
+machine that gains a supported GPU; the startup prompt only appears when AI is available.
 
 **The optional `-rife` package is discontinued** (as of 0.4.0): the RIFE backend is frozen
 and no longer shipped as a prebuilt tarball. It remains available as a source-build option —
@@ -241,11 +264,11 @@ Notes / gotchas:
 
 ### VFX SDK version and manual pinning
 
-`install.sh` downloads the pinned `nvidia-vfx` **0.2.1.0** wheel (SDK 1.3.1.0,
-SHA-256 verified) when the VFX runtime is missing. It does not overwrite an existing runtime
-and does not follow newer upstream releases; updating the pin is an explicit project change.
-Everything lives under `~/.local/lib/vsr-player/`, so manually replacing those files is still
-the supported way to switch versions.
+`install.sh` and the in-app downloader use the pinned `nvidia-vfx` **0.2.1.0** wheel (SDK
+1.3.1.0, SHA-256 verified) when the VFX runtime is missing. Neither overwrites an existing
+runtime, and neither follows newer upstream releases; updating the pin is an explicit
+project change. Everything lives under `~/.local/lib/vsr-player/`, so manually replacing
+those files is still the supported way to switch versions.
 
 ```bash
 # 1) list available wheels (they live on NVIDIA's index, not pypi.org)

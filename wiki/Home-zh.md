@@ -91,22 +91,25 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 ./scripts/build-from-source.sh
 ```
 
-**预编译包** —— `standard` 是薄包：它只携带播放器、libmpv、Wayland 辅助模块、打过补丁的 Qt 库和一份依赖清单；FFmpeg、媒体栈、CUDA、libplacebo 以及 Qt ≥ 6.12 来自系统，VFX 在安装时下载：
+**预编译包** —— `standard` 是薄包：它只携带播放器、libmpv、Wayland 辅助模块、打过补丁的 Qt 库和一份依赖清单；FFmpeg、媒体栈、CUDA、libplacebo 以及 Qt ≥ 6.12 来自系统，VFX 可选：
 
 ```bash
 tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ./install.sh                 # installs into ~/.local, no sudo
 ```
 
-两种方式都会安装一个 **VSR Player** 启动器条目，并可设为默认的视频/音频打开方式。
+预编译压缩包会安装一个 **VSR Player** 启动器条目，并可设为默认的视频/音频打开方式。项目也构建 AppImage
+（Ubuntu 24.04 基线、x86_64；`scripts/build_appimage.sh`）。VFX 是可选组件：缺失时
+AppImage/图形界面会在启动时提示从 NVIDIA 下载固定版本（VFX 面板也可下载）；`install.sh`
+会先询问，非交互安装需 `--accept-vfx-license` 才会下载。
 
 ## 运行要求
 
 | | 最低要求 | 说明 |
 |---|---|---|
 | GPU | RTX 20 系列 | VSR 需要 RTX 20 及以上；默认插帧后端需要 **Ada/Blackwell** |
-| Driver | 570+ | Wayland 开箱即用 |
-| VFX SDK | 1.3.1（`nvidia-vfx` 0.2.1.0，固定版本） | `install.sh` 从 NVIDIA 索引下载固定 wheel 并校验 SHA-256，绝不装进 Python 环境 |
+| Driver | 570.190+、580.82+ 或 590.44+（更新的分支也接受） | 固定版本 VFX SDK 1.3.1 的要求；Wayland 开箱即用 |
+| VFX SDK | 1.3.1（`nvidia-vfx` 0.2.1.0，固定版本），可选 | GUI/AppImage 在启动时与 VFX 面板提供下载；`install.sh` 会先询问（非交互需 `--accept-vfx-license`）。校验 SHA-256，绝不装进 Python 环境；GUI 下载需要系统 CA 证书库 |
 | Qt | 源码构建 6.11+；standard 压缩包 6.12+ | 若发行版自带的 Qt 较旧，请构建 `full` 变体 |
 
 ## 播放

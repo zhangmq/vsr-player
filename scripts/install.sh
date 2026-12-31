@@ -4,11 +4,11 @@
 # 环境纯净原则：
 #   - 只复制文件到应用自属目录（~/.local/bin + ~/.local/lib/vsr-player/）
 #   - 系统依赖（Qt/driver）只检测提示，绝不自动安装
-#   - VFX 获取：下载前显示 NVIDIA 许可提示并要求输入 y 同意（非交互安装必须显式传
-#     --accept-vfx-license）；同意后 curl 从 NVIDIA 官方索引（pypi.nvidia.com）wheel
-#     纯下载 + 解压（不调用 pip 安装器，不碰 Python 环境）；**下载/提取失败直接报错
-#     退出（exit 1）**，不静默降级
-#     （VFX 缺失 = VSR 静默直通，静默成功会让人以为装好了；显式 `--no-vfx` 才允许缺）
+#   - VFX 获取：下载前显示 NVIDIA 许可提示并要求输入 y 同意；同意后 curl 从 NVIDIA
+#     官方索引（pypi.nvidia.com）wheel 纯下载 + 解压（不调用 pip 安装器，不碰 Python
+#     环境）。VFX 是**可选组件**：拒绝/跳过/下载失败都不中止应用安装，之后可在应用
+#     GUI 中补装（--accept-vfx-license 仍可供非交互安装显式接受，--no-vfx 仍表示跳过
+#     并清理已有 VFX）。
 #   - PATH 只提示，不修改 shell 配置
 #   - VFX acquisition is pinned to nvidia-vfx 0.2.1.0 (SDK 1.3.1.0) and
 #     SHA-256 verified; upgrading it is an explicit change to the constants below.
@@ -539,10 +539,12 @@ else
     echo "  ⚠ $DESKTOP_IN missing (package predates data/) → skipping the desktop entry"
 fi
 
-# ── 5. VFX SDK（NVIDIA 官方 wheel，纯下载）──────────────────────────
-# ⚠ 策略：**下载/提取失败一律报错退出（exit 1）**，不静默降级。
-# 理由（2026-10-17 用户决定）：VFX 缺失时 VSR 会"静默直通"——脚本却 exit 0，
-# 用户很容易以为装好了，超分其实没生效。要么装成，要么明确失败。
+# ── 5. VFX SDK（optional NVIDIA wheel download）──────────────────
+# VFX is optional: refusal, missing curl/unzip, and download/extraction
+# failures skip only this component and never fail the player installation.
+# The user can install it later from the app. Inside the download subshell the
+# old fail-fast semantics remain so the summary never reports a half-installed
+# runtime as OK.
 echo "--- [5/6] VFX SDK check ---"
 vfx_fail() {   # VFX 不可用 → 明确报错并退出（手动方式一并给出）
     echo "  ❌ VFX SDK unavailable: $*" >&2
@@ -555,19 +557,26 @@ vfx_fail() {   # VFX 不可用 → 明确报错并退出（手动方式一并给
 
 # Interactive license gate for the NVIDIA VFX download. The wheel bundles the
 # NVIDIA terms; installing it creates a license relationship between the user
-# and NVIDIA, not this project. An explicit --accept-vfx-license is required
-# when stdin is not a terminal (or when an automated install wants to proceed).
+# and NVIDIA, not this project. Automated installs that want VFX must pass
+# --accept-vfx-license; otherwise the optional runtime is skipped and can be
+# installed later from the app.
 vfx_license_gate() {
     local reply=""
     if [ "$ACCEPT_VFX_LICENSE" -eq 1 ]; then
         echo "    NVIDIA VFX license: accepted via --accept-vfx-license"
         return 0
     fi
+    if [ ! -t 0 ]; then
+        ui_say "    VFX 运行时已跳过（非交互安装未提供 --accept-vfx-license）；播放器仍可使用，但 VSR、FRUC 和 TrueHDR 无法启用，可稍后在应用内安装。" "    VFX runtime skipped (non-interactive install without --accept-vfx-license); the player still works, but VSR, FRUC and TrueHDR stay unavailable. Install it later from the app."
+        return 1
+    fi
     if [ "$UI_LANG" = zh ]; then
     cat <<EOF
   NVIDIA VFX SDK 是 NVIDIA 的专有软件，不随本项目分发，也不受本项目 GPLv2+ 许可约束。
-  继续安装 AI 功能将从 NVIDIA 官方索引下载 nvidia-vfx ${VFX_WHEEL_VERSION} wheel（约 0.6 GB）：
+  VSR、FRUC 和 TrueHDR 依赖它；没有它，播放器仍可使用，但核心功能无法启用。
+  安装会从 NVIDIA 官方索引下载 nvidia-vfx ${VFX_WHEEL_VERSION} wheel（约 0.6 GB）：
     https://pypi.nvidia.com/nvidia-vfx/
+  NVIDIA 的许可条款适用，本项目不会代你接受这些条款。
   适用条款（随 wheel 附带，具体版本以 wheel 内为准）：
     - NVIDIA Software License Agreement
     - Product-Specific Terms for NVIDIA AI Products
@@ -584,9 +593,12 @@ EOF
     cat <<EOF
   NVIDIA VFX SDK is proprietary software. It is not distributed by this project
   and is not covered by this project's GPLv2+ license.
-  Installing AI features requires downloading the nvidia-vfx ${VFX_WHEEL_VERSION} wheel (~0.6 GB)
+  VSR, FRUC and TrueHDR depend on it. The player still works without it, but
+  those features stay unavailable.
+  Installing it fetches the nvidia-vfx ${VFX_WHEEL_VERSION} wheel (~0.6 GB)
   from NVIDIA's official index:
     https://pypi.nvidia.com/nvidia-vfx/
+  NVIDIA's license terms apply, and this project does not accept them for you.
   Applicable terms are bundled with the wheel (versions as shipped):
     - NVIDIA Software License Agreement
     - Product-Specific Terms for NVIDIA AI Products
@@ -601,12 +613,6 @@ EOF
   that you are authorized to accept these terms for it.
   Entering y confirms that you have read and agree to NVIDIA's terms.
 EOF
-    fi
-    if [ ! -t 0 ]; then
-        echo "  ❌ NVIDIA license acceptance requires an interactive terminal." >&2
-        echo "     For unattended installs, re-run with --accept-vfx-license (explicit acceptance)," >&2
-        echo "     or with --no-vfx to install without NVIDIA AI features." >&2
-        return 1
     fi
     printf '%s' "$(ui_text '  下载并接受上述 NVIDIA 条款？[y/N] ' '  Download and accept the NVIDIA terms? [y/N] ')"
     if ! IFS= read -r reply; then
@@ -655,13 +661,16 @@ fi
 if [ "$VFX_READY" -eq 0 ]; then
     if [ "$NO_VFX" -eq 1 ]; then
         echo "  ℹ VFX SDK skipped (--no-vfx/--no-rtx): NVIDIA AI features are unavailable."
-    elif command -v curl >/dev/null && command -v unzip >/dev/null; then
-        if ! vfx_license_gate; then
-            echo "  ❌ VFX SDK was not downloaded because the NVIDIA license was not accepted." >&2
-            echo "     Re-run with --no-vfx to install without NVIDIA AI features," >&2
-            echo "     or with --accept-vfx-license if you have read and accept the NVIDIA terms." >&2
-            exit 1
-        fi
+    elif ! command -v curl >/dev/null || ! command -v unzip >/dev/null; then
+        ui_say "  ⚠ VFX 运行时已跳过：未找到 curl/unzip；播放器仍可使用，但 VSR、FRUC 和 TrueHDR 无法启用，可稍后在应用内安装。" "  ⚠ VFX runtime skipped: curl/unzip not available; the player still works, but VSR, FRUC and TrueHDR stay unavailable. Install it later from the app."
+    elif ! vfx_license_gate; then
+        ui_say "  ℹ NVIDIA VFX 运行时已跳过；播放器仍可使用，但 VSR、FRUC 和 TrueHDR 无法启用，之后可在应用内安装。" "  ℹ NVIDIA VFX runtime skipped; the player still works, but VSR, FRUC and TrueHDR stay unavailable. Install it later from the app."
+    else
+        # The download code below keeps its own `exit 1` failure semantics in a
+        # subshell, so an optional VFX failure never aborts the player install.
+        set +e
+        (
+        set -e
         echo "    downloading from NVIDIA's index (~0.6 GB, this takes a while; Ctrl-C cancels)..."
         TMPVFX="$(mktemp -d)"
         # The wheel is pinned (VFX_WHEEL_FILE/SHA256 above). NVIDIA's index is a
@@ -762,8 +771,14 @@ if [ "$VFX_READY" -eq 0 ]; then
             rm -rf "$TMPVFX"
             vfx_fail "download failed (network/proxy): wheel not fetched or interrupted"
         fi
-    else
-        vfx_fail "curl or unzip missing, cannot fetch the wheel automatically"
+        )
+        vfx_dl_rc=$?
+        set -e
+        if [ "$vfx_dl_rc" -eq 0 ]; then
+            VFX_READY=1
+        else
+            ui_say "  ℹ NVIDIA VFX 运行时未安装；播放器仍可使用，但 VSR、FRUC 和 TrueHDR 无法启用，可稍后在应用内安装。" "  ℹ NVIDIA VFX runtime was not installed; the player still works, but VSR, FRUC and TrueHDR stay unavailable. You can install it later from the app."
+        fi
     fi
 fi
 
@@ -936,7 +951,9 @@ fi
 # VFX version: the marker is written when this installer extracts the pinned
 # wheel. Older/manual installs may have no marker (or a different one).
 VFX_INSTALLED_VER="$(head -n 1 "$VFX_VERSION_FILE" 2>/dev/null || true)"
-if [ -f "$LIB_DIR/libnvVFXVideoFrameGeneration.so" ]; then
+if [ "$VFX_ST" = "❌" ]; then
+    VFX_VER="not installed (VSR/FRUC/TrueHDR unavailable; install it from the app)"
+elif [ -f "$LIB_DIR/libnvVFXVideoFrameGeneration.so" ]; then
     if [ "$VFX_INSTALLED_VER" = "$VFX_WHEEL_VERSION" ]; then
         VFX_VER="$VFX_SDK_VERSION (wheel $VFX_INSTALLED_VER)"
     elif [ -n "$VFX_INSTALLED_VER" ]; then
@@ -952,10 +969,14 @@ echo "=== Done ==="
 echo "  GUI:  $BIN_DIR/vsr-player        [VFX:$VFX_ST $TRT_TAG]"
 echo "  VFX:  $VFX_VER"
 [ -x "$BIN_DIR/mpv-vsr" ] && echo "  CLI:  $BIN_DIR/mpv-vsr"
-LIBS_DESC="bundled deps + VFX"
+if [ "$VFX_ST" = "✅" ]; then
+    LIBS_DESC="bundled deps + VFX"
+else
+    LIBS_DESC="bundled deps (VFX runtime not installed)"
+fi
 # 描述按目录事实写：engine 文件在就打出来（与上面的后端标签解耦）。
 if [ -f "$LIB_DIR/rife_full_fp16.engine" ]; then
-    LIBS_DESC="bundled deps + VFX + RIFE engine"
+    LIBS_DESC="$LIBS_DESC + RIFE engine"
 fi
 echo "  libs: $LIB_DIR/ ($LIBS_DESC)"
 [ "$NO_RTX" -eq 1 ] && echo "  test install (--no-rtx): AI (VSR/FRUC/TrueHDR) unavailable, everything passes through"

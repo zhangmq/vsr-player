@@ -126,16 +126,19 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ./install.sh                 # installs into ~/.local, no sudo
 ```
 
-Both paths install a **VSR Player** launcher entry and can be used as the default
-video/audio handler.
+The prebuilt tarball installs a **VSR Player** launcher entry and can be used as the default
+video/audio handler. An AppImage (Ubuntu 24.04 baseline, x86_64) is built with
+`scripts/build_appimage.sh`. VFX is optional: the AppImage/GUI prompts to download the pinned
+runtime at startup when it is missing (or later from the VFX panel), and `install.sh` asks
+before downloading; non-interactive installs skip VFX unless `--accept-vfx-license` is passed.
 
 ## Requirements
 
 | | Minimum | Notes |
 |---|---|---|
 | GPU | RTX 20-series | VSR needs RTX 20+; the default interpolation backend needs **Ada/Blackwell** |
-| Driver | 570+ | Wayland works out of the box |
-| VFX SDK | 1.3.1 (`nvidia-vfx` 0.2.1.0, pinned) | `install.sh` downloads the pinned wheel from NVIDIA's index and verifies its SHA-256, never into a Python env |
+| Driver | 570.190+, 580.82+ or 590.44+ (newer branches accepted) | Required by the pinned VFX SDK 1.3.1; Wayland works out of the box |
+| VFX SDK | 1.3.1 (`nvidia-vfx` 0.2.1.0, pinned), optional | The GUI/AppImage offers the download on startup and in the VFX panel; `install.sh` asks first (non-interactive needs `--accept-vfx-license`). SHA-256 verified, never into a Python env; the GUI download needs a system CA store |
 | Qt | 6.11+ for source builds; 6.12+ for the standard tarball | Build the `full` variant if your distro ships older Qt |
 
 ## Playing

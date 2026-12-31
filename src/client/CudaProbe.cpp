@@ -6,7 +6,7 @@
 #include <cstring>
 #include <vector>
 
-// CUDA driver API 的最小声明（避免客户端构建依赖 cuda.h；只用到 5 个入口）。
+// Minimal CUDA driver API declarations (no cuda.h dependency).
 namespace {
 
 typedef int CUresult;                 // CUDA_SUCCESS == 0
@@ -24,6 +24,7 @@ struct CudaApi {
     // 两个都试：能用 v2 就用 v2。
     CUresult (*cuDeviceGetUuid)(CUuuid *, CUdevice) = nullptr;
     CUresult (*cuDeviceGetName)(char *, int, CUdevice) = nullptr;
+    CUresult (*cuDeviceGetAttribute)(int *, int, CUdevice) = nullptr;
 
     bool load() {
         if (lib) return true;
@@ -38,6 +39,9 @@ struct CudaApi {
         if (!cuDeviceGetUuid)
             cuDeviceGetUuid = (CUresult (*)(CUuuid *, CUdevice))dlsym(lib, "cuDeviceGetUuid");
         cuDeviceGetName = (CUresult (*)(char *, int, CUdevice))dlsym(lib, "cuDeviceGetName");
+        // Optional: used by the VFX preflight to reject pre-Turing GPUs. Older
+        // drivers always export it, but keep it optional like the other probes.
+        cuDeviceGetAttribute = (CUresult (*)(int *, int, CUdevice))dlsym(lib, "cuDeviceGetAttribute");
         return cuInit && cuDeviceGetCount && cuDeviceGet && cuDeviceGetUuid;
     }
 };
@@ -91,6 +95,16 @@ CudaProbeResult cuda_probe_for_vulkan_uuid(const uint8_t uuid[16]) {
             r.matched = true;
             r.matchedIndex = i;
             r.matchedName = nm;
+            if (api.cuDeviceGetAttribute) {
+                // CUDA driver enum values (cuda.h): COMPUTE_CAPABILITY_MAJOR=75,
+                // COMPUTE_CAPABILITY_MINOR=76.
+                int major = 0, minor = 0;
+                if (api.cuDeviceGetAttribute(&major, 75, dev) == kCudaSuccess &&
+                    api.cuDeviceGetAttribute(&minor, 76, dev) == kCudaSuccess) {
+                    r.matchedComputeMajor = major;
+                    r.matchedComputeMinor = minor;
+                }
+            }
         }
     }
 

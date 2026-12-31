@@ -120,22 +120,31 @@ Download the Linux VFX SDK from
 
 > **End-user distribution (non-dev machines)**: Release tarballs do **not**
 > include VFX (SLA 8.5 prohibits licensees from redistributing it to third
-> parties; EA evaluation license). When the runtime is missing,
-> `scripts/install.sh` (the end-user installer) downloads the pinned
+> parties; EA evaluation license). VFX is optional. When the runtime is missing,
+> `scripts/install.sh` (the end-user installer) offers the pinned
 > `nvidia-vfx 0.2.1.0` manylinux x86_64 wheel (SHA-256 verified) from
 > **NVIDIA's official index
 > `https://pypi.nvidia.com/nvidia-vfx/`**, fetches it with curl and extracts
 > `nvvfx/libs/*` into `~/.local/lib/vsr-player/` (keeping the environment
 > clean: no pip install, no sudo). Wheel libraries have versioned names, and
 > the script creates unversioned symlinks (`vsr_proc.c` dlopens unversioned
-> names).
+> names). The app can download the same pinned wheel at startup when the
+> runtime is missing (GPU/driver preflight passes) or from the VFX panel; it
+> uses the same NVIDIA source and SHA-256 verification. The AppImage never
+> bundles the runtime either.
 > Newer upstream releases are not followed automatically; updating the pin is
 > an explicit change to the installer.
 > Before downloading, the script shows NVIDIA's license notice (Software
 > License Agreement, AI Product-Specific Terms, Open Model License and
 > third-party notices); the default is not to download, and it continues only
-> after `y`. Non-interactive installs must pass `--accept-vfx-license`
-> (explicit acceptance by the installer). License files bundled in the
+> after `y`. The GUI shows the same notice and downloads only after an explicit
+> Download click; it does not accept NVIDIA's terms on the user's behalf.
+> Non-interactive installs download only with `--accept-vfx-license`;
+> otherwise VFX is skipped and the player install still succeeds (it can be
+> installed later from the app). The GUI needs a system CA trust store and
+> OpenSSL/TLS support; the GPU/driver preflight follows the NVIDIA VFX 0.2.1.0
+> requirements (Turing or newer; Linux driver 570.190+, 580.82+ or 590.44+).
+> License files bundled in the
 > wheel are saved to
 > `~/.local/share/vsr-player/licenses/nvidia-vfx/`.
 

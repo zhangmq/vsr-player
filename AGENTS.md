@@ -395,8 +395,9 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   `mpv --vo=null --vf=hwup,vsr:scale=2` 无显示环境下 init ok + NVRTC 编译成功；
   `CUDA_VISIBLE_DEVICES=999` 时 `cuInit=100` 且降级为直通不崩。
   `install.sh` 的 `libcuda` 检查已同步降级为**警告**（不改 `OK`、不中止），另加一条 `libnvrtc` 软检查
-  （它已不在 manifest 里，缺失只影响超分）；**VFX 下载逻辑不变且不能按"有没有 N 卡"跳过**——安装是唯一
-  的下载机会（用户 2026-11-29 明确），独显被禁用/挂起时跳过等于永远装不上。
+  （它已不在 manifest 里，缺失只影响超分）；**安装时不能按"有没有 N 卡"自动跳过 VFX 的询问/下载**
+  （用户 2026-11-29 明确：独显被禁用/挂起时自动跳过会剥夺用户选择）。现在 VFX 是可选组件：用户可在
+  install.sh 或应用 GUI 里拒绝/延后，之后可从 GUI 补装（见“AppImage 与可选 VFX 运行时”）。
   ⚠ 安装卫生：`deps.manifest` 只由**发布包**生成 —— dev 安装会删掉旧发布包留下的那份（否则缺
   libcuda/libnvrtc 的机器上会报假失败）；包/dev 安装都会清理"当前来源不再提供"的 `libmpv.so*`
   旧名字（`.so.2.5.0` 之类，SONAME 是 `libmpv.so.2`，它们不加载但会让人判断错版本）。
@@ -405,8 +406,7 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   Qt 插件/QML 目录改为"旁路建好再整目录 rename"。空 `HOME` 直接拒绝（否则路径退化成 `/.local`、
   `rm -rf $VFX_SIBLING` 指向 `/nvidia_vfx.libs`）。full→standard 升级会移除旧的捆绑 Qt
   （否则 RUNPATH 顶替系统 Qt，跨 6.12.x 混装 = `QObjectPrivate … private API` 崩溃）。
-  回归用例：`tests/install/install_cases.sh`（隔离 HOME，10 个用例；本机 47 条断言、无 N 卡机器
-  42 条，均通过）。
+  回归用例：`tests/install/install_cases.sh`（隔离 HOME；包含 VFX 可选的 non-interactive 跳过、假 curl 下载失败仍完成播放器安装等路径；具体环境差异见 AppImage 调查记录）。
   ⚠ 缺依赖时的指引 = `scripts/dep-hints.sh`（随包分发，只打印**绝不安装**）：优先问包管理器
   谁提供该 soname（`pacman -F` / `dnf repoquery --whatprovides` / `zypper what-provides` /
   `apt-file`），pacman 另有静态兜底表（用 `pacman -Qo` 实测出来的）；查不到就直接说"没有这个
@@ -2090,7 +2090,16 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
     `build_release.sh` + 包内 `install.sh`。
 - 分发（2026-09 重构）：**源码构建为推荐路径**——`scripts/build-from-source.sh`（依赖自检→构建→安装→记录快照）；系统库升级后重跑同一条命令即可恢复。预编译 tarball 两个变体：`build_release.sh`（standard，需系统 Qt ≥6.12——Qt 二进制兼容是单向的，构建机 Qt 6.12.0 → 真实下限 6.12；源码构建实测 Qt 6.11.2 可用）与 `--variant=full`（捆绑最小 Qt：镜像发行版布局 `<prefix>/lib/qt6/{plugins,qml}` + Qt 库在 `<prefix>/lib/`，靠 Qt 自带相对 RUNPATH 解析，**免 patchelf**；`main.cpp` 在 QGuiApplication 前探测并设 `QT_PLUGIN_PATH`/`QML2_IMPORT_PATH`）。依赖收集 = 显式核心集 + 媒体栈动态发现（libcdio/libdvd/libbluray）+ **打包时闭包自检**（未捆绑且非白名单即失败）；`--engine=<已构建引擎>` 跳过 trtexec。
 - **依赖漂移检测**：`scripts/check-deps.sh [--record]` 记录构建时**系统库**快照（路径+mtime+size，排除仓库内自建产物——否则每次重建都误报），系统升级替换后提示重建；staging 目标用 `LD_LIBRARY_PATH` 模拟安装态解析。`--prebuild` 跳过旧产物漂移检查（`build-from-source.sh` 重建前用，仍检查构建前置）；VFX runtime 不在 `check-deps.sh` 内，由 `install.sh` 负责。**soname 变更导致启动失败 → 跑 `build-from-source.sh` 重建**；用户侧排查见 README「故障排查」。
-- `scripts/install.sh`（用户端）：~/.local；VFX 从 **NVIDIA 官方索引 `pypi.nvidia.com`** 取**固定版本 `nvidia-vfx 0.2.1.0`**（SDK 1.3.1.0；wheel 文件名 + SHA-256 写死在脚本里；pypi.org 仅占位 sdist，2026-09 实测），curl 提取不调 pip 不改系统；**不再按索引选最新版，后续升级需显式 PR 修改常量**。已有 VFX 运行时不会自动替换；成功提取后在 `$LIB_DIR/VSR-VFX-WHEEL` 记 wheel 版本，摘要显示实际版本（未知时不伪造 0.2.0.0）。VFX ~0.6GB 不随 tarball 分发（SLA）。下载前先显示 NVIDIA 许可提示并要求交互输入 `y`（默认 N）；非交互安装必须显式传 `--accept-vfx-license`，下载后的许可文本保留在 `~/.local/share/vsr-player/licenses/nvidia-vfx/`。⚠️ `set -euo pipefail` 下所有探测命令（nvidia-smi / pkg-config / curl 管道）必须 `|| true` 兜底，否则"未检测到"会变成"安装静默中止"（本项目实测踩过两次）。
+- `scripts/install.sh`（用户端）：~/.local；VFX 从 **NVIDIA 官方索引 `pypi.nvidia.com`** 取**固定版本 `nvidia-vfx 0.2.1.0`**（SDK 1.3.1.0；wheel 文件名 + SHA-256 写死在脚本里；pypi.org 仅占位 sdist，2026-09 实测），curl 提取不调 pip 不改系统；**不再按索引选最新版，后续升级需显式 PR 修改常量**。已有 VFX 运行时不会自动替换；成功提取后在 `$LIB_DIR/VSR-VFX-WHEEL` 记 wheel 版本，摘要显示实际版本（未知时不伪造 0.2.0.0）。VFX ~0.6GB 不随 tarball 分发（SLA）。**VFX 可选**：下载前先显示 NVIDIA 许可提示并要求交互输入 `y`（默认 N）；拒绝、缺 curl/unzip、下载/解压失败都不中止播放器安装（下载块在子 shell 内保留失败语义，摘要不会报假成功）；非交互安装只有显式传 `--accept-vfx-license` 才自动下载（否则跳过并可在应用内补装）；下载后的许可文本保留在 `~/.local/share/vsr-player/licenses/nvidia-vfx/`。⚠️ `set -euo pipefail` 下所有探测命令（nvidia-smi / pkg-config / curl 管道）必须 `|| true` 兜底，否则"未检测到"会变成"安装静默中止"（本项目实测踩过两次）。
+
+### AppImage 与可选 VFX 运行时（2026-12-31 落地）
+
+- **产品语义（用户确认）**：AppImage 本体是普通播放器，VFX 是可选组件、绝不自动下载。运行期 VFX 缺失且 GPU/驱动预检通过时，启动即弹出 `Download NVIDIA VFX runtime?`（Download / Later）；Later 只关闭本次弹窗。默认只要 VFX 仍缺失，下次启动会再次提示；弹窗提供“Don't show on next startup”/“下一次启动不显示”复选框，持久化为 QSettings `vfxSkipStartupPrompt`（`VfxInstaller::skipStartupPrompt`），勾选后不再自动弹出；从 VFX 面板手动打开同一弹窗仍可取消勾选。VFX 面板始终保留下载入口，失败后弹窗有 Retry/Close。不加入本项目自己的 EULA 勾选，只说明会从 NVIDIA 下载、NVIDIA 条款适用、本应用不代用户接受条款。不要在启动时绕过这个提示或改成自动下载。
+- **提示文案（用户 2026-12-31 纠正）**：不要在弹窗或 `install.sh` 的 VFX 提示里写 "Downloading it is optional" / "VFX runtime is optional"（会把核心依赖说成可有可无）。要表达“播放器不下载也能用，但 VSR/FRUC/TrueHDR 等核心功能无法启用”，并保持简短；NVIDIA 条款适用、本应用不会代用户接受的说明保留。
+- **后端 = `src/client/VfxInstaller.{h,cpp}` + `ui/VfxInstallPopup.qml`**（QualityPopup/main.qml 接入）。用 QtNetwork 做 HTTPS（索引 `https://pypi.nvidia.com/nvidia-vfx/`，PyPI JSON 仅作回退）→ 固定 wheel 直下 → SHA-256 校验 → libarchive 只解包 `nvvfx/libs/*.so`、`nvidia_vfx.libs/*`、`licenses/packaging/*` → 用户目录安装；固定版本/SHA 与 `scripts/install.sh` 保持一致，改一处必须同步两处。安装路径同 install.sh：`~/.local/lib/vsr-player`、`~/.local/nvidia_vfx.libs`、`~/.local/share/vsr-player/licenses/nvidia-vfx`；写 `VSR-VFX-WHEEL`、补无版本软链（libs 装在 0644、cudart sibling 必需）。已有完整运行时不会提示/覆盖。Qt 6 TLS 后端（`plugins/tls/libqopensslbackend.so`）必须随 full/AppImage 打包，否则 AppImage 内 `QSslSocket::supportsSsl()` 为 false、预检会拒绝下载（已实测缺插件时会被拒）；full 缺失时 `build_release.sh` 直接失败，`check-deps.sh` 检查 `Qt6Network`/`libarchive ≥3.4`/TLS 插件。
+- **预检**：`aiAvailable_` 为 false 时不提示、不显示下载入口（无 N 卡/无 CUDA）；GPU 用 `CudaProbe` 的 compute capability ≥7.5（Turing；VSR/TrueHDR；VFG 的 Ada/Blackwell 是启用插帧时的另一层限制）、驱动按 `nvidia-vfx 0.2.1.0` 官方口径（570.190+ / 580.82+ / 590.44+，更新的分支接受）；CA/OpenSSL 检查 `QSslSocket::supportsSsl()` + 系统证书文件路径（GUI 下载需要 `ca-certificates`）。CA 缺失时仍弹窗，但标题变为 `NVIDIA VFX runtime unavailable`，只显示原因与 Close，不出现 Download；面板的下载按钮只在预检通过时显示。`/proc/driver/nvidia/version` 读不到时不让驱动判断阻塞下载（best-effort）。
+- **启动与状态**：`checkAtStartup()` 在 view.show() 后排队调用（benchmark 不调用）；`VSR_SKIP_VFX_PROMPT=1` 仅用于测试/无头跳过启动提示（普通用户不设）。安装成功由 `main.cpp` 的 `statusChanged` 连接调用 `PlayerViewModel::noteVfxRuntimeInstalled()` 复位 `vfxUnavailable_`，让 VFX 面板无需重启即可重新启用；实测同进程安装后 `vsr-status` 能回到 `mode=active`。下载期间弹窗禁止自动关闭（可 Cancel）；提交/退出时线程与临时文件有清理。
+- **X11 / AppImage**：AppImage 目标矩阵是 Ubuntu 24.04（glibc 基线）、Debian 13.8、Fedora 46；测试全部在容器用 `APPIMAGE_EXTRACT_AND_RUN=1`（FUSE 直接挂载未测）。Vulkan 共享实例必须按 loader 可用性启用 Wayland **以及** XCB/Xlib surface 扩展（`VulkanContext.cpp`；此前只启用 Wayland，Qt 的 xcb 路径报 `Failed to find vkCreateXcbSurfaceKHR`，这是本轮修过的真实问题）。`QQuickView` 的 QML 覆盖层可用 RPC `grab-window` 截图，xcb + Xvfb 下已实测。GUI 下载/预检用容器内 Xvfb（xdotool 点按钮）验证，不依赖真实桌面/HDR/音频；真实桌面、HDR、声音仍需用户验收。AppImage 构建/测试细节见 `docs/notes/appimage-cross-distro-investigation.md`。
 
 ### 右键菜单分组 / 空状态 / 打开入口（2026-11-15）
 

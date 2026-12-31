@@ -52,6 +52,7 @@
 #include "PopupRegistry.h"
 #include "SessionIdle.h"
 #include "HdrOutput.h"
+#include "VfxInstaller.h"
 /// 版本号（meson 由根 meson.build 的 project(version:) 生成，单一来源；
 /// 只有 About 弹窗用它 → 经 context property `appVersion` 交给 QML）
 #include "vsr-version.h"
@@ -571,6 +572,15 @@ int main(int argc, char *argv[]) {
 
     // ── VSR 参数 → vf string（viewModel 单一来源）────────────────────
     PlayerViewModel viewModel;
+    // Optional VFX runtime install/upgrade entry point (GUI download). It is
+    // owned for the whole app lifetime and exposed to QML as `vfxInstaller`.
+    VfxInstaller vfxInstaller(aiAvailable, cuda.matchedComputeMajor,
+                              cuda.matchedComputeMinor);
+    QObject::connect(&vfxInstaller, &VfxInstaller::statusChanged, &viewModel,
+                     [&viewModel, &vfxInstaller]() {
+        if (vfxInstaller.runtimeInstalled())
+            viewModel.noteVfxRuntimeInstalled();
+    });
     // 持久化 VSR 参数：CLI 未显式指定时用上次值（须在 initVsr 前——
     // 决定 vf 字符串）。benchmark 不读（测量口径：默认 auto/high/off）。
     if (!opts.benchmark)
@@ -741,6 +751,7 @@ int main(int argc, char *argv[]) {
         MLOG_INFO("after resize: %dx%d", view.width(), view.height());
 
         view.rootContext()->setContextProperty("viewModel", &viewModel);
+        view.rootContext()->setContextProperty("vfxInstaller", &vfxInstaller);
         view.rootContext()->setContextProperty("window", &view);
         view.rootContext()->setContextProperty("stereo", &stereo);
         stereo.setPlayerWindow(&view);
@@ -787,6 +798,7 @@ int main(int argc, char *argv[]) {
         controlView.setResizeMode(QQuickView::SizeRootObjectToView);
         controlView.resize(1280, 720);
         controlView.rootContext()->setContextProperty("viewModel", &viewModel);
+        controlView.rootContext()->setContextProperty("vfxInstaller", &vfxInstaller);
         controlView.rootContext()->setContextProperty("window", &controlView);
         controlView.rootContext()->setContextProperty("stereo", &stereo);
         controlView.rootContext()->setContextProperty("iconFont", iconFont);
@@ -876,6 +888,13 @@ int main(int argc, char *argv[]) {
         QObject::connect(view.engine(), &QQmlEngine::quit, &app,
                          &QCoreApplication::quit);
         MLOG_INFO("view.show() done");
+        // Startup VFX prompt: run after the event loop starts so QML's
+        // Connections are established and the window is mapped. VSR_SKIP_VFX_PROMPT
+        // (handled inside) is the test/headless escape hatch.
+        if (!opts.benchmark) {
+            QMetaObject::invokeMethod(&vfxInstaller, "checkAtStartup",
+                                      Qt::QueuedConnection);
+        }
 
         auto *root = view.rootObject();
         auto *video = root ? root->findChild<Video*>() : nullptr;

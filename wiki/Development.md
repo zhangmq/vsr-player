@@ -35,7 +35,8 @@ Custom filters live in `src/mpv/video/filter/`: `vf_hwup`, `vf_vsr`, `vf_truehdr
 | `ninja -C build` | build the Qt client |
 | `./scripts/build-from-source.sh` | end-to-end: deps check → build → install → dependency snapshot |
 | `./scripts/build_release.sh [--variant=standard\|full] [--fruc-backend=vfg\|rife]` | release build + dist RPATH + dependency collection + closure check + tarball |
-| `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | install to `~/.local` (dev mode reads the build tree; `--dev` forces it; `--no-vfx/--no-rtx` keep the 900 MB VFX runtime out; unattended VFX downloads require `--accept-vfx-license`) |
+| `./scripts/build_appimage.sh` | package the full staging tree as a cross-distro AppImage (Ubuntu 24.04 baseline; see the AppImage investigation note) |
+| `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | install to `~/.local` (dev mode reads the build tree; `--dev` forces it; `--no-vfx/--no-rtx` keep the 900 MB VFX runtime out; VFX is optional and unattended installs skip it unless `--accept-vfx-license` is given; the GUI can install it later) |
 | `./scripts/check-deps.sh` | compare build-time dependency snapshot with the current system |
 | `./scripts/update-translations.sh` / `--check` | refresh `.ts` from sources / verify completeness |
 
@@ -57,7 +58,7 @@ Gotchas worth knowing:
 |---|---|
 | `tests/vfg/vfg_timing_probe.c` | pure NvVFX VFG timing, no player (landscape vs portrait paths) |
 | `tests/fs_stress.sh` | fullscreen toggling stress (device-loss regressions) |
-| `tests/install/install_cases.sh` | `install.sh` regression cases in throwaway HOMEs: fresh/rerun/upgrade, broken package, distro dependency guidance, FFmpeg-major warning, full→standard |
+| `tests/install/install_cases.sh` | `install.sh` regression cases in throwaway HOMEs: fresh/rerun/upgrade, broken package, distro dependency guidance, FFmpeg-major warning, full→standard, non-interactive optional-VFX skip, and a fake-curl VFX download failure that must still install the player |
 | `tests/hotkeys/test_hotkeys.py` | key map, popup hand-off, menu state machine, single-eye branch — drives a real player through the JSON IPC and injects keys |
 | `tests/hotkeys/test_stereo_keys.py` | real 3D session with a second screen as the glasses: key routing, help overlay, both windows, exit/restore |
 | `tests/hotkeys/test_thumbnails.py` | hover thumbnails: size and DPR, network streams, first-hover replay, retry cooldown, menu toggle |
@@ -104,6 +105,7 @@ playlist contents.
 | `docs/trt-engine-investigation.md` | TensorRT engine compatibility for the frozen RIFE backend |
 | `docs/fruc-distribution-design.md` | interpolation backends and packaging |
 | `docs/mpv-reference-index.md` | mpv source reference index used while patching |
+| `docs/notes/appimage-cross-distro-investigation.md` | AppImage baseline, bundling, cross-distro verification, optional VFX flow and known limits |
 
 ## Contributing
 

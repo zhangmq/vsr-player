@@ -135,7 +135,7 @@ is_bundled() { local n="$1" f; for f in "${BUNDLED[@]}"; do [ "$(basename "$f")"
     echo '| 组件 | 要求 |'
     echo '|---|---|'
     echo '| NVIDIA 驱动 | 支持 VFX SDK 1.3.1（本机 615.78.08 实测；含 `libcuda.so.1`） |'
-    echo '| VideoFX (VFX) SDK | **不随包分发**（NVIDIA SLA）；`install.sh` 首次安装时从 pypi.nvidia.com 取固定版本 0.2.1.0（SHA-256 校验；SDK 1.3.1.0，含 VideoFrameGeneration / TrueHDR / ngx-vsr 1.8.3） |'
+    echo '| VideoFX (VFX) SDK | **不随包分发**（NVIDIA SLA）；可选组件：`install.sh` 首次安装时会询问，同意后从 pypi.nvidia.com 取固定版本 0.2.1.0（SHA-256 校验；SDK 1.3.1.0，含 VideoFrameGeneration / TrueHDR / ngx-vsr 1.8.3）；跳过或失败不影响安装，之后可在应用内下载 |'
     echo '| Vulkan loader | `libvulkan.so.1`（Qt Quick 渲染必需）；**构建期**还需 Vulkan 头 ≥ 1.3（FFmpeg/libplacebo 公共头依赖） |'
     echo '| mpv 的构建期依赖 | wayland-protocols ≥ 1.38 与 wayland-scanner ≥ 1.23.0（因我们传 `-Dwayland=enabled`）；只在构建机需要，目标机不需要 |'
     if [ "$VARIANT" = full ]; then

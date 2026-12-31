@@ -151,7 +151,7 @@ Installer and build-script messages follow the system locale; set `VSR_LANG=en` 
 **Prebuilt tarball** — `standard` is a **thin package (~7 MB)**: it ships the players,
 libmpv, libdisplay-info, the two Wayland helper modules and a machine-readable
 dependency manifest. FFmpeg, the media stack, CUDA, libplacebo and **Qt ≥ 6.12** come from
-your system (VFX is downloaded at install time), and `install.sh` refuses to install when
+your system, and `install.sh` refuses to install when
 the system cannot satisfy a manifest entry — naming the missing library, what needs it, and
 the distro-specific command that would install it (nothing is installed automatically):
 
@@ -160,8 +160,13 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ./install.sh                 # installs into ~/.local, no sudo
 ```
 
-Both install a **VSR Player** launcher entry and can be used as the default video/audio
-handler. Packaging variants, manual builds and version compatibility:
+The prebuilt tarball installs a **VSR Player** launcher entry and can be used as the default
+video/audio handler. An **AppImage** (Ubuntu 24.04 baseline, x86_64) is built with
+`scripts/build_appimage.sh`. VFX is optional in every package: the AppImage/GUI offers the
+pinned runtime download on startup when VFX is missing (or later from the VFX panel), and
+`install.sh` asks before downloading; non-interactive installs skip VFX unless
+`--accept-vfx-license` is passed. The player itself works normally without VFX. Packaging
+variants, manual builds and version compatibility:
 [wiki: Installation](https://github.com/zhangmq/vsr-player/wiki/Installation).
 
 ## Requirements
@@ -169,8 +174,8 @@ handler. Packaging variants, manual builds and version compatibility:
 | | Minimum | Notes |
 |---|---|---|
 | GPU | RTX 20-series | VSR needs RTX 20+; the default interpolation backend needs **Ada/Blackwell** (Ampere+ for the frozen RIFE source build) |
-| Driver | 570+ | Wayland works out of the box |
-| VFX SDK | 1.3.1 (`nvidia-vfx` 0.2.1.0, pinned) | `install.sh` fetches the pinned wheel from NVIDIA's index and verifies its SHA-256, never into a Python environment |
+| Driver | 570.190+, 580.82+ or 590.44+ (newer branches accepted) | Required by the pinned VFX SDK 1.3.1; Wayland works out of the box |
+| VFX SDK | 1.3.1 (`nvidia-vfx` 0.2.1.0, pinned), optional | When missing, the AppImage/GUI offers the download on startup and from the VFX panel. `install.sh` asks first; non-interactive installs download only with `--accept-vfx-license`. SHA-256 verified, never into a Python environment. GUI downloads also need a system CA store (e.g. `ca-certificates`) |
 | Qt | 6.11+ for source builds; 6.12+ for the standard tarball | Otherwise use the prebuilt `full` tarball (bundles Qt) |
 
 ## Playing
