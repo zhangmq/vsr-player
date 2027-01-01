@@ -42,6 +42,18 @@ PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_ROOT"
 . "$PROJECT_ROOT/scripts/toolchain-paths.sh"
 
+# CI builds both public packages against the official Qt binary distribution.
+# A caller can point the standalone build at that tree with QT_PREFIX; prepend
+# its tools/pkg-config files so Meson does not pick up a different Qt.
+if [ -n "${QT_PREFIX:-}" ]; then
+    [ -x "$QT_PREFIX/bin/qmake6" ] || {
+        echo "❌ qmake6 not found under QT_PREFIX: $QT_PREFIX" >&2
+        exit 1
+    }
+    export PATH="$QT_PREFIX/bin:$PATH"
+    export PKG_CONFIG_PATH="$QT_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+fi
+
 # Official/custom Qt prefixes (for example the AppImage build's
 # /opt/qt-6.12.1) keep their libraries outside the distro's system
 # directories. Resolve the Qt libdir from qmake so the full-package
@@ -166,6 +178,30 @@ for mod in libvsr-idle-wayland.so libvsr-color-feedback.so; do
         echo "  ⚠ 缺 $mod（空闲抑制将回退 D-Bus）"
     fi
 done
+
+# The official Qt tree normally lives under /opt in the build container.  The
+# standard package intentionally relies on the host's Qt, so a build-time /opt
+# RUNPATH must never reach the tarball.  Normalize the client and its dlopen
+# modules to the installed layout (the same value AppImage packing uses).
+if [ -n "${QT_PREFIX:-}" ]; then
+    command -v patchelf >/dev/null 2>&1 || {
+        echo "❌ patchelf is required to strip the official Qt RUNPATH" >&2
+        exit 1
+    }
+    for _f in "$STAGE/vsr-player" \
+              "$STAGE/lib/vsr-player/libvsr-idle-wayland.so" \
+              "$STAGE/lib/vsr-player/libvsr-color-feedback.so"; do
+        [ -e "$_f" ] || continue
+        patchelf --set-rpath "$DIST_RPATH" "$_f"
+    done
+fi
+while IFS= read -r -d '' _f; do
+    _rp="$(readelf -d "$_f" 2>/dev/null \
+           | sed -n 's/.*(R\(UN\)\?PATH).*\[\(.*\)\]/\2/p')"
+    case "$_rp" in
+        *"/opt/"*) echo "❌ build path leaked into RUNPATH: $_f" >&2; exit 1 ;;
+    esac
+done < <(find "$STAGE" -type f \( -name '*.so*' -o -perm -u+x \) -print0)
 
 # ── Qt 6.12.0 fixes (QTBUG-151831 fullscreen freeze, QTBUG-150279 close deadlock) ──
 # The patched libQt6Quick / libQt6Gui are built from 6.12.0 sources, so they only make
@@ -568,25 +604,9 @@ cp "$CLIENT_DIST/src/client/"*.qm "$STAGE/translations/"
 
 # ── 6. 许可 + README + tarball ──────────────────────────────────────
 echo "--- [6/6] licenses + tarball ---"
-# NVIDIA 许可文本（随软件分发的许可要求）；来源：nvidia-vfx wheel 内附
-#（PyPI 官方包）。本地 pip 缓存缺失时跳过（README 引用官方 URL）。
-WHEEL="$(find "$HOME/.cache/pip" -name "nvidia_vfx*.whl" 2>/dev/null | head -1)"
-if [ -n "$WHEEL" ]; then
-    # 流式提取许可文件（unzip -l 列名 + -p 提取；不解压 wheel 本体）
-    mkdir -p "$STAGE/licenses"
-    unzip -l "$WHEEL" | awk '/licenses\/packaging\/.*\.(pdf|md|txt)$/ {print $4}' | while read -r f; do
-        [ -n "$f" ] || continue
-        unzip -p "$WHEEL" "$f" > "$STAGE/licenses/$(basename "$f")"
-    done
-    if [ "$(ls "$STAGE/licenses" | wc -l)" -gt 0 ]; then
-        echo "  ✓ NVIDIA SLA (from nvidia-vfx wheel)"
-    else
-        rmdir "$STAGE/licenses"
-        echo "  ⚠ wheel 中未找到许可文件"
-    fi
-else
-    echo "  ⚠ nvidia-vfx wheel not in pip cache — licenses/ 缺 SLA 文本（README 有链接）"
-fi
+# The NVIDIA VFX runtime is not part of the release package.  The user
+# downloads NVIDIA's wheel directly, and that wheel carries its own license
+# files; do not copy those files into the app tarball.
 
 # Qt runtime licenses plus the "libQt6Quick/libQt6Gui in this package are modified"
 # notice (LGPL compliance: ship the license texts, state the modification and tell
@@ -626,7 +646,7 @@ NVIDIA 条款并询问；同意后从 NVIDIA 官方索引 pypi.nvidia.com 下载
 非交互安装仅在显式传 `--accept-vfx-license` 时自动下载：
 - 官方来源: https://pypi.nvidia.com/nvidia-vfx/（manylinux wheel；pypi.org 只有占位 sdist）
 - 固定版本 / SHA-256: 0.2.1.0 / ade6f9191d43cf9d94d9e950cc11e38c3a790788f85b4565df8ceb578baf37e8
-- 许可: NVIDIA Software License Agreement（licenses/，下载前脚本会提示）
+- 许可: NVIDIA Software License Agreement（随 NVIDIA 的 wheel 提供；下载前安装器会提示）
 - 已有 VFX 运行时不会被自动替换；需要升级时请按文档手动替换。
 
 FRUC_SECTION_PLACEHOLDER
@@ -746,7 +766,13 @@ gen_deps_manifest() {
         echo "# standard: every entry must resolve on the target system, otherwise install.sh fails."
         for son in $(printf '%s\n' "${!need[@]}" | sort); do
             k="$(printf '%s\n' ${need[$son]} | sort -u | tr '\n' ',' | sed 's/,$//')"
-            echo "$son $k ${path_of[$son]:-unknown}"
+            p="${path_of[$son]:-}"
+            # The official Qt used by CI is not registered with ldconfig.  Keep
+            # its build-time path informative instead of writing "unknown".
+            if [ -z "$p" ] && [ -n "${QT_LIB_DIR:-}" ] && [ -e "$QT_LIB_DIR/$son" ]; then
+                p="$QT_LIB_DIR/$son"
+            fi
+            echo "$son $k ${p:-unknown}"
         done
     } > "$out"
     echo "  ✓ 依赖清单: $(grep -vc '^#' "$out") 项 → lib/vsr-player/deps.manifest"
@@ -754,7 +780,7 @@ gen_deps_manifest() {
 gen_deps_manifest
 
 # 组件版本表（发版必备：full 列自带清单，standard 列系统要求）
-bash scripts/gen-components.sh "$STAGE" "$VARIANT"
+QT_LIB_DIR="$QT_LIB_DIR" bash scripts/gen-components.sh "$STAGE" "$VARIANT"
 
 tar -C "$PROJECT_ROOT/build" -cJf "$TARBALL" "$STAGE_BASE" \
     --transform "s/$STAGE_BASE/$PKG_NAME/"

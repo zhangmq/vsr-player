@@ -1964,6 +1964,14 @@ slave 打开被我们那条"让 lavf 给 playlist 让路"的补丁拒掉 → **I
 
 ### 构建
 
+- **最终发布矩阵与构建环境（2027-01-01 用户定）**：
+  - 公开预编译只保留 **standalone（薄包）** 和 **AppImage**；**full 停发**。
+  - 两者都在**通用标准 Arch 环境/容器**里构建（发布构建不在 CachyOS 主机上进行），共用同一个 Arch 容器；目标 CPU 基线为 x86-64，**不提供 v3/CachyOS 专用预编译包**。
+  - 两个产物统一使用 **Qt 公司官方 Qt 6.12.1** 二进制构建。standalone 仍只依赖宿主 Qt 运行时，打包时必须清掉构建容器带入的 `/opt` Qt RUNPATH；CachyOS 运行时优先用 CachyOS 自己仓库的 Qt，Arch 用 Arch 的 Qt。
+  - 用户需要针对自身 CPU/发行版优化的版本时，走**源码安装**；不再为此另发预编译变体。
+  - 编译不需要 VFX SDK：`vfx_loader.h` 本地 C 兼容重定义类型/符号、运行时 dlopen；CI 无需 NvVFX 头文件或运行库，仍需 CUDA Toolkit。**VFX runtime 不随发布包分发，也不在发布包内附带 VFX 许可文本**：用户从 NVIDIA 下载的 wheel 自带许可，安装器/GUI 下载前提示并保存到用户目录。按随 wheel 的 SLA 2025.05.05 §8.5/§17.12 与 AI Product-Specific Terms §1.1.3/§1.7，相关限制和随附要求只针对包含或分发 Software 的 Customer Product；当前模式不触发，将来若捆绑/再分发需重新评估。
+  - **GitHub Actions**：`.github/workflows/linux.yml`。standalone 在代码变更时构建，AppImage 只在 `v*` tag 或 `workflow_dispatch` 时构建；两者在同一个 Arch 容器里构建（AppImage 复用 standalone 的 mpv/client 构建树）。runner 无 GPU，只做构建和静态闭包/ISA 检查；tag 的 release job 只把产物上传到**已存在**的 Release，不自动创建 Release 或填写发布说明。
+  - **客户端优化等级（2027-01-01）**：`src/client/meson.build` 不再硬编码 `-O0`；源码构建和两种发布产物都由 Meson 的 buildtype 决定（release = `-O3`）。Wayland 辅助模块同样已去掉覆盖。
 - **patch 方案**：`third_party/mpv`（纯净 0.41，只读基座）+ `src/mpv` 覆盖层（只含修改文件）。改 mpv 代码 = 改 `src/mpv/<同路径>` 后跑 `scripts/build_mpv.sh`（合并到 `build/mpv` 再 meson 构建）。
 - **构建陷阱**：`build_mpv.sh` 输出被 grep 过滤，编译失败看不到——确认最后一行 "Done"；别 `cd build` 后还用相对路径；系统库升级（FFmpeg/Qt/TRT）后必须全量重建（soname 变更直接启动失败）。
 - **standard / full 分层（2026-10-26 用户定，已实现）**：`build_release.sh` 两个变体

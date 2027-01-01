@@ -22,10 +22,26 @@ VER="$(grep -oP "version: '\\K[^']+" "$(dirname "$0")/../meson.build" 2>/dev/nul
 needed_of() { readelf -d "$1" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
 soname_of() { readelf -d "$1" 2>/dev/null | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p' | head -1; }
 resolve() {  # resolve <soname> -> 构建机上解析到的真实路径
-    local so="$1" p
-    p="$(ldd "$BIN" 2>/dev/null | awk -v n="$so" '$1==n{print $3; exit}')"
-    [ -n "$p" ] && [ -e "$p" ] && { printf '%s' "$p"; return; }
-    ldd "$LIB/libmpv.so.2" 2>/dev/null | awk -v n="$so" '$1==n{print $3; exit}'
+    local so="$1" p qtlib="${QT_LIB_DIR:-}"
+    [ -n "$qtlib" ] || [ -z "${QT_PREFIX:-}" ] || qtlib="$QT_PREFIX/lib"
+    # `exit` in awk closes the pipe early; with `set -o pipefail` ldd can
+    # then fail with SIGPIPE and abort the whole build.  Read both outputs to
+    # EOF and tolerate ldd's status (a staged binary may intentionally miss
+    # its bundled libmpv or the official Qt tree is outside ldconfig).
+    p="$(ldd "$BIN" 2>/dev/null | awk -v n="$so" '$1==n{print $3}')" || true
+    if [ -n "$p" ] && [ -e "$p" ]; then
+        printf '%s' "$p"
+        return 0
+    fi
+    p="$(ldd "$LIB/libmpv.so.2" 2>/dev/null | awk -v n="$so" '$1==n{print $3}')" || true
+    if [ -n "$p" ] && [ -e "$p" ]; then
+        printf '%s' "$p"
+        return 0
+    fi
+    if [ -n "$qtlib" ] && [ -e "$qtlib/$so" ]; then
+        printf '%s' "$qtlib/$so"
+    fi
+    return 0
 }
 human() { numfmt --to=iec --suffix=B "$1" 2>/dev/null || echo "$1 B"; }
 

@@ -89,7 +89,7 @@ PopupBase {
             spacing: 10
             Text {
                 width: parent.width
-                text: qsTr("VSR, FRUC and TrueHDR require the NVIDIA Video Effects SDK, which is not included with this AppImage.")
+                text: qsTr("VSR, FRUC and TrueHDR require the NVIDIA Video Effects SDK, which is not included with this app.")
                 color: Theme.text
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap

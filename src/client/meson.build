@@ -178,7 +178,7 @@ if _wl_scanner.found() and _wl_client.found() and _qt6_wl.found() and _fs.exists
         # 发布布局下 Qt 可能就在 $ORIGIN/..（full 变体 <prefix>/lib），
         # 该模块被 dlopen，rpath 必须自带（调用方的 RUNPATH 不传递给 dlopen 的依赖）。
         build_rpath: '$ORIGIN:$ORIGIN/..',
-        cpp_args: ['-std=c++20', '-g', '-O0', '-fPIC'] + _qt6_priv_inc,
+        cpp_args: ['-std=c++20', '-g', '-fPIC'] + _qt6_priv_inc,
         install: false)
     message('wayland idle-inhibit module: enabled')
 else
@@ -214,7 +214,7 @@ if _wl_scanner.found() and _wl_client.found() and _qt6_wl.found() and _fs.exists
         build_rpath: '$ORIGIN:$ORIGIN/..',
         # 只需要 qtbase 的 qpa 私有头（取 wl_surface）；不再需要 QtWaylandClient
         # 私有头（协议代码自己生成）。
-        cpp_args: ['-std=c++20', '-g', '-O0', '-fPIC'] + _qt6_priv_inc,
+        cpp_args: ['-std=c++20', '-g', '-fPIC'] + _qt6_priv_inc,
         install: false)
     message('wayland color-feedback module: enabled')
 else
@@ -302,7 +302,7 @@ executable('vsr-player',
         '../../src/mpv/include',
         '../../third_party/mpv/include',
     ),
-    cpp_args: ['-std=c++20', '-g', '-O0', '-fPIC'] + _qt6_priv_inc,
+    cpp_args: ['-std=c++20', '-g', '-fPIC'] + _qt6_priv_inc,
     link_args: dev_qt_fix_args,
     install: false,
 )

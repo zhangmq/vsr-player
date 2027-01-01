@@ -44,8 +44,8 @@ constexpr char kIndexUrl[] = "https://pypi.nvidia.com/nvidia-vfx/";
 constexpr char kPypiJsonUrl[] =
     "https://pypi.org/pypi/nvidia-vfx/0.2.1.0/json";
 constexpr char kLicenseUrl[] =
-    "https://www.nvidia.com/en-us/agreements/enterprise-software/"
-    "nvidia-software-license-agreement/";
+    "https://www.nvidia.com/en-us/agreements/"
+    "enterprise-software/";
 constexpr char kVersionFileName[] = "VSR-VFX-WHEEL";
 
 const char *const kRequiredLibs[] = {

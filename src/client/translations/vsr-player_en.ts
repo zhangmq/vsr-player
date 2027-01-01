@@ -1219,8 +1219,8 @@
     </message>
     <message>
         <location filename="../ui/VfxInstallPopup.qml" line="92"/>
-        <source>VSR, FRUC and TrueHDR require the NVIDIA Video Effects SDK, which is not included with this AppImage.</source>
-        <translation>VSR, FRUC and TrueHDR require the NVIDIA Video Effects SDK, which is not included with this AppImage.</translation>
+        <source>VSR, FRUC and TrueHDR require the NVIDIA Video Effects SDK, which is not included with this app.</source>
+        <translation>VSR, FRUC and TrueHDR require the NVIDIA Video Effects SDK, which is not included with this app.</translation>
     </message>
     <message>
         <location filename="../ui/VfxInstallPopup.qml" line="99"/>
