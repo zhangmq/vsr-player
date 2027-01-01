@@ -53,7 +53,7 @@ public:
     /// PlayerViewModel::hasResumeState() 用它定位条目文件。
     static std::string watchLaterDir();
 
-    /// HDR 输出目标（强制切片：启动时设一次，之后 render() 每帧带下去）。
+    /// HDR 输出目标（运行期可切换；目标属性异步下发，之后 render() 每帧带下去）。
     /// hdr=false 时行为与加这个接口之前完全一致（mpv_vulkan_image.hdr=0）。
     /// minLuma/maxLuma：显示能力（nit，来自合成器；读不到就别猜）。
     void setHdrTarget(bool hdr, float minLuma, float maxLuma);
@@ -167,7 +167,7 @@ private:
     bool  hdrTarget_ = false;
     float hdrMinLuma_ = 0.0f;
     float hdrMaxLuma_ = 0.0f;
-    // target-trc/target-prim 属性的**已下发**状态（-1=未知/未设，0=auto，1=pq）：
-    // 幂等判等用，避免反复发同步属性写（见 setHdrTarget 的死锁说明）。
+    // target-trc/target-prim 属性的**最近一次已入队**状态（-1=未知/未设，0=auto，1=pq）：
+    // 幂等判等用，避免重复入队（见 setHdrTarget 的异步说明）。
     int   hdrTrcApplied_ = -1;
 };

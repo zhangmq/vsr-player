@@ -572,6 +572,11 @@ int main(int argc, char *argv[]) {
 
     // ── VSR 参数 → vf string（viewModel 单一来源）────────────────────
     PlayerViewModel viewModel;
+    // A benchmark must measure the player, not a second decoder/thumbnail
+    // renderer started for the progress-bar previews. Keep it off before any
+    // input is loaded.
+    if (opts.benchmark)
+        viewModel.setPreviewEnabled(false);
     // Optional VFX runtime install/upgrade entry point (GUI download). It is
     // owned for the whole app lifetime and exposed to QML as `vfxInstaller`.
     VfxInstaller vfxInstaller(aiAvailable, cuda.matchedComputeMajor,

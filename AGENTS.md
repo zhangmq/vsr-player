@@ -615,7 +615,7 @@ Linux 桌面视频播放器：**NVIDIA VFX SDK 实时 AI 超分 / 插帧 / SDR�
   （用户 2026-11-28）：有报告就原样并入（`mode=active` 带 cost/fps；`mode=passthrough`
   带 reason），没有报告 = 节点不在链上/未跑 → 不显示。别再用 `scale`/`denoise`/`fruc`/
   开关这类设定值当判据（denoise 档就是 scale=-1 但滤镜在跑，曾因此丢掉 cost）。
-- **⚠ 运行期切换的已知坑**：`applyMode` 里模式未变也要 `syncTargets()`（幂等），否则漏设 `target-trc`；`CompositeRenderNode` 必须在渲染阶段从 Video 读 pipeline（缓存句柄会绑定已销毁对象）；SDR↔HDR10 切换仍是同步属性写，软解 + DR 等帧时理论上仍可能死锁（彻底修法 = 异步写）。
+- **⚠ 运行期切换的已知坑**：`applyMode` 里模式未变也要 `syncTargets()`（幂等），否则漏设 `target-trc`；`CompositeRenderNode` 必须在渲染阶段从 Video 读 pipeline（缓存句柄会绑定已销毁对象）；SDR↔HDR10 目标属性写已改为异步队列（`mpv_set_property_async`，2027-01-01），避免软解 + DR 等帧时 GUI 线程阻塞在 mpv dispatch lock 上。
 - **`hdr-compute-peak`（mpv VO 的逐帧测光）默认就是 `auto`，我们不动它（2026-12-13 查证）**：
   选项定义 `video/out/gpu/video.c:489`（auto=0 / yes=1 / no=-1），`gl_video_opts_def` 没给
   `compute_peak` 赋值 → 零初始化 = auto；auto 与 yes 走同一判据，差别只在硬件缺 compute/SSBO 时
@@ -754,7 +754,7 @@ DV/10-bit/搬运无关）；同机 `--vo=image`/`mpv screenshot-to-file` 都干�
   `engine ready` 只有 1 次、`resize` 12 次。
 - **输出**：`IMGFMT_X2BGR10` + `pl_color_space_hdr10` + `hdr.max_luma = Luminance`（对齐 mpv `vf_d3d11vpp.c`）；上变换生效时给合成器的内容峰值也用该 Luminance。成本 4K ≈ 4.9–5.8 ms/源帧。
 - **UI**：`QualityPopup` 只放开关 + Advanced（`mdi-tune`）→ `TrueHdrAdvancedPopup` 四条 slider + Reset、Debanding 两态；Reset = SDK 默认，Luminance 例外（回面板峰值）；Luminance 有 Auto/Manual 覆盖（Auto 跟面板）。持久化键 `upHdrEnabled/LumOverride/Luminance/Saturation/Contrast/MiddleGray/Debanding`。
-- ⚠ **同步 mpv API 死锁**：`mpv_set_property` 等 core dispatch lock，软解 + `vo=libmpv` 直渲时若 core 卡在等 DR 图像会循环死锁（gdb 实证）。已修：`setHdrTarget` 幂等 + 首帧 `reevaluate` 排队到 GUI 线程；**软解片源做 HDR 切换验收必须覆盖这一格**。
+- ⚠ **同步 mpv API 死锁**：`mpv_set_property` 等 core dispatch lock，软解 + `vo=libmpv` 直渲时若 core 卡在等 DR 图像会循环死锁（gdb 实证）。已修：`setHdrTarget` 幂等、首帧 `reevaluate` 排队到 GUI 线程、运行期目标切换改异步属性写（2027-01-01）；**软解片源做 HDR 切换验收必须覆盖这一格**。
 
 ### 界面层级（z）约定（2026-12-01）
 
@@ -2258,7 +2258,7 @@ popupOk, allowRepeat, helpKey}`：
   所以 1080p×2 的 MVC（≈2×1080p H.264 ≈ 4.1 Mpx/帧）更是远在余量内，连假设的 4K MVC
   （2×4K 解码 ≈ 88 fps 等效）在 CPU 侧都够 24fps。
 - 复现命令：`./build/src/client/vsr-player --fruc 60 input/goose_480p.webm`；RPC socket `/tmp/vsr-player.sock`
-- benchmark：`./build/src/client/vsr-player --benchmark [--scale off|auto|2|3|4] <video>`（无 UI，`all=no`，END_FILE 判定结束）；短文件启动开销会低估吞吐 ~35%，用 ≥100s 文件取稳态
+- benchmark：`./build/src/client/vsr-player --benchmark [--scale off|auto|2|3|4] <video>`（无 UI，`all=no`，END_FILE 判定结束）；短文件启动开销会低估吞吐 ~35%，用 ≥100s 文件取稳态。benchmark 启动时立即关闭 preview worker（`setPreviewEnabled(false)`），避免第二个解码/缩略图进程污染测量（2027-01-01）
 - 解码规则：AV1/H.264/HEVC/VC-1（wmv3/vc1）/MPEG-1/MPEG-2/MJPEG/MPEG-4 一律 native decoder + CUDA hwaccel（get_format，mpv 显示为 `nvdec`）；**永不用 `*_cuvid`**（surface 管理 bug → 周期重复帧）。⚠️ 白名单补全史（patch `src/mpv/video/decode/vd_lavc.c`）：2026-08-18 默认 hwdec-codecs 漏 wmv3（软解 core 99.7% CPU + 掉帧，加后硬解 CPU 10% 0 掉帧），实测 mpeg2video/mpeg1video/mjpeg 硬解生效已加入；2026-12-27 补加 mpeg4——native mpeg4 + CUDA hwaccel 实测正常（`Decoder format: cuda[nv12]`），同一 1280×720 Xvid packed B-frames 样本前 120 帧 hw/sw PSNR y=64.47/u=80.69/v=72.59（avg=66.04）dB、0 错帧。⚠️ 先前“mpeg4 probe 失败（`decoding to AV_PIX_FMT_NONE`）”的结论不成立：`--vo=null` 下 native hwdec 无法创建设备（`Could not create device`），必须用能提供 GPU 上下文的 VO（gpu/vulkan）复测；h263/h263p 仍未测。白名单继续保留（mpv 上游 v0.42/master 默认同样保留，且不含 mpeg4；本项目只加已验证 codec，不设 `all`）。
 
 ## 调试工具/关键路径
