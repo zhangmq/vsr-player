@@ -4,6 +4,8 @@ description: third_party/nvvfx/lib 无版本 TRT 软链改名记录（TRT 11 与
 
 # third_party/nvvfx/lib 未跟踪变更（2026-08-07）
 
+> **历史状态（已解决）**：当前 VFX 1.3.1 不再随带 TRT 库，旧的 TRT 10/11 软链冲突已不存在。
+
 **变更**：`third_party/nvvfx/lib/` 下三个**无版本软链改名**（保留文件，非删除）：
 
 ```

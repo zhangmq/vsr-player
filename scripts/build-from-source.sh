@@ -3,7 +3,7 @@
 #
 # 定位：不下载预编译包、直接在自己机器上构建——产出的二进制天然匹配本机
 # 系统库（Qt/FFmpeg/媒体栈），因此系统升级后只需重跑本脚本即可恢复。
-# 预编译包用户请用 GitHub Releases 的 tarball（standard / full 两个变体）。
+# 预编译包用户请用 GitHub Releases 的 standalone tarball 或 AppImage。
 #
 # 用法:
 #   ./scripts/build-from-source.sh              # 自检 → 构建 → 安装 → 记录快照

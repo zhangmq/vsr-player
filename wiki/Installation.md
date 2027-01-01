@@ -12,7 +12,7 @@ Three paths, in order of preference.
 | Vulkan | Hardware Vulkan 1.4 GPU with `VK_KHR_swapchain`, `VK_KHR_external_memory_fd` and `VK_KHR_external_semaphore_fd`; software Vulkan (llvmpipe/lavapipe) is not supported | all |
 | Driver | 570.190+, 580.82+ or 590.44+ (newer branches accepted) for the pinned VFX SDK; requires CUDA. Wayland works out of the box — DRM modeset is enabled by default on modern drivers | all |
 | VFX SDK | NVIDIA VFX SDK **1.3.1** (`nvidia-vfx` 0.2.1.0 wheel, pinned), **optional** — provides VSR, VFG **and** TrueHDR, including RGB10A2 input for 10-bit SDR. `install.sh` offers the pinned wheel from NVIDIA's official index (`pypi.nvidia.com`) and verifies its SHA-256, never into a Python environment; the GUI/AppImage prompts at startup when the runtime is missing, and the VFX panel has a download entry. Non-interactive `install.sh` downloads only with `--accept-vfx-license`. GUI downloads need a system CA trust store (e.g. `ca-certificates`) | all |
-| Qt | 6.11+ for source builds; 6.12+ for the standard tarball (Quick, QuickControls, Vulkan) | source build / standard tarball (the prebuilt `full` tarball bundles Qt) |
+| Qt | 6.11+ for source builds; 6.12+ for the prebuilt tarball (Quick, QuickControls, Vulkan) | source build / prebuilt tarball; the AppImage bundles Qt 6.12.1 |
 | C++ compiler | GCC 13+ (C++20) | source build |
 | Build | meson, ninja, CUDA Toolkit (auto-detected via `CUDA_HOME`/`CUDA_PATH`, `/opt/cuda`, `/usr/local/cuda`), **libplacebo ≥ 7.387.0**, Vulkan ≥ 1.4.309, Wayland ≥ 1.23, ffnvcodec ≥ 11.1.5.1, glslc, xxd, **libarchive ≥ 3.4**, Qt Network + its TLS plugin (mpv v0.42.0 / source-build requirements); TensorRT (`trtexec`) only to build the frozen RIFE backend | source build |
 
@@ -35,7 +35,7 @@ and `qpa/qplatformwindow_p.h` for the Wayland idle-inhibit module): install
 Arch's `qt6-base` already includes them.
 
 Source builds have been tested with Qt 6.11.2 (Ubuntu 24.04) and Qt 6.12.1
-(Fedora 46 / Arch). The standard tarball still requires Qt 6.12+ because it is
+(Fedora 46 / Arch). The prebuilt tarball still requires Qt 6.12+ because it is
 built against Qt 6.12.
 
 ## Option A (recommended): build from source
@@ -105,27 +105,33 @@ needs libdovi ≥ 1.6.7; without it libplacebo still builds, but omits DV reshap
 
 For when you would rather not compile, or your distro lacks FFmpeg 9.x development packages.
 
-| | standard (thin, ~7 MB) | full (self-contained, ~86 MB) |
-|---|---|---|
-| What it ships | **thin (~7 MB)**: `vsr-player`, `mpv-vsr`, `libmpv.so.2`, `libdisplay-info.so.<N>` (EDID parser), the two Wayland helper modules (`libvsr-color-feedback`, `libvsr-idle-wayland`), `deps.manifest` (machine-readable list of what the system must provide), `dep-hints.sh` (distro-aware install guidance), `VSR-FFMPEG-MAJOR` (build-time FFmpeg major), icon font, translations, licenses, desktop assets, `COMPONENTS.md` | the same **+ everything that has actually broken on distro upgrades**: FFmpeg ×7, CUDA runtime, Qt6 (libraries / platform plugins / QML modules), the optical-media stack, libplacebo + its shader stack, libmujs, libsndio |
-| Comes from the system | **everything else**: FFmpeg 9.x (`libav*`, exact sonames such as `libavcodec.so.63`, verified through `deps.manifest`), CUDA driver/runtime, Vulkan loader, Wayland/X11 client libs, the audio stack (PipeWire/Pulse/ALSA/JACK), the media stack (libcdio/libdvd/libbluray), libplacebo, libass, libarchive, …, plus **Qt ≥ 6.12** | only the ABI that cannot be carried: glibc/C++ runtime, NVIDIA driver, Vulkan loader, DRM/GBM, X11/Wayland client libs, the audio server libraries |
-| VFX runtime | **never bundled** (NVIDIA's SLA forbids redistribution) — optional: `install.sh` offers the pinned NVIDIA wheel, and the app can download the same wheel at startup or from the VFX panel; or place it in `~/.local/lib/vsr-player/` yourself | same |
-| For | rolling-release distros (Arch/CachyOS/Fedora…) with FFmpeg 9.x and Qt ≥ 6.12 | distros with Qt < 6.12, or when you want a self-contained Qt |
+The prebuilt tarball is intentionally thin (~7 MB): system libraries stay on the
+system, and the package ships `deps.manifest` — one line per required soname plus
+what needs it. It contains `vsr-player`, `mpv-vsr`, `libmpv.so.2`,
+`libdisplay-info.so.<N>` (EDID parser), the two Wayland helper modules, dependency
+metadata (`deps.manifest`, `dep-hints.sh`, `VSR-FFMPEG-MAJOR`), icon font,
+translations, licenses, desktop assets and `COMPONENTS.md`.
 
-`standard` is thin by contract: system libraries stay on the system, and the package ships
-`deps.manifest` — one line per required soname plus what needs it. `install.sh` verifies the
-manifest and **refuses to install when something is missing**, printing the missing soname,
-its owner, and the command that would install it for your distro (it queries `pacman -F`,
-`dnf repoquery --whatprovides`, `zypper what-provides` or `apt-file`; **nothing is installed
-automatically**). On pacman it prints `-Syu`, never `-S`, because a partial upgrade is unsafe. `full` flips the default and
-carries every library that has actually broken on distro upgrades; only the system ABI
-(glibc, NVIDIA driver, Vulkan loader, DRM/GBM, display/audio client libraries) stays
-outside. FFmpeg is not bundled in `standard`: the binaries record the exact soname
-(`libavcodec.so.63`), so the system must provide that ABI. A different major **cannot** be
-bridged: FFmpeg versions every symbol per major (`LIBAVUTIL_61`), so the loader rejects a
-foreign major outright (`version 'LIBAVUTIL_61' not found`) and installing the distro's
-`ffmpeg` does not help. The package also records the build-time major version so the
-installer can explain that mismatch instead of leaving a bare loader error:
+Everything else comes from the system: FFmpeg 9.x (`libav*`, exact sonames such as
+`libavcodec.so.63`, verified through `deps.manifest`), the CUDA runtime, Vulkan
+loader, Wayland/X11 client libraries, audio stack (PipeWire/Pulse/ALSA/JACK), the
+optical-media stack (libcdio/libdvd/libbluray), libplacebo, libass, libarchive,
+and **Qt ≥ 6.12**. The VFX runtime is not bundled: it is optional and downloaded
+by the user from NVIDIA (see below).
+
+`install.sh` verifies the manifest and **refuses to install when something is
+missing**, printing the missing soname, its owner, and the command that would
+install it for your distro (it queries `pacman -F`,
+`dnf repoquery --whatprovides`, `zypper what-provides` or `apt-file`; **nothing is
+installed automatically**). On pacman it prints `-Syu`, never `-S`, because a
+partial upgrade is unsafe.
+
+FFmpeg is not bundled: the binaries record the exact soname (`libavcodec.so.63`),
+so the system must provide that ABI. A different major **cannot** be bridged:
+FFmpeg versions every symbol per major (`LIBAVUTIL_61`), so the loader rejects a
+foreign major outright (`version 'LIBAVUTIL_61' not found`) and installing the
+distro's `ffmpeg` does not help. The package records the build-time major version
+so the installer can explain that mismatch instead of leaving a bare loader error:
 
 - `lib/vsr-player/VSR-FFMPEG-MAJOR` records the FFmpeg major version the package was built
   against; the installer compares it with the target system and warns on mismatch.
@@ -136,19 +142,18 @@ installer can explain that mismatch instead of leaving a bare loader error:
 - `COMPONENTS.md` (generated at package time from the artifacts) lists what the package
   carries, what it expects from the system, and the mpv requirement per library.
 
-What that means in practice: a `standard` tarball never breaks because a disc/placebo/sndio
-library changed during `pacman -Syu`, but it still wants a reasonably current distro for
-FFmpeg and Qt. If your FFmpeg/Qt is older — or you want zero exposure to system media
-libraries — use the prebuilt `full` tarball, or build from source (identical trade-off,
-compiled locally).
+What that means in practice: the tarball never breaks because a disc/placebo/sndio
+library changed during `pacman -Syu`, but it still wants a reasonably current distro
+for FFmpeg and Qt. If your FFmpeg/Qt is older — or you want zero exposure to system
+media libraries — use the AppImage or build from source.
 
 ```bash
 tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ./install.sh                         # installs to ~/.local, no sudo
 ```
 
-Check your Qt with `pkg-config --modversion Qt6Quick`: ≥ 6.12 → standard; otherwise use the
-prebuilt `full` tarball (it carries Qt).
+Check your Qt with `pkg-config --modversion Qt6Quick`: ≥ 6.12 for the tarball;
+otherwise use the AppImage or a source build.
 
 ### AppImage (x86_64)
 
@@ -214,9 +219,7 @@ provide the CA certificates and the NVIDIA driver.
 **Building without an NVIDIA GPU** — `bash scripts/build-from-source.sh --no-rtx`
 (`-Dno_rtx=true` for the mpv build) leaves the CUDA/VFX part out entirely, so the binary
 starts on a machine without an N card. The AI features are absent by construction; this is
-meant for testing the player shell and for packaging checks. The floor is 6.12 because the package is built with **Qt
-6.12.0**, and Qt 6 binary compatibility is **one-way** (a package built with 6.x runs on
-6.x and newer 6.y, not on older ones).
+meant for testing the player shell and for packaging checks.
 
 **Prebuilt packages on machines without an NVIDIA GPU** — the distributed tarballs link
 nothing from CUDA: `libmpv` resolves the driver and NVRTC at runtime (`cuda-dyn` in the
@@ -240,21 +243,22 @@ which is what the launcher, taskbar and file manager show. `data/vsr-player.svg`
 single source: `scripts/render-icon.sh` regenerates the PNG from it, and that same PNG is the
 one embedded in the **About** dialog, so the two never diverge.
 
-- The **VFX runtime** (~0.6 GB wheel, ~1.1 GB extracted) is **not** bundled (NVIDIA's SLA
-  forbids redistribution): `install.sh` downloads and extracts it from **NVIDIA's official
-  index `pypi.nvidia.com`** (plain curl, no pip, no system changes), or you can place it in
-  `~/.local/lib/vsr-player/` manually.
+- The **VFX runtime** (~0.6 GB wheel, ~1.1 GB extracted) is **not** bundled:
+  `install.sh` downloads and extracts it from **NVIDIA's official index
+  `pypi.nvidia.com`** (plain curl, no pip, no system changes), or you can place it in
+  `~/.local/lib/vsr-player/` manually. It is downloaded directly from NVIDIA and comes
+  with NVIDIA's license files; the app does not redistribute it.
 - Packaging uses "explicit core set + auto-discovered media stack + **closure check at
   package time**": any dependency that is neither bundled nor on the system allowlist fails
   the build, so a broken tarball cannot ship silently.
-- Both variants also rely on ordinary distro components: the Vulkan loader, Wayland/X11
+- The tarball also relies on ordinary distro components: the Vulkan loader, Wayland/X11
   client libraries, and mpv/FFmpeg optional deps (libass, libplacebo, libmujs, liblcms2,
   libwebp, libopenjp2, the 1394 capture libs, …) — all validated by the closure check.
 
 ## Option C: manual build (development/debugging)
 
 1. **Prepare `third_party/`** — NvVFX SDK headers/runtime, MDI icon font, mpv source,
-   CUDA 12 archive; RIFE ONNX asset only for `-Dfruc_backend=rife`: follow
+   CUDA Toolkit (13.x); RIFE ONNX asset only for `-Dfruc_backend=rife`: follow
    [docs/third-party-setup-en.md](https://github.com/zhangmq/vsr-player/blob/master/docs/third-party-setup-en.md).
 2. **Build and run:**
 
@@ -284,11 +288,10 @@ Notes / gotchas:
 - **Development install**: `./scripts/install.sh` works from a repository checkout too (dev
   mode — picks up the build tree automatically, no tarball needed). Add `--dev` to force the
   dev tree when a stale `build/client-dist` exists.
-- **Distributable build**: `./scripts/build_release.sh [--variant=standard|full]
-  [--fruc-backend=vfg|rife]` — release build + `$ORIGIN`-relative RPATH + dependency
-  collection + closure check + tarball. Both variants are distributed: `--variant=standard`
-  is the thin package, `--variant=full` bundles Qt and the media stack for distros with
-  Qt < 6.12.
+- **Distributable build**: `./scripts/build_release.sh [--fruc-backend=vfg|rife]`
+  builds the public standalone tarball (release build + `$ORIGIN`-relative RPATH +
+  dependency collection + closure check); `./scripts/build_appimage.sh` builds the
+  AppImage. These two packages are the public Linux artifacts.
   `build_mpv.sh`/client builds accept `MPV_BUILD_DIR`, `BUILDTYPE`, `DIST_RPATH` env
   overrides (used by the release scripts).
 
@@ -297,8 +300,8 @@ Notes / gotchas:
 | Component | Binding | If mismatched |
 |-----------|---------|---------------|
 | **VFX SDK ↔ driver** | The pinned SDK (wheel 0.2.1.0) requires Linux driver 570.190+, 580.82+ or 590.44+; an old driver + this VFX → VSR fails to load | Upgrade the driver, or install an older VFX wheel manually (below) |
-| **RIFE engine ↔ TensorRT** (frozen backend, source builds only) | Engine files embed the exact TRT version that built them — deserialization fails on version mismatch (verified in both directions) | Rebuild the engine with your system TRT (`bash tests/fruc/build_rife_full_engine.sh`), or install a matching TRT. The VFX SDK's own TRT 10 libs coexist with RIFE's TRT 11 in one process (RTLD_LOCAL isolation). Not applicable to the default VFG backend |
-| **Qt** | Hard requirement ≥ 6.12 for the source build and the standard tarball | Upgrade the system Qt, or use the prebuilt `full` tarball (bundles Qt) |
+| **RIFE engine ↔ TensorRT** (frozen backend, source builds only) | Engine files embed the exact TRT version that built them — deserialization fails on version mismatch (verified in both directions) | Rebuild the engine with your system TRT (`bash tests/fruc/build_rife_full_engine.sh`), or install a matching TRT. Not applicable to the default VFG backend |
+| **Qt** | ≥ 6.11 for the source build; ≥ 6.12 for the prebuilt tarball | Upgrade the system Qt, or use the AppImage (bundles Qt 6.12.1) / source build |
 | **GPU** | VSR needs RTX 20+; the default VFG interpolation backend needs **Ada/Blackwell**, the frozen RIFE source-build backend needs Ampere+ | Older GPUs: VSR works, interpolation is unavailable (passthrough) |
 | **Driver** | 570+ for VFX | Upgrade, or pin an older VFX wheel |
 

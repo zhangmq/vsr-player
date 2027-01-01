@@ -92,11 +92,11 @@ for bin in "$@"; do
         case "$so" in
             libplacebo.so.*)
                 echo "    ❌ $so: libplacebo's soname IS the API version; there is no ABI promise across it, and it fails silently" >&2
-                echo "       no compatibility symlink; install the matching libplacebo, or use the full tarball." >&2
+                echo "       no compatibility symlink; install the matching libplacebo, or use the AppImage." >&2
                 RC=1; continue ;;
             libnvrtc.so.*|libcudart.so.*)
                 echo "    ❌ $so: the CUDA runtime differs a lot across majors and its symbol versions are tied to the soname" >&2
-                echo "       no compatibility symlink; install the matching CUDA runtime, or use the full tarball." >&2
+                echo "       no compatibility symlink; install the matching CUDA runtime, or use the AppImage." >&2
                 RC=1; continue ;;
         esac
         if ffmpeg_family "$so" \
@@ -109,7 +109,7 @@ for bin in "$@"; do
             else
                 echo "       this system has no FFmpeg runtime of that generation." >&2
             fi
-            echo "       use the full tarball (ships a matching FFmpeg) or build from source." >&2
+            echo "       use the AppImage (ships a matching FFmpeg) or build from source." >&2
             RC=1; continue
         fi
         CAND="$(candidate_for "$so")"
@@ -160,5 +160,5 @@ for e in "${CREATED[@]}"; do
 done
 echo "  ⚠ this is a CROSS-ABI substitution, not an official match: it loads and the"
 echo "    symbols resolve, but a calling-convention change would still break it at"
-echo "    runtime. For certainty use the full tarball (ships matching libraries)."
+echo "    runtime. For certainty use the AppImage (ships matching libraries)."
 exit 0

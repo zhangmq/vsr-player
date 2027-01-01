@@ -1,5 +1,7 @@
 # 首次切全屏后 Qt 停止出帧（2026-11-19 调查）
 
+> **结果**：Qt 6.12.1 已包含修复；当前 CI/发布包使用 6.12.1。本文只对仍运行 Qt 6.12.0 的环境或自建构建有意义。
+
 > 现象：Linux/Wayland + Vulkan（`QSG_RHI_BACKEND=vulkan`，外部 Vulkan 设备由本项目创建并
 > 交给 Qt）+ `QSG_RENDER_LOOP=basic`。**视频开始播放后第一次进入全屏**，画面定格、UI 不再刷新；
 > 音频/时间轴继续。不是每次必现？——本机用 RPC 注入 `F`（与按键同一条链路）**8/8 稳定复现**。
@@ -97,7 +99,7 @@ paint=139 befores=297 sincePaint=3669ms drops=165 winVisible=1 winExposed=1 size
 
 ## 4.1 根因（2026-11-19 21:00 结论，已确证）
 
-**这是 Qt 6.12.0 的缺陷，上游已修但尚无发布版本：QTBUG-151831。**
+**这是 Qt 6.12.0 的缺陷（QTBUG-151831；调查时上游已修但尚无发布版本，6.12.1 已包含）。**
 
 - 修复提交：`89499484de5431a84947cf175d9166b3b337d2c5`（2026-10-27 提交 / 11-04 入库，
   `Fixes: QTBUG-151831`、`Pick-to: 6.8`），6.12 分支 cherry-pick = `2921382a52`。
@@ -105,7 +107,7 @@ paint=139 befores=297 sincePaint=3669ms drops=165 winVisible=1 winExposed=1 size
   dmabuf feedback 时返回 `VK_ERROR_OUT_OF_DATE_KHR`；两个渲染循环只要窗口尺寸没变就继续
   复用旧 swapchain，之后每一帧都以同样方式失败、窗口再也画不出来。Vulkan 要求此时必须
   重建 swapchain。"*
-- 我们 Arch 上的 Qt 是 **6.12.0**（10-09 打包），**早于该修复**；6.12.1 尚未发布
+- 调查当时 Arch 上的 Qt 是 **6.12.0**（10-09 打包），早于该修复；6.12.1 当时尚未发布
   （`download.qt.io/official_releases/qt/6.12/` 只有 6.12.0）。
 
 ### 证据链（本机实测）
@@ -139,7 +141,7 @@ paint=139 befores=297 sincePaint=3669ms drops=165 winVisible=1 winExposed=1 size
 |---|---|
 | 等 `qt6-declarative` 6.12.1 | 上游已修，等 Arch 打包；无需我们改动 |
 | 自行给 6.12.0 打补丁 | 从源码构建 qtdeclarative + 应用补丁（`2921382a52.patch`，+15/-2 行） |
-| full 包内替换 `libQt6Quick.so.6` | full 变体本来就自带 Qt 库，换成打过补丁的即可（无需 system 权限） |
+| 在自建环境替换 Qt 6.12.0 的 `libQt6Quick.so.6` | 需要自己做 6.12.0 的补丁构建；当前官方 6.12.1 包已不需要 |
 
 验证判据（补丁前后对照，同一个最小程序）：
 ```bash

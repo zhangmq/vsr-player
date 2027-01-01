@@ -75,7 +75,7 @@ createInferBuilder: Error Code 6: Unable to load library:
 
 ## NVIDIA Video Effects SDK (NvVFX)
 
-VFX SDK 是 AI 超分的核心依赖。包含头文件和 ~1.1GB 运行时库（TensorRT、cuDNN、NPP 等）。
+VFX SDK 是 AI 超分的核心依赖。包含头文件和 NVIDIA 运行时库（VFX 引擎、cuDNN、NPP 及其 CUDA 组件）。
 
 ### 获取
 
@@ -100,8 +100,8 @@ pip install nvidia-vfx==0.2.1.0 --extra-index-url https://pypi.nvidia.com
 
 从 [NVIDIA NGC](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/maxine/collections/maxine_linux_vfx_sdk_collection_ea) 下载 Linux VFX SDK。
 
-> **用户端分发（非开发机）**：发布 tarball **不含 VFX**（SLA 8.5 禁止被许可人向
-> 第三方分发，EA 评估许可）。VFX 是可选组件：`scripts/install.sh`（用户端）检测缺失时
+> **用户端分发（非开发机）**：standalone 压缩包与 AppImage **不含 VFX 运行时**。VFX
+> 是可选组件，由用户直接从 NVIDIA 下载：`scripts/install.sh`（用户端）检测缺失时
 > 会询问是否从 **NVIDIA 官方索引 `https://pypi.nvidia.com/nvidia-vfx/`** 下载固定版本的
 > `nvidia-vfx 0.2.1.0` manylinux x86_64 wheel（先校验 SHA-256），curl 下载并提取
 > `nvvfx/libs/*` 到 `~/.local/lib/vsr-player/`
@@ -118,6 +118,7 @@ pip install nvidia-vfx==0.2.1.0 --extra-index-url https://pypi.nvidia.com
 > 预检按 NVIDIA VFX 0.2.1.0 要求（Turing 及以上；Linux 驱动 570.190+、580.82+ 或
 > 590.44+）。下载后
 > wheel 内的许可文件会保存到 `~/.local/share/vsr-player/licenses/nvidia-vfx/`。
+> 本项目不再分发该运行时；将来若要捆绑，需要单独进行许可评估。
 
 ### 安装位置
 
@@ -136,9 +137,9 @@ third_party/nvvfx/
     ├── libNVCVImage.so
     ├── libnvngxruntime.so
     ├── libnvidia-ngx-vsr.so
-    ├── libnvinfer.so.10
-    ├── libnvinfer_plugin.so.10
-    ├── libnvonnxparser.so.10
+    ├── libnvidia-ngx-truehdr.so
+    ├── libnvVFXVideoFrameGeneration.so
+    ├── libnvVFXTrueHDR.so
     ├── libcudnn.so.9
     └── libnpp*.so.12 (9 个)
 ```
@@ -164,9 +165,10 @@ cp nvidia_vfx.libs/*.so* third_party/nvidia_vfx.libs/
 
 ```bash
 cd third_party/nvvfx/lib
-for lib in libnvidia-ngx-vsr libnppc libnppial libnppicc libnppidei \
+for lib in libnvidia-ngx-vsr libnvidia-ngx-truehdr \
+           libnppc libnppial libnppicc libnppidei \
            libnppif libnppig libnppim libnppist libnppitc \
-           libnvinfer libnvinfer_plugin libnvonnxparser libcudnn; do
+           libcudnn; do
     ln -sf $(ls ${lib}.so.* | head -1) ${lib}.so
 done
 ```
@@ -244,5 +246,5 @@ curl -sL -o third_party/material-icons/materialdesignicons-webfont.ttf \
 |------|------|--------|
 | CUDA Toolkit | NVIDIA 专有 | 允许（Linux） |
 | NvVFX 头文件 | MIT | 允许 |
-| NvVFX 运行时 | NVIDIA 专有 | **不允许** |
+| NvVFX 运行时 | NVIDIA 专有 | **不随本项目分发**；用户从 NVIDIA 获取 |
 | MDI (Pictogrammers) | Apache 2.0 | 允许 |

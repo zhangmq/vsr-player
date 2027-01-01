@@ -225,7 +225,7 @@ dep-hints)
     grep -q 'FFmpeg majors are not interchangeable' <<<"$out" && ok "ffmpeg cross-major message" || bad "no ffmpeg cross-major message"
     grep -q 'this system provides libavcodec\.so\.' <<<"$out" && ok "names the installed major" || bad "installed major not named"
     grep -q 'sudo pacman -Syu ffmpeg' <<<"$out" && bad "suggested installing ffmpeg anyway" || ok "no useless package hint"
-    grep -q 'full tarball' <<<"$out" && ok "points at full/source" || bad "no full/source advice"
+    grep -q 'AppImage' <<<"$out" && ok "points at AppImage/source" || bad "no AppImage/source advice"
     ;;
 
 deps-guidance)
@@ -241,7 +241,7 @@ deps-guidance)
     [ "$rc" != 0 ] && ok "fails (rc=$rc)" || bad "bogus dep installed"
     grep -q 'dependency guidance:' "$BASE/p8.log" && ok "guidance printed" || bad "no guidance"
     grep -q 'unresolved: libvsr-does-not-exist.so.9' "$BASE/p8.log" && ok "names the bad soname" || bad "bad soname not named"
-    grep -q 'full tarball' "$BASE/p8.log" && ok "full/source advice" || bad "no advice"
+    grep -q 'AppImage' "$BASE/p8.log" && ok "AppImage/source advice" || bad "no advice"
     ;;
 
 ffmpeg-major)
@@ -270,7 +270,7 @@ compat-ffmpeg-guard)
     rc=$?
     [ "$rc" != 0 ] && ok "refuses (rc=$rc)" || bad "created a cross-major FFmpeg symlink"
     grep -q 'FFmpeg majors have separate symbol-version namespaces' <<<"$out" && ok "explains why" || bad "no explanation"
-    grep -q 'full tarball' <<<"$out" && ok "points at full/source" || bad "no full/source advice"
+    grep -q 'AppImage' <<<"$out" && ok "points at AppImage/source" || bad "no AppImage/source advice"
     [ -z "$(ls -A "$d/lib")" ] && ok "no symlink left behind" || bad "left $d/lib non-empty"
     ;;
 

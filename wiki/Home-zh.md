@@ -18,57 +18,10 @@ Linux 上的实时 AI 视频处理播放器，直接构建在 **NVIDIA Video Eff
 - **蓝光 ISO** —— `.iso` 的行为与文件夹/m3u 类似：mpv 将其展开为多个标题，播放器显示标题名与时长
 - **日常播放器** —— NVDEC 解码、Vulkan 渲染、自动隐藏的 QML 界面、播放列表、循环模式、倍速预设与 0.1× 微调、截图、JSON IPC、独立的 `mpv-vsr` CLI
 
-## 近期新增
+## 发行版
 
-### 0.8.5
-
-- **竖屏插帧优化** —— VFG 新增可选的竖屏模式，避开引擎的竖屏慢路径。可在 VFX 面板打开
-  **竖屏插帧优化**，或使用 `--fruc-portrait-rotate on|off`；默认关闭。1080p 竖屏 VFG
-  Medium 每次输出帧约从 7 ms 降到 2 ms，竖屏 4K 的 VSR 2× + VFG 链从 33–40 ms 降到
-  4–5 ms；横屏输入不受影响。
-- **修复：VSR/VFG 超预算时显示帧率不再掉到单数位** —— 当音频时钟跑赢滤镜链时，迟到的源帧
-  现在会在进入 VFX 链之前被丢弃，不再由 VO 丢弃，画面能按可达帧率持续播放（23 ms 的
-  VSR 场景约 40 fps，超预算 VSR+VFG 链约 60 fps），VO 零丢帧。这是提前跳过源帧，不是自动
-  降低画质。
-- **修复：MPEG-4 Part 2 现在使用 NVDEC 硬解** —— MPEG-4/Xvid 文件此前因为 `mpeg4` 不在
-  硬解白名单里而只能软解。
-- **文档** —— 更新 VSR 对比截图为 720p 动漫帧并补上 CC BY 3.0 署名；补充竖屏插帧优化及其
-  CLI/RPC 说明。
-
-### 0.8.4
-
-- **修复：系统升级 `libdisplay-info` 后播放器无法启动** —— `standard` 和 `full` 包现在都自带
-  `libdisplay-info`，系统库的 SONAME 从 `.so.3` 升到 `.so.4` 不再影响启动。
-- **修复：普通播放的 OSD 被 3D 的高度缩放影响** —— 2D 的画面比例提示、音量提示和画质提示
-  恢复 Qt 正常 DPI 缩放；只有 3D 眼镜屏上的每眼 OSD 继续按窗口高度缩放。
-- **修复：小窗口下画质/VFX 面板跑出窗口或显示不全** —— 面板会限制在窗口内并随窗口 resize
-  重新定位；窗口放不下时宽度收窄、按钮行自动换行，内容可滚动（滚动条只在确实溢出时显示）。
-  SDR→HDR10 高级参数弹框同样处理。
-- **修复：播放列表滚动条在内容不足一屏时仍然显示** —— 现在只在列表确实需要滚动时出现。
-- **设置记忆整理** —— 倍速只在当前会话生效，不再跨重启保留；音量改为全局，不再被每部片各自的音量覆盖；mpv 的续播记忆只保留播放位置，轨道/字幕/延迟和网络流选择由播放器自己的按文件记忆负责。
-
-### 0.8.3
-
-- **Dolby Vision** —— Dolby Vision 视频（Profile 5/8，以及 Profile 7 的 base layer）现在会先做
-  reshape 再上屏，不再以偏色显示。CUDA 的 YUV→RGB 转换、AMD/Intel 上的 Vulkan 零拷贝路径和
-  软件回退都支持，悬停缩略图也走同一套处理；旋转与单眼输出后颜色保持正确。Profile 7 的增强层
-  仍不解码。
-- **网络视频自动选择码流** —— 通过 yt-dlp 解析的视频会优先选择不超过主屏物理短边的分辨率，
-  其次选择 GPU 能硬解的编码，再比较码率。**首选项 → 网络视频** 里有 **自动匹配网络流** 和
-  默认关闭的 **自动降低画质**；后者在渲染帧率持续偏低或缓存持续不足时降一档分辨率。
-  **轨道 → 视频 → 网络流** 仍可手动固定当前文件的码流，或回到 **自动选择流**。
-- **倍速弹窗精简** —— 只保留 0.5×、1×、2× 三个预设，并新增 **加速** / **减速** 两行，每次在
-  当前速度上累加或累减 0.1×（范围 0.1×–4×）。标题行右侧显示当前速度；点击预设会关闭弹窗，
-  加速/减速保持打开以便连点。
-- **旋转与单眼输出不再依赖 CUDA** —— AMD/Intel 机器上改用 mpv 的显示层选项；单眼宽高比在
-  CUDA 与非 CUDA 路径上现在一致，3D OSD 面板随窗口高度缩放。
-- **修复：Intel GPU（Mesa ANV）上画面可能出现噪点/黑块** —— 合成阶段的图像转换向驱动声明了
-  错误的内容依赖，普通 8-bit SDR 视频也会受影响。
-- **修复：AMD/Intel 上的 VAAPI 硬解静默走了拷贝路径** —— 客户端现在把 mpv 需要的 DRM render
-  node 和 DMABUF 设备扩展传给它，硬解帧因此保持零拷贝，CPU 占用下降。
-- **修复：full 包可能找不到自带的 `libmujs.so`** —— libmujs 没有 SONAME，链接时记录的是
-  构建机的绝对路径 `/usr/lib/libmujs.so`；两个变体现在都会改写成不带目录的文件名，full 包
-  因此能解析到包内那份副本。
+发版说明与下载都在 [GitHub Releases](https://github.com/zhangmq/vsr-player/releases)。
+每个发行版提供 standalone 压缩包；由当前工作流构建的发行版还提供 x86_64 AppImage。
 
 ## 截图
 
@@ -91,15 +44,15 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 ./scripts/build-from-source.sh
 ```
 
-**预编译包** —— `standard` 是薄包：它只携带播放器、libmpv、Wayland 辅助模块、打过补丁的 Qt 库和一份依赖清单；FFmpeg、媒体栈、CUDA、libplacebo 以及 Qt ≥ 6.12 来自系统，VFX 可选：
+**预编译包** —— 薄包：它只携带播放器、libmpv、libdisplay-info、Wayland 辅助模块和一份依赖清单；FFmpeg、媒体栈、CUDA、libplacebo 以及 Qt ≥ 6.12 来自系统，VFX 可选：
 
 ```bash
 tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ./install.sh                 # installs into ~/.local, no sudo
 ```
 
-预编译压缩包会安装一个 **VSR Player** 启动器条目，并可设为默认的视频/音频打开方式。项目也构建
-**x86_64 AppImage**（`scripts/build_appimage.sh`）：它自带用户态栈（glibc、Qt、FFmpeg、libplacebo、
+预编译压缩包会安装一个 **VSR Player** 启动器条目，并可设为默认的视频/音频打开方式。发行版也提供
+**x86_64 AppImage**：它自带用户态栈（glibc、Qt、FFmpeg、libplacebo、
 Mesa、Vulkan loader 等），因此不使用发行版自带的 glibc/Qt/FFmpeg，也不需要 FUSE。只有内核/模块/
 固件、NVIDIA 专有驱动、桌面/音频服务以及应用内下载 VFX 时的系统 CA 信任库留在宿主；驱动边界见
 [wiki：安装](https://github.com/zhangmq/vsr-player/wiki/Installation)。VFX 是可选组件：缺失时
@@ -114,7 +67,7 @@ AppImage/图形界面会在启动时提示从 NVIDIA 下载固定版本（VFX �
 | Vulkan | 硬件 Vulkan 1.4 GPU | 不支持软件 Vulkan（llvmpipe/lavapipe） |
 | Driver | 570.190+、580.82+ 或 590.44+（更新的分支也接受） | 固定版本 VFX SDK 1.3.1 的要求；Wayland 开箱即用 |
 | VFX SDK | 1.3.1（`nvidia-vfx` 0.2.1.0，固定版本），可选 | GUI/AppImage 在启动时与 VFX 面板提供下载；`install.sh` 会先询问（非交互需 `--accept-vfx-license`）。校验 SHA-256，绝不装进 Python 环境；GUI 下载需要系统 CA 证书库 |
-| Qt | 源码构建 6.11+；standard 压缩包 6.12+ | AppImage 与 `full` 压缩包自带 Qt；若发行版自带的 Qt 较旧，请构建 `full` 变体 |
+| Qt | 源码构建 6.11+；预编译压缩包 6.12+ | AppImage 自带 Qt，不需要系统 Qt；压缩包使用系统 Qt |
 
 ## 播放
 

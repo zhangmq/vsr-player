@@ -8,9 +8,11 @@ base: fc1d1b4（2026-10-16 rebase 到 master；原 base f794198）
 
 # VFX SDK 1.3（nvidia-vfx 0.2.0.0）调研记录
 
+> **历史基线**：本文是 SDK 1.3.0 的调研；当前固定版本是 1.3.1（见 §13），VFG/TrueHDR/10-bit 均已实现。
+
 > **范围**：VFX SDK 1.3 的版本事实、新增 effect（`VideoFrameGeneration` / `TrueHDR`）、VSR 更新（10-bit 通路）、以及为评估它们所做的工作与实测数据。
 > **不含**：本机显示器/HDR 输出管线相关话题（另行讨论）。
-> **状态**：调研与独立探针验证完成；**尚未写任何播放器侧代码**（`vf_vfg` 未实现），分支上无跟踪文件改动。
+> **状态（写作时）**：调研与独立探针验证完成；当时尚未写播放器侧代码（`vf_vfg` 未实现）。后续已实现，见 §13 与 `docs/vfx-sdk-1.3.1-upgrade-design.md`。
 > **2026-12-30 追加**：后续已升级固定到 `nvidia-vfx 0.2.1.0`（SDK 1.3.1.0），新增 TrueHDR RGB10A2 输入、安装器固定版本与 SHA-256 校验；见 §13。
 
 ## 0. 结论摘要
@@ -122,7 +124,7 @@ wheel 内也**只有三个 effect 库**：`libnvVFXVideoSuperRes.so`、`libnvVFX
 |---|---|
 | 播放器 `fruc-status cost=`（480p，goose，scale 3） | 3.7 ms/对（`build/fruc-probe/v-light.log`） |
 | 播放器 `fruc-status cost=`（1080p29.97，Jellyfish，scale auto 1.33×） | **16.3 ms/对**（`build/fruc-probe/v-heavy.log`） |
-| 播放器 `fruc-status cost=`（**2160p**，Fallout，scale auto=直通） | **195–307 ms/对**（`build/fruc-probe/v-4k.log`，上屏仅 3–4 fps） |
+| 播放器 `fruc-status cost=`（**2160p**，HDR 测试片，scale auto=直通） | **195–307 ms/对**（`build/fruc-probe/v-4k.log`，上屏仅 3–4 fps） |
 | `docs/memory/hardware-fruc-status.md`（864×480 口径） | 13.4 ms/对 |
 | `docs/memory/fruc-research-conclusion.md`（4.25 时代，1080p） | 22 ms |
 

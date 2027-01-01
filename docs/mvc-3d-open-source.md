@@ -1,5 +1,7 @@
 # 双轨 3D（H.264 MVC / MV-HEVC）开源方案调研（2026-10-26）
 
+> **当前决定（2026-10-27）**：不做内建 MVC 解码；本文保留评估证据。单眼 2D 输出已实现（`vf_eye`）。离线转换工具以 3D 页的公开 gist 为准。
+
 > 结论先放前面：**开源解码器已经有了（FFmpeg PR #24303，软件解、未合并）**，
 > 但"整盘可用"还缺两块：**mpegts 双 PID 关联**（作者明确说不在该系列）和
 > **播放器侧把两视图接进现有管线**。短期零开发可用的只有"离线转 SBS"。
@@ -149,19 +151,19 @@ stock FFmpeg 9 已有 `view_ids`（本机 `ffmpeg -h decoder=hevc` 可见），*
    PR 缺的那块 demux 工作，可以直接照抄思路。
 4. 只有在 1–3 都成立后，再评估路线 B 的工期（补丁维护 + 自带 ffmpeg 的打包）。
 
-## 4.5 相关需求记录（2026-10-26，暂缓）
+## 4.5 相关需求记录（2026-10-26 提出；2026-10-27 已实现 `vf_eye`）
 
 用户提出：不想看 3D 时，主窗口按**单眼正常画幅**满屏播放，且**超分按单眼算**。
 - 裁切必须在**滤镜链之前**（否则 VSR 仍按整帧 3840×1080 算，倍率不对、白跑一倍）；
   `--video-crop` 是 VO 级（`player/video.c: apply_video_crop` 在 `write_video` 里），
   **不能用**；推荐自写 `vf_eye`（仿 `vf_rot` 的 CUDA 零拷贝裁半幅）。
-- 对真 3D 蓝光还需 MVC 解码先落地（依赖视图不能单独解）。
-详见 `AGENTS.md`「待实现需求」。
+- 对真 3D 蓝光仍需 MVC 解码先落地（依赖视图不能单独解），因此该需求只覆盖已解码的 SBS/TAB 源。
+- 实现见 `src/mpv/video/filter/vf_eye.c`、`wiki/3D-and-Single-Eye*.md`。
 
 ## 4.9 决策（2026-10-27）：**不做内建 MVC**
 
 用户决定**放弃**播放器内建 MVC 解码（"太麻烦没必要"）。因此路线 B 作废，只保留：
-- 路线 A：**离线转全宽 SBS**（工具在仓库外，`~/mvc-tools/`），播放用现有 3D 能力；
+- 路线 A：**离线转全宽 SBS**（公开 gist：<https://gist.github.com/zhangmq/cb457cb5263f2101b7adf36d81b46e31>），播放用现有 3D 能力；
 - 路线 C：MV-HEVC（stock FFmpeg 9 已支持）留作以后按需再评估。
 
 编码侧实测（30 s 样片）：HEVC NVENC `p7 + uhq + AQ + lookahead 32 + multipass fullres`

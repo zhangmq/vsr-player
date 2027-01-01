@@ -1,5 +1,7 @@
 # VFX TrueHDR（SDR→HDR10）调研 · 2026-10-17
 
+> **实现状态**：TrueHDR 已实现；SDK 1.3.1 支持 RGB10A2 输入，默认关闭、可显式开启。§1–§7 中“只对 HDR 输出有意义”等早期前提已被取代，以现行代码与 `docs/vfx-sdk-1.3.1-upgrade-design.md` 为准。
+
 > **分支**：`investigate/vfx-truehdr`。**§1–§7 = 调研与离线测量（不改管线代码）；§8 = 第一轮实现**（2026-10-18 开发，开关默认关）。
 > **与既有文档的关系**（不重复，只补增量）：
 > - `docs/hdr-pipeline-investigation.md` §1–§2：TrueHDR 的方向/输入假设/参数/静图质量（8-bit 通路背景下的结论）。
@@ -7,7 +9,8 @@
 > - `docs/hdr-pipeline-investigation.md` §20–§22：HDR10 上屏已落地（声明 + 静态元数据 + OSD）。
 > - **本文补的是当时明确标"未测"的三件事**：① 视频吞吐（当时只有静图，pynvvfx 依赖 torch 无法复跑）；
 >   ② 真实视频帧（此前样本是老 JPEG 静图）；③ 在我们管线里的落位与预算核算。
-> 关闭该分支前，本条目的结论应合并进 `docs/hdr-pipeline-investigation.md`。
+> 本文已作为历史测量记录保留；实现后的当前结论见 `docs/hdr-pipeline-investigation.md`、
+> `docs/vfx-sdk-1.3.1-upgrade-design.md` 与现行代码。
 >
 > **2026-12-30 更新**：VFX SDK 1.3.1（nvidia-vfx 0.2.1.0）新增 TrueHDR RGB10A2 输入。
 > 项目现在对 10-bit SDR 直接送 RGB10A2/P32，旧 SDK 仍回退 RGBA8；8-bit YUV 源在

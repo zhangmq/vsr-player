@@ -1,8 +1,6 @@
 # TRT 引擎调研（2026-08-10 起，2026-08-12 修正）：动态引擎可行性 + TRT 降级评估
 
-> 状态：**动态 shape 引擎已在系统 TRT 11.1 验证可用（lite/full 均实测正确）——
-> 固定 shape 矩阵方案已被动态单引擎取代**。TRT 10 降级调研挂起（下载受限，
-> 且动态引擎问题已解决，TRT 10 不再是必要路径）。
+> **历史记录**：当前默认插帧是 VFX VFG；RIFE 后端冻结、仅源码构建可选，模型为 4.26 v2 full FP16，lite 已移除。下面“lite/full”的测试与 TRT 10 降级讨论只适用于当时的 RIFE 引擎调研。
 
 ## 背景
 
@@ -72,7 +70,7 @@
 
 ### 关键事实
 
-- **VFX 不需要 TRT**（readelf/nm 实证，见 [[vfx-no-trt10-needed]]）：VFX 全家
+- **VFX 不需要 TRT**（readelf/nm 实证，见 `docs/memory/vfx-no-trt10-needed.md`）：VFX 全家
   对 TRT 零符号调用，cudnn 仅 cudnnGetVersion——player 进程只有 RIFE 需要 TRT
 - **TRT 10.8 没有 cuda-12.9 变体**（官方下载页实测：10.8 最高 cuda-12.8；
   cuda-12.9 变体从 10.10 起）——若下载恢复，推荐 10.13.3（cuda-12.9 TAR，
@@ -88,9 +86,7 @@
 
 ## 关联
 
-- [[rife-implementation-status]]（引擎矩阵、构建脚本）
-- [[vfx-no-trt10-needed]]（VFX 不需要 TRT 实证）
-- [[vfx-trt-symlink-rename]]（TRT 10/11 软链改名历史）
-- 引擎：`rife_{lite,full}_fp16.engine`（动态，无尺寸后缀）；构建：
-  `tests/fruc/build_rife_{lite,full}_engine.sh`；ONNX 转换：
+- 构建脚本：`tests/fruc/build_rife_full_engine.sh`（当前仅 full）；ONNX 转换：
   `tests/fruc/convert_rife_onnx_fp16.py <src> <dst> autocast|all`
+- `docs/memory/vfx-no-trt10-needed.md`（VFX 不需要 TRT 实证）
+- `docs/memory/vfx-trt-symlink-rename.md`（TRT 10/11 软链改名历史）

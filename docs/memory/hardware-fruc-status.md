@@ -4,11 +4,13 @@ description: 硬件光流 FRUC 路线状态：NVOFA 在 Blackwell 可用；涂�
 
 # 硬件光流 FRUC 路线（2026-08-09：已降级为备选）
 
+> **历史状态（已推翻）**：当前默认插帧后端是 VFX VFG；RIFE 后端冻结、仅源码构建可选（模型 4.26 v2）。NVOFA 与 "RIFE lite 主引擎" 都已不是现行方案。
+
 ## ⚠️ 路线最终评价（2026-08-09，用户明确）
 
 - **NVOFA 硬件光流插帧 repeat 率太高，效果不理想**——不再是主路线；用户确认的"相当完美"（2026-08-08）是编码污染修正后的相对评价，最终以本条为准
 - **全片 repeat 实测（2026-08-09）**：heya_720p 全片 13439 对 repeat **90.8%**（前帧 11890/后帧 309），有运动对成功率仅 9.7%——几乎全部插值帧回退为前帧复制（回退目标 warp0≈prev 所致）。旧 9.5%/15.5%/13% 均为安静段局部统计，勿引用
-- **RIFE / rife lite 插帧成功率远高于 NVOFA**——RIFE lite 定为主插帧引擎（[[rife-model-selection]] 决策）
+- **RIFE / rife lite 插帧成功率远高于 NVOFA**——RIFE lite 曾定为主插帧引擎（旧决策，已被取代）
 - **此前"涂抹=编码问题"结论修正**：三个引擎"涂抹"评价的污染根源是**我方后处理阶段的问题**（用户明确），yuv420p 编码是其中一环；RIFE 引擎本身无缺陷
 - 本路线沉淀的经验（stride 布局、444 编码、官方批模式、sm_120 内核）仍有效，RIFE 路线若遇阻可回退参考
 
@@ -65,8 +67,8 @@ description: 硬件光流 FRUC 路线状态：NVOFA 在 Blackwell 可用；涂�
 
 ## 关联
 
-- [[fruc-research-conclusion]]：OFA FRUC 库不可用的旧结论（仅针对老 FRUC 库，硬件光流本身可用）
-- [[rife-model-selection]]：RIFE 4.25 调研 + 涂抹修正后需重新评估
+- `docs/memory/fruc-research-conclusion.md`：OFA FRUC 库不可用的旧结论（仅针对老 FRUC 库，硬件光流本身可用）
+- RIFE 4.25 调研（旧决策，已被取代）：涂抹修正后需重新评估
 
 ## NVIDIA 官方 FRUC 生态现状（2026-08-08 查证，含来源）
 

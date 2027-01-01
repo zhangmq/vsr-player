@@ -203,15 +203,15 @@ QT_MINOR="$(printf '%s' "$QT_VER" | cut -d. -f2)"
 QT_MIN_MINOR=12
 [ "${MODE:-}" = dev ] && QT_MIN_MINOR=11
 if [ -d "$SRC/lib/qt6" ]; then
-    echo "  ✅ bundled Qt present (full variant) — system Qt not needed"
+    echo "  ✅ bundled Qt present — system Qt not needed"
 elif [ -n "$QT_VER" ] && [ "${QT_MAJOR:-0}" -ge 6 ] && [ "${QT_MINOR:-0}" -ge "$QT_MIN_MINOR" ]; then
     echo "  ✅ Qt $QT_VER (≥6.$QT_MIN_MINOR)"
 else
     if [ "${MODE:-}" = dev ]; then
         echo "  ⚠ Qt not found or <6.11 (source builds require Qt >= 6.11; the GUI may not start)"
     else
-        echo "  ⚠ Qt not found or <6.12 (the standard tarball requires Qt >= 6.12; the GUI may not start)"
-        echo "     → use the full tarball from the releases page, which bundles Qt: vsr-player-<ver>-linux-x86_64-full.tar.xz"
+        echo "  ⚠ Qt not found or <6.12 (the prebuilt tarball requires Qt >= 6.12; the GUI may not start)"
+        echo "     → use the AppImage (bundles Qt) or build from source."
     fi
 fi
 GPU_INFO="$(nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader 2>/dev/null | head -1 || true)"
@@ -822,9 +822,9 @@ ldd_check() {  # ldd_check <二进制> <显示名>
             echo "     $soname" >&2
         fi
     done <<< "$missing"
-    echo "     the standard package does not bundle system libraries: the target must provide the same SONAME" >&2
-    echo "     (full manifest: $LIB_DIR/deps.manifest). Fix: 1) install the matching system library;" >&2
-    echo "     2) use the full variant (./scripts/build_release.sh --variant=full bundles the fragile ones);" >&2
+    echo "     the prebuilt tarball does not bundle system libraries: the target must provide the same SONAME" >&2
+    echo "     (manifest: $LIB_DIR/deps.manifest). Fix: 1) install the matching system library;" >&2
+    echo "     2) use the AppImage (bundles FFmpeg/Qt/media libraries) or" >&2
     echo "     3) build from source (./scripts/build-from-source.sh, always matches the system)." >&2
     return 1
 }
@@ -854,8 +854,8 @@ manifest_check() {  # 依赖清单逐项校验（standard 契约："不符合就
     if [ "$n" -gt 0 ]; then
         echo "  ❌ dependency manifest check failed: $n entries do not resolve on this machine" >&2
         printf '%s' "$missing" >&2
-        echo "     the standard package leaves system dependencies to the system; the same SONAME must be present." >&2
-        echo "     Fix: 1) install the matching system library; 2) use the full variant; 3) build from source." >&2
+        echo "     the prebuilt tarball leaves system dependencies to the system; the same SONAME must be present." >&2
+        echo "     Fix: 1) install the matching system library; 2) use the AppImage; 3) build from source." >&2
         return 1
     fi
     echo "  ✅ dependency manifest satisfied ($(grep -vc '^#' "$mf") entries)"
@@ -930,8 +930,8 @@ if [ -f "$FF_EXP_FILE" ]; then
         | sed -n 's/.*(SONAME).*\[libavcodec\.so\.\([0-9]*\)\].*/\1/p')"
     if [ -n "$FF_HAVE" ] && [ -n "$FF_WANT" ] && [ "$FF_HAVE" != "$FF_WANT" ]; then
         echo "  ⚠ FFmpeg major mismatch: runtime libavcodec.so.$FF_HAVE, package built against $FF_WANT" >&2
-        echo "     standard does not bundle FFmpeg; there is no ABI promise across majors — matching symbols are not enough." >&2
-        echo "     for certainty use the full variant (ships a matching FFmpeg)." >&2
+        echo "     the prebuilt tarball does not bundle FFmpeg; there is no ABI promise across majors — matching symbols are not enough." >&2
+        echo "     for certainty use the AppImage (ships a matching FFmpeg) or build from source." >&2
     elif [ -n "$FF_HAVE" ]; then
         echo "  ✅ FFmpeg major matches (libavcodec.so.$FF_HAVE)"
     fi

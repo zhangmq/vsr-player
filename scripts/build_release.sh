@@ -229,6 +229,7 @@ sys_qt_version() {
 QT_FIX_LIB="${QT_QUICK_FIX_LIB:-$PROJECT_ROOT/build/qt-fix/libQt6Quick.so.6.12.0}"
 QT_GUI_FIX_LIB="${QT_GUI_FIX_LIB:-$PROJECT_ROOT/build/qt-fix/lib/libQt6Gui.so.6}"
 SYS_QT="$(sys_qt_version)"
+QT_FIX_BUNDLED=0
 if [ -n "$SYS_QT" ] && [ "$(printf '%s\n6.12.1\n' "$SYS_QT" | sort -V | head -1)" = "6.12.1" ]; then
     echo "  skip Qt fix libraries (host Qt $SYS_QT already contains QTBUG-151831/150279)"
 elif [ -f "$QT_FIX_LIB" ]; then
@@ -242,6 +243,7 @@ elif [ -f "$QT_FIX_LIB" ]; then
         echo "     Build instructions: build/qt-fix/README.md; set VSR_SKIP_QT_FIX=1 to opt out explicitly." >&2
         exit 1
     fi
+    QT_FIX_BUNDLED=1
 elif [ "${VSR_SKIP_QT_FIX:-0}" = "1" ]; then
     echo "  WARNING: VSR_SKIP_QT_FIX=1 -- Qt fix libraries omitted; this package still freezes on fullscreen with Qt 6.12.0"
 else
@@ -608,19 +610,23 @@ echo "--- [6/6] licenses + tarball ---"
 # downloads NVIDIA's wheel directly, and that wheel carries its own license
 # files; do not copy those files into the app tarball.
 
-# Qt runtime licenses plus the "libQt6Quick/libQt6Gui in this package are modified"
-# notice (LGPL compliance: ship the license texts, state the modification and tell
-# users how to obtain the corresponding source -- patches in docs/patches/, rebuild
-# steps in build/qt-fix/). Runs unconditionally: any package that ships a Qt library
-# (standard: the fix libraries; full: the whole Qt) must include it.
+# Qt runtime licenses. The modification notice is only shipped when this package
+# actually contains the patched libQt6Quick/libQt6Gui (host Qt 6.12.0); CI builds
+# with Qt 6.12.1 do not bundle them. LGPL compliance: ship the license texts,
+# state the modification and tell users how to obtain the source only when a
+# modified Qt library is present.
 if [ -f "$PROJECT_ROOT/licenses/LGPL-3.0-only.txt" ]; then
     mkdir -p "$STAGE/licenses"
     # LGPLv3 section 4(b): both the GPL-3.0 and the LGPL-3.0 texts are required
     # (LGPLv3 is an additional permission on top of GPLv3).
     cp "$PROJECT_ROOT/licenses/LGPL-3.0-only.txt" "$STAGE/licenses/"
     cp "$PROJECT_ROOT/licenses/GPL-3.0-only.txt" "$STAGE/licenses/" 2>/dev/null || true
-    cp "$PROJECT_ROOT/licenses/QT-MODIFICATION-NOTICE.md" "$STAGE/licenses/" 2>/dev/null || true
-    echo "  ok Qt licenses (LGPL-3.0 + GPL-3.0) + modification notice -> licenses/"
+    if [ "$QT_FIX_BUNDLED" = 1 ]; then
+        cp "$PROJECT_ROOT/licenses/QT-MODIFICATION-NOTICE.md" "$STAGE/licenses/" 2>/dev/null || true
+        echo "  ok Qt licenses (LGPL-3.0 + GPL-3.0) + modification notice -> licenses/"
+    else
+        echo "  ok Qt licenses (LGPL-3.0 + GPL-3.0) -> licenses/ (no modified Qt bundled)"
+    fi
 fi
 cat > "$STAGE/README.md" << 'EOR'
 # vsr-player vVERSION_PLACEHOLDER
@@ -689,7 +695,7 @@ else
     DEPS_TEXT='- NVIDIA 显卡 + 驱动（`libcuda.so.1`）
 - 系统 Qt ≥ 6.12（GUI 版；`mpv-vsr` 命令行版不需要）
 - 系统 FFmpeg（soname 需与本包一致：libavcodec.so.63 等）——本包不捆绑；FFmpeg 不同 major
-  之间不可互换（每个 major 有独立符号版本），对不上请改用 full 变体或源码构建
+  之间不可互换（每个 major 有独立符号版本），对不上请改用 AppImage 或源码构建
 - 系统 CUDA runtime（libnvrtc.so.13 + libnvrtc-builtins + libcudart.so.13）
   ——本包不捆绑（需 CUDA Toolkit 或同 soname 运行时）'
 fi

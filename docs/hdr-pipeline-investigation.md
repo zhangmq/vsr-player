@@ -7,6 +7,8 @@ scope: 只回答"能不能做、代价是什么、风险在哪"；不含实现
 
 # HDR 管线调研
 
+> **当前口径（2027-01）**：文中的“8-bit / 仅 HDR 输出时有意义”等早期前提已被 10-bit 内部通路与可显式开启的 TrueHDR 取代；早期实施清单与交接段仅作历史记录。
+
 > ⚠ 历史标注（2026-10-23）：文中早期的 `WaylandColorManagement` / `libvsr-color-wayland`
 > 模块后来已删除，现实现是 `src/client/WaylandColorFeedback.cpp`（`libvsr-color-feedback.so`，
 > 读 surface preferred 描述）。其余结论未变；以 `AGENTS.md` 的摘要为准。
@@ -108,7 +110,7 @@ DebandingOff  (unsigned int) - set to 1 to skip the DL-Debander pass for higher 
 
 ## 3. 我们当前对 HDR 内容做了什么（逐段落证据）
 
-测试素材：`input/Fallout S02E02 2025 2160p AMZN WEB-DL HDR ...mkv`
+测试素材：`input/hdr-test.mkv`
 `ffprobe` = `hevc / yuv420p10le / bt2020nc / smpte2084 / tv range / 3840x1600`。
 
 ```
@@ -288,7 +290,7 @@ AI 看到的是训练分布内的 SDR 数据，理论上画质更好；但需要
    ```
    ~/.local/bin/mpv-vsr --no-config --vo=gpu --gpu-context=wayland \
      --target-trc=pq --target-prim=bt2020 --target-peak=400 \
-     "input/Fallout S02E02 2025 2160p AMZN WEB-DL HDR H 265 DDP5 1 Atmos-ADWeb.mkv"
+     "input/hdr-test.mkv"
    ```
    判据：① 画面比 SDR 路径明显更亮/更通透且不发灰；② `kscreen-doctor -o` 显示 `HDR: enabled`
    （KWin 接受并切了 PQ surface）；③ 截帧码值分布是"高光扩展"而不是"整体抬灰"。
@@ -309,7 +311,7 @@ strings third_party/nvvfx/lib/libnvVFXVideoFrameGeneration.so | grep -E "SrcImag
 # 源素材色彩参数
 ffprobe -v error -select_streams v:0 -show_entries \
   stream=pix_fmt,color_space,color_transfer,color_primaries,color_range \
-  -of default "input/Fallout S02E02 2025 2160p AMZN WEB-DL HDR H 265 DDP5 1 Atmos-ADWeb.mkv"
+  -of default "input/hdr-test.mkv"
 
 # 显示/合成器能力（HDR 打开前后各跑一次）
 kscreen-doctor -o | grep -E "HDR|Wide Color|Color profile|Allow EDR"
@@ -441,7 +443,7 @@ sRGB `105.4` / PQ-BT2020 `102.8`（≈一致 → 往返正确）/ BT2020-Linear 
 - `WAYLAND_DEBUG=1` 看 dmabuf fourcc：HDR10 应为 10-bit（`AB30`/`XR30`），SDR 为 `AR24`；
 - 色彩空间声明：`wp_color_management` 的 `set_primaries_named(6)` / `set_tf_named(11)` +
   `wp_image_description_v1.ready`（KWin 接受）；
-- 画面：PQ 片源（如 `input/Fallout S02E02 …HDR…mkv`）与 `mpv --vo=gpu-next
+- 画面：PQ 片源（如 `input/hdr-test.mkv`）与 `mpv --vo=gpu-next
   --target-colorspace-hint=yes` 的表现对比；SDR 屏/无协议环境仍能正常播放（退 SDR）；
 - SDR 内容在 HDR 屏上不应比以前更差（Qt 按 `hdrInfo()` 默认值编码 UI，需目检确认）。
 
@@ -765,7 +767,7 @@ HDR10 swapchain 上的观感需**目检**（Qt 在 Linux 用硬编码 1000/200 n
 
 ## 17. "颜色偏红"根因与修复（2026-10-17，用户实测报告）
 
-**现象**：同一 HDR 片源（Fallout 2160p HDR10，4K 24fps），我们的 app 画面**偏红/偏暗**，
+**现象**：同一 4K HDR10 测试片（3840×1600，24fps），我们的 app 画面**偏红/偏暗**，
 mpv 原生（`--vo=gpu-next --target-colorspace-hint=yes`）正常。
 
 **根因（两个叠加，均已修）**
@@ -1071,7 +1073,7 @@ R/G/B 原色、PQ 码值 ≈1013/1023 ≈ 10000nit）
 
    | 素材 | mastering min/max | MaxCLL / MaxFALL |
    |---|---|---|
-   | `input/Fallout …HDR…mkv`（真实片源） | 0.0001 / **1000** nit | **758 / 277** |
+   | `input/hdr-test.mkv`（4K HDR10 测试片） | 0.0001 / **1000** nit | **758 / 277** |
    | `build/scratch/hdr_bars10s.mp4`（合成） | 0 / 10000 nit | 0 / 0（无 CLL） |
 
    → 真实片源我们被按 **10000nit** 压（而内容只到 1000nit）→ 高光被过度压缩、
@@ -1100,7 +1102,7 @@ R/G/B 原色、PQ 码值 ≈1013/1023 ≈ 10000nit）
 ### 20.3 验证（可复跑）
 
 ```bash
-F="input/Fallout S02E02 2025 2160p AMZN WEB-DL HDR H 265 DDP5 1 Atmos-ADWeb.mkv"
+F="input/hdr-test.mkv"
 VSR_HDR=auto WAYLAND_DEBUG=1 timeout 12 ./build/src/client/vsr-player --scale off "$F" \
     > /tmp/fo_wl.log 2>&1
 grep -c 'create_parametric_creator(' /tmp/fo_wl.log      # 2（切 HDR10 一次 + 元数据到达后重下发）
@@ -1169,7 +1171,7 @@ swapchain 格式需要它）；colorSpace 与描述都在**首帧之后**由 `sy
 
 **验证**：`VSR_HDR=hdr10 --scale off input/goose_480p.webm` →
 `mpv HDR target: HDR10 (PQ/BT.2020) target-trc/prim=pq/bt.2020`、`已声明 HDR10`、
-**0 条协议错误**、进程存活到 timeout；自动路径（Fallout）回归无变化：仍
+**0 条协议错误**、进程存活到 timeout；自动路径（HDR 测试片）回归无变化：仍
 `mastering 0.0001-1000 nit + max_cll 758 / max_fall 277`。
 
 ### 21.3 两个"看起来像 bug 的预期行为"
@@ -1243,7 +1245,7 @@ PQ 码值**。缩略图只是最显眼（照片有中间调和高光），文字
 - 日志确认链已下发：`thumb: vf='lavfi=[zscale=t=linear:npl=100,format=gbrpf32le,
   zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv]'`
   （`PreviewThumbnailer::applyChain()`，`p.hdr = videoHdr_`，HDR 片源 → `hdr=1`）。
-- 同一帧（`input/Fallout …HDR….mkv` @60/300/900 s）用 ffmpeg 三种链渲染后比均值：
+- 同一帧（`input/hdr-test.mkv` @60/300/900 s）用 ffmpeg 三种链渲染后比均值：
   我们 hable@npl=100 = `116/99.7/80.7`（300 s），libplacebo bt.2390 = `125/108/85.6`
   —— 同量级（±10%），**不是"没做 tonemap"那种黑成一片**。
 - `preview <png> <秒>` 落盘的缩略图本身正常（384×160，中间调齐全）。

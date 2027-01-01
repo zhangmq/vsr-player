@@ -10,7 +10,8 @@
   **切全屏**），于是之后每一帧都以同样方式失败、窗口永久不再出帧，只有 surface 重建
   （resize / hide-show / 退出全屏）才能救回来。
 - **上游**：QTBUG-151831，修复提交 `89499484`（`Pick-to: 6.8`），6.12 分支 cherry-pick
-  `2921382a52`。Qt 6.12.1 起自带此修复，届时本补丁可删。
+  `2921382a52`。Qt 6.12.1 已包含此修复；当前官方构建使用 6.12.1，因此本补丁只对
+  Qt 6.12.0 主机有意义。
 - **本机症状与证据**：见 `docs/fullscreen-render-stall-investigation.md` §4.1
   （Vulkan WSI 层抓到的返回码：全屏后 `acquire` 返回 `-1000001004` 且**再没有
   `vkCreateSwapchainKHR`**）。

@@ -1,5 +1,7 @@
 # 进度条缩略图（seekbar thumbnail）调研与设计
 
+> **实现演进**：最终实现使用独立的预览子进程（以 §11.8 为准），预览尺寸为短边 108、长边上限 258；前面“进程内第二个 libmpv”与旧的尺寸结论已被取代。
+
 > 状态：**已实现**（2026-11-15，分支 `feat/seekbar-thumbnails`）。前两节是调研结论，
 > §11 记录实现落地情况与偏离点。
 > 来源 issue：<https://github.com/zhangmq/vsr-player/issues/57>

@@ -33,7 +33,7 @@ wiki/               source for the GitHub wiki (see wiki/README.md)
 | `./scripts/build_mpv.sh` | 合并 overlay + 构建 libmpv 与滤镜 |
 | `ninja -C build` | 构建 Qt 客户端 |
 | `./scripts/build-from-source.sh` | 端到端：依赖检查 → 构建 → 安装 → 依赖快照 |
-| `./scripts/build_release.sh [--variant=standard\|full] [--fruc-backend=vfg\|rife]` | 发布构建 + dist RPATH + 依赖收集 + 闭合检查 + 压缩包 |
+| `./scripts/build_release.sh [--fruc-backend=vfg\|rife]` | 公开 standalone 压缩包：发布构建 + dist RPATH + 依赖收集 + 闭合检查 |
 | `./scripts/build_appimage.sh` | 在 Arch 容器中构建 x86_64 quick-sharun/uruntime AppImage（自带 glibc 与用户态栈；宿主只保留内核/固件、NVIDIA 驱动与桌面服务） |
 | `./scripts/appimage-check.py <AppDir>` | 对 quick-sharun AppDir 做 NEEDED / 驱动 / ISA 静态检查 |
 | `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | 安装到 `~/.local`（dev 模式读取构建树；`--dev` 强制使用；`--no-vfx/--no-rtx` 可避开 900 MB 的 VFX 运行时；VFX 是可选组件，非交互安装默认跳过，显式 `--accept-vfx-license` 才自动下载；之后可从图形界面安装） |
@@ -47,6 +47,14 @@ AppImage 的构建以 root 身份在一次性标准 Arch 容器中进行；需�
 CUDA Toolkit、Arch 的 FFmpeg 9.x / libplacebo 7.387、无 LLVM 的 Mesa，以及 libdvdread 7.1.1。
 细节见 `scripts/build_appimage.sh` 头部；由于 CachyOS 的 glibc/启动文件要求 x86-64-v3，脚本拒绝在
 CachyOS 上运行。
+
+## CI 与发布
+
+`.github/workflows/linux.yml` 在一次性 Arch 容器中构建两个产物。只对两种事件运行：手动
+`workflow_dispatch` 测试构建，以及被 tag 指向的提交在 `master` 上的 `v*` tag push；分支 push
+与 PR 都不触发。tag 构建会为该 tag 创建（或复用已有的）**draft** GitHub Release，上传
+standalone 压缩包、AppImage 与它们的校验和。发版说明在 GitHub draft 里编辑，发布 Release
+是人工步骤；工作流不写 notes、不发布 Release。
 
 值得知道的坑：
 
@@ -62,13 +70,13 @@ CachyOS 上运行。
 |---|---|
 | `tests/vfg/vfg_timing_probe.c` | 纯 NvVFX 的 VFG 计时，不涉及播放器（横屏与竖屏路径） |
 | `tests/fs_stress.sh` | 全屏切换压力测试（设备丢失回归） |
-| `tests/install/install_cases.sh` | `install.sh` 回归用例（隔离 HOME）：全新/重跑/升级、坏包、发行版依赖指引、FFmpeg 主版本告警、full→standard、非交互下跳过可选 VFX、假 curl 模拟 VFX 下载失败仍安装播放器 |
+| `tests/install/install_cases.sh` | `install.sh` 回归用例（隔离 HOME）：全新/重跑/升级、坏包、发行版依赖指引、FFmpeg 主版本告警、非交互下跳过可选 VFX、假 curl 模拟 VFX 下载失败仍安装播放器 |
 | `tests/hotkeys/test_hotkeys.py` | 键位表、弹出面板交接、菜单状态机、单眼分支 —— 通过 JSON IPC 驱动真实播放器并注入按键 |
 | `tests/hotkeys/test_stereo_keys.py` | 用第二块屏幕充当眼镜的真实 3D 会话：按键路由、帮助叠加层、两个窗口、退出/恢复 |
 | `tests/hotkeys/test_thumbnails.py` | 悬停缩略图：尺寸与 DPR、网络流、首次悬停回放、重试冷却、菜单开关 |
 | `tests/fruc/build_rife_full_engine.sh` | 用系统 `trtexec` 构建冻结的 RIFE TensorRT 引擎 |
 | `tests/ff2mpv/*.c` | 接入浏览器集成 wrapper 时用的 libmpv 选项/终端探针 |
-| `tools/mvc2sbs` | 离线 MVC → 全宽 SBS 转换 |
+| [公开 gist](https://gist.github.com/zhangmq/cb457cb5263f2101b7adf36d81b46e31) | 离线 MVC → 全宽 SBS 转换（`ssif_to_mvc.py` + `mvc2sbs`） |
 
 所有快捷键只有一个事实源：`src/client/Keymap.cpp`（一张表），由 `KeyRouter` 执行。QML 从不为应用动作
 声明 `Shortcut` 或比较 `Qt.Key_*` —— 右键菜单与 3D 选择器通过同一张表解析物理按键
@@ -103,9 +111,6 @@ QML 的快捷键。
 | `docs/mvc-3d-open-source.md` | MVC 解码现状 / 为什么不在播放器里做 |
 | `docs/ff2mpv-support-research.md` | 浏览器集成记录 |
 | `docs/trt-engine-investigation.md` | 冻结 RIFE 后端的 TensorRT 引擎兼容性 |
-| `docs/fruc-distribution-design.md` | 插帧后端与打包 |
-| `docs/mpv-reference-index.md` | 打补丁时使用的 mpv 源码参考索引 |
-| `docs/notes/appimage-cross-distro-investigation.md` | AppImage 基线、打包、跨发行版验证、可选 VFX 流程与已知限制 |
 
 ## 参与贡献
 

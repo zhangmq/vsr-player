@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """rewrite-needed.py — 把 ELF 的 DT_NEEDED 从"带版本 soname"改成"无版本名"。
 
+现状（已审计）：构建脚本只以无参数方式调用本工具，实际用途仅为把绝对路径 NEEDED
+（如 libmujs）改成 basename。`--ffmpeg` 是历史选项：跨 FFmpeg major 的符号版本
+命名空间不兼容，当前构建不启用它。不要在新构建里恢复 `--ffmpeg`。
+
 背景（用户 2026-10-26 定）：standard 包不捆 FFmpeg/CUDA，二进制的 NEEDED 若写死
 `libavcodec.so.63`，系统升到 64 就连启动都做不到。链接器本身改不了这件事——
 `DT_NEEDED` 取的是库的 `DT_SONAME`（Oracle/Debian 文档同款规则），用 `-lavcodec`
@@ -21,8 +25,7 @@ libX11/libwayland/libplacebo/libass 这类系统 ABI 稳定的 soname 不动
 （Debian 在 /usr/lib/x86_64-linux-gnu/）二进制直接起不来。
 
 用法: rewrite-needed.py [--ffmpeg] <elf> [<elf>...]
-  --ffmpeg  同时把 FFmpeg 家族的 NEEDED 去版本化（standard 变体用；full 变体
-            自带匹配的库，不需要）。
+  --ffmpeg  （历史选项，当前构建不用）把 FFmpeg 家族的 NEEDED 去版本化。
 退出码 0 = 成功（可能 0 处修改）；2 = 参数/格式问题；1 = 内部校验失败。
 """
 import re

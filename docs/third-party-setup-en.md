@@ -90,7 +90,7 @@ installs under `/usr/lib` and needs no extra configuration).
 ## NVIDIA Video Effects SDK (NvVFX)
 
 The VFX SDK is the core dependency for AI upscaling. It includes headers and
-about 1.1 GB of runtime libraries (TensorRT, cuDNN, NPP, etc.).
+the NVIDIA runtime libraries (the VFX engines, cuDNN, NPP and their CUDA pieces).
 
 ### Obtaining it
 
@@ -118,9 +118,9 @@ pip install nvidia-vfx==0.2.1.0 --extra-index-url https://pypi.nvidia.com
 Download the Linux VFX SDK from
 [NVIDIA NGC](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/maxine/collections/maxine_linux_vfx_sdk_collection_ea).
 
-> **End-user distribution (non-dev machines)**: Release tarballs do **not**
-> include VFX (SLA 8.5 prohibits licensees from redistributing it to third
-> parties; EA evaluation license). VFX is optional. When the runtime is missing,
+> **End-user distribution (non-dev machines)**: The standalone tarball and the
+> AppImage do **not** include the VFX runtime. It is optional and is downloaded
+> by the user directly from NVIDIA. When the runtime is missing,
 > `scripts/install.sh` (the end-user installer) offers the pinned
 > `nvidia-vfx 0.2.1.0` manylinux x86_64 wheel (SHA-256 verified) from
 > **NVIDIA's official index
@@ -146,7 +146,9 @@ Download the Linux VFX SDK from
 > requirements (Turing or newer; Linux driver 570.190+, 580.82+ or 590.44+).
 > License files bundled in the
 > wheel are saved to
-> `~/.local/share/vsr-player/licenses/nvidia-vfx/`.
+> `~/.local/share/vsr-player/licenses/nvidia-vfx/`. The project does not
+> redistribute the runtime; any future bundling would require a separate
+> license review.
 
 ### Installation location
 
@@ -166,9 +168,9 @@ third_party/nvvfx/
     ├── libNVCVImage.so
     ├── libnvngxruntime.so
     ├── libnvidia-ngx-vsr.so
-    ├── libnvinfer.so.10
-    ├── libnvinfer_plugin.so.10
-    ├── libnvonnxparser.so.10
+    ├── libnvidia-ngx-truehdr.so
+    ├── libnvVFXVideoFrameGeneration.so
+    ├── libnvVFXTrueHDR.so
     ├── libcudnn.so.9
     └── libnpp*.so.12 (9 files)
 ```
@@ -196,9 +198,10 @@ After copying the .so files, create unversioned symlinks:
 
 ```bash
 cd third_party/nvvfx/lib
-for lib in libnvidia-ngx-vsr libnppc libnppial libnppicc libnppidei \
+for lib in libnvidia-ngx-vsr libnvidia-ngx-truehdr \
+           libnppc libnppial libnppicc libnppidei \
            libnppif libnppig libnppim libnppist libnppitc \
-           libnvinfer libnvinfer_plugin libnvonnxparser libcudnn; do
+           libcudnn; do
     ln -sf $(ls ${lib}.so.* | head -1) ${lib}.so
 done
 ```
@@ -294,5 +297,5 @@ locally from the font actually bundled). Official online catalog:
 |---|---|---|
 | CUDA Toolkit | NVIDIA proprietary | Permitted (Linux) |
 | NvVFX headers | MIT | Permitted |
-| NvVFX runtime | NVIDIA proprietary | **Not permitted** |
+| NvVFX runtime | NVIDIA proprietary | **Not included in our packages**; download directly from NVIDIA |
 | MDI (Pictogrammers) | Apache 2.0 | Permitted |

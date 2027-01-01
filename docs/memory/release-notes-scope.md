@@ -27,7 +27,8 @@
 
 ## 修正动作（已经踩过一次）
 
-- release 页：`gh release edit <tag> --notes-file <file>`（可随时改）；
-- README / README_zh / wiki：同一份文字必须一起改，改完 `scripts/publish-wiki.sh`；
-- 对照检查：`gh release view <tag> --json body | grep <关键词>` + `grep` 三个文档，确认同一个
-  错误说法在四处都消失。
+- **发版说明只存在于 GitHub Release 正文**（发布前在 draft 里编辑），不再把全文复制进
+  README / README_zh / wiki。README 与 wiki 只链接到 GitHub Releases。
+- 修正已有 release：`gh release edit <tag> --notes-file <file>`（草稿在 GitHub 页面编辑）；
+- 对照检查：`gh release view <tag> --json body` 确认旧说法消失；README/wiki 只保留链接，
+  不再需要四处同步同一段正文。
