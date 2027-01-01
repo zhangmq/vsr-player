@@ -111,6 +111,7 @@ AppImage/图形界面会在启动时提示从 NVIDIA 下载固定版本（VFX �
 | | 最低要求 | 说明 |
 |---|---|---|
 | GPU | RTX 20 系列 | VSR 需要 RTX 20 及以上；默认插帧后端需要 **Ada/Blackwell** |
+| Vulkan | 硬件 Vulkan 1.4 GPU | 不支持软件 Vulkan（llvmpipe/lavapipe） |
 | Driver | 570.190+、580.82+ 或 590.44+（更新的分支也接受） | 固定版本 VFX SDK 1.3.1 的要求；Wayland 开箱即用 |
 | VFX SDK | 1.3.1（`nvidia-vfx` 0.2.1.0，固定版本），可选 | GUI/AppImage 在启动时与 VFX 面板提供下载；`install.sh` 会先询问（非交互需 `--accept-vfx-license`）。校验 SHA-256，绝不装进 Python 环境；GUI 下载需要系统 CA 证书库 |
 | Qt | 源码构建 6.11+；standard 压缩包 6.12+ | AppImage 与 `full` 压缩包自带 Qt；若发行版自带的 Qt 较旧，请构建 `full` 变体 |

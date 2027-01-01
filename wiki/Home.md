@@ -142,6 +142,7 @@ before downloading; non-interactive installs skip VFX unless `--accept-vfx-licen
 | | Minimum | Notes |
 |---|---|---|
 | GPU | RTX 20-series | VSR needs RTX 20+; the default interpolation backend needs **Ada/Blackwell** |
+| Vulkan | Hardware Vulkan 1.4 GPU | Software Vulkan (llvmpipe/lavapipe) is not supported |
 | Driver | 570.190+, 580.82+ or 590.44+ (newer branches accepted) | Required by the pinned VFX SDK 1.3.1; Wayland works out of the box |
 | VFX SDK | 1.3.1 (`nvidia-vfx` 0.2.1.0, pinned), optional | The GUI/AppImage offers the download on startup and in the VFX panel; `install.sh` asks first (non-interactive needs `--accept-vfx-license`). SHA-256 verified, never into a Python env; the GUI download needs a system CA store |
 | Qt | 6.11+ for source builds; 6.12+ for the standard tarball | The AppImage and `full` tarball bundle Qt; build the `full` variant if your distro ships older Qt |

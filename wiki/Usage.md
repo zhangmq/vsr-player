@@ -19,7 +19,8 @@ media files become entries, subdirectories stay as entries and expand when you c
 media is loaded — no decode, no VSR/FRUC engine work, no VRAM use. Pressing Play loads the
 current entry and resumes at the last saved position through mpv's watch-later mechanism.
 Passing a file on the command line — or an explicit `-- --pause=yes` — loads immediately,
-following mpv semantics.
+following mpv semantics. In an AppImage, add the runtime's separator as well:
+`-- -- --pause=yes`.
 
 ## On-screen controls
 
@@ -143,6 +144,10 @@ while watching the result. In a 3D session `Esc` is deliberately ignored on the 
 | `--` | — | — | Everything after it is passed to mpv as options |
 
 Options the app owns (`vo`, `vf`, `hwdec`, `msg-level`) must not be passed after `--`.
+
+In an AppImage, the runtime consumes the first `--` as its own separator. Pass mpv options as
+`-- -- <mpv-opt ...>` (non-AppImage launches use a single `--`). The AppImage's `--help`
+prints the same reminder.
 
 ## JSON IPC
 

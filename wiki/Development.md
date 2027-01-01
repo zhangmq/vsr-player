@@ -89,8 +89,9 @@ playlist contents.
 
 ## Debugging tips
 
-- Logs go to stderr; raise verbosity with `-- --msg-level all=v` (frame-level: `all=dbg`).
-  `--benchmark` is headless and quiet (`all=no`).
+- Logs go to stderr; raise verbosity with `-- --msg-level all=v` (frame-level:
+  `all=dbg`). In an AppImage use `-- -- --msg-level all=v`. `--benchmark` is headless and
+  quiet (`all=no`).
 - The OSD (`Tab`) reports the actual output format, VSR factor and cost, interpolation state
   and the selected decoder — often enough to tell "passthrough" from "working".
 - GUI thread notes: never call synchronous mpv APIs from the GUI thread while media is

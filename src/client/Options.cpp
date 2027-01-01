@@ -1,7 +1,18 @@
 #include "Options.h"
 #include "FrucBackend.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+
+// The AppImage runtime consumes the first `--` as its own end-of-options
+// separator before AppRun runs (uruntime has behaved this way since at least
+// v0.7.0).  The player itself still accepts a literal `--`; users of the
+// AppImage need a second one to hand it to us.  Point that out in the help and
+// on an unknown-option error instead of silently losing the separator.
+static bool runningAsAppImage() {
+    const char *appimage = std::getenv("APPIMAGE");
+    return appimage && *appimage;
+}
 
 // ── Usage ────────────────────────────────────────────────────────────
 // --fruc 合法值列表来自编译期分支（FrucBackend.h 单一事实源）：
@@ -36,6 +47,11 @@ static void printUsage(FILE *out, const char *prog) {
         "[-- mpv-opt ...] <video ...>\n",
         prog, frucVals.c_str(), orderOpt.c_str(), qualityOpt.c_str(),
         maxFpsOpt.c_str(), portraitRotateOpt.c_str());
+    if (runningAsAppImage()) {
+        fprintf(out,
+            "AppImage note: the runtime consumes the first '--'; pass mpv options as "
+            "'-- -- <mpv-opt ...>'.\n");
+    }
 }
 
 bool Options::parse(int argc, char *argv[], Options *out) {
@@ -135,6 +151,11 @@ bool Options::parse(int argc, char *argv[], Options *out) {
             if (o.video_file.empty()) o.video_file = argv[i];
         } else {
             fprintf(stderr, "error: unknown option: %s\n", argv[i]);
+            if (runningAsAppImage() && strncmp(argv[i], "--", 2) == 0) {
+                fprintf(stderr,
+                    "hint: the AppImage runtime consumes the first '--'; use "
+                    "'-- -- <mpv-opt ...>' for mpv options\n");
+            }
             return false;
         }
     }

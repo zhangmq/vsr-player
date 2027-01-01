@@ -9,6 +9,7 @@
 | 组件 | 要求 | 适用范围 |
 |-----------|-------------|------------|
 | GPU | NVIDIA RTX 20 系列或更新，用于 VSR；插帧的默认 VFG 后端需要 **Ada/Blackwell**（冻结的 RIFE 源码构建后端需要支持 FP16 Tensor Core 的 Ampere 及以上） | 全部 |
+| Vulkan | 带 `VK_KHR_swapchain`、`VK_KHR_external_memory_fd`、`VK_KHR_external_semaphore_fd` 的硬件 Vulkan 1.4 GPU；不支持软件 Vulkan（llvmpipe/lavapipe） | 全部 |
 | Driver | 570.190+、580.82+ 或 590.44+（更新的分支也接受），固定版本 VFX SDK 的要求；需 CUDA。Wayland 开箱即用 —— 现代驱动默认启用 DRM modeset | 全部 |
 | VFX SDK | NVIDIA VFX SDK **1.3.1**（`nvidia-vfx` 0.2.1.0 wheel，固定版本），**可选** —— 提供 VSR、VFG **和** TrueHDR，并支持 10-bit SDR 以 RGB10A2 输入。`install.sh` 会询问是否从 NVIDIA 官方索引（`pypi.nvidia.com`）下载并校验固定 wheel，绝不装进 Python 环境；GUI/AppImage 在运行时缺失时于启动时提示，VFX 面板也提供下载入口。非交互 `install.sh` 仅在显式传 `--accept-vfx-license` 时下载。GUI 下载需要系统 CA 证书库（如 `ca-certificates`） | 全部 |
 | Qt | 源码构建 6.11+；standard 压缩包 6.12+（Quick、QuickControls、Vulkan） | 源码构建 / standard 压缩包（预编译的 `full` 压缩包自带 Qt） |
@@ -129,6 +130,11 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 不需要 FUSE：没有 FUSE 时会自动退回 user namespace 或解包到临时目录。加可执行权限后直接运行，
 无需安装、无需 root。
 
+**命令行说明。** AppImage 运行时会把命令行中的第一个 `--` 当作它自己的分隔符消费掉。要传
+mpv 选项，请写
+`./vsr-player-<版本>-anylinux-x86_64.AppImage -- -- <mpv-opt ...> <video ...>`；非 AppImage
+启动仍用单个 `--`。AppImage 的 `--help` 也会提示这一点。
+
 **包内自带。** glibc 与动态加载器、gconv/NSS 模块，以及应用所需的全部用户态库：Qt 6.12.1（官方
 二进制，自带 ICU 73）、FFmpeg 9.1、libplacebo 7.387、libxml2 2.15.4 与 ICU 78、libmpv 及媒体/音频栈、
 Vulkan loader、Mesa 的 OpenGL/Vulkan/VA-API 用户态驱动、VA-API/VDPAU 客户端库，以及 AI 滤镜用的 CUDA
@@ -140,9 +146,11 @@ NVDEC/NVENC 等）；显示服务器（Wayland 合成器或 X11）；音频服�
 用户态驱动需要系统正常提供内核驱动与固件。这正是无法做到“单文件、零宿主要求”的那条边界：驱动和固件
 与内核绑定。
 
-**要求。** x86_64 Linux；可用的 Vulkan 1.4 驱动（NVIDIA：宿主驱动；AMD/Intel：包内 Mesa + 宿主内核
-驱动/固件）；用于应用内下载 NVIDIA VFX 的系统 CA 信任库（如 `ca-certificates`）。播放器本身不需要
-NVIDIA GPU。AI 功能要求 NVIDIA Turing 或更新 GPU 与 570.190+ / 580.82+ / 590.44+ 驱动；若 Vulkan
+**要求。** x86_64 Linux；带 `VK_KHR_external_memory_fd` / `VK_KHR_external_semaphore_fd`
+的硬件 Vulkan 1.4 GPU（NVIDIA：宿主驱动；AMD/Intel：包内 Mesa + 宿主内核驱动/固件；不支持
+llvmpipe/lavapipe 等软件 Vulkan）；用于应用内下载 NVIDIA VFX 的系统 CA 信任库（如
+`ca-certificates`）。播放器本身不需要 NVIDIA GPU。AI 功能要求 NVIDIA Turing 或更新 GPU 与
+570.190+ / 580.82+ / 590.44+ 驱动；若 Vulkan
 驱动可用但 GPU/驱动不受支持，播放器仍可运行，只是 AI 功能不可用。
 
 **构建说明。** 构建在一次性标准 Arch 容器中以 root 运行（不能用 CachyOS：其 glibc/启动文件要求

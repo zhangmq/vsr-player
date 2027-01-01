@@ -84,8 +84,8 @@ QML 的快捷键。
 
 ## 调试技巧
 
-- 日志输出到 stderr；用 `-- --msg-level all=v` 提高详细程度（帧级：`all=dbg`）。`--benchmark`
-  无界面且安静（`all=no`）。
+- 日志输出到 stderr；用 `-- --msg-level all=v` 提高详细程度（帧级：`all=dbg`）。在
+  AppImage 中用 `-- -- --msg-level all=v`。`--benchmark` 无界面且安静（`all=no`）。
 - OSD（`Tab`）报告实际输出格式、VSR 倍率与耗时、插帧状态以及所选解码器 —— 往往足以区分「直通」与
   「正常工作」。
 - GUI 线程注意事项：媒体播放期间绝不要在 GUI 线程上调用同步的 mpv API（绘制线程同时负责 DR 图像

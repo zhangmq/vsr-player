@@ -9,6 +9,7 @@ Three paths, in order of preference.
 | Component | Requirement | Applies to |
 |-----------|-------------|------------|
 | GPU | NVIDIA RTX 20-series or newer for VSR; frame interpolation needs **Ada/Blackwell** for the default VFG backend (the frozen RIFE source-build backend needs Ampere+ with FP16 Tensor Cores) | all |
+| Vulkan | Hardware Vulkan 1.4 GPU with `VK_KHR_swapchain`, `VK_KHR_external_memory_fd` and `VK_KHR_external_semaphore_fd`; software Vulkan (llvmpipe/lavapipe) is not supported | all |
 | Driver | 570.190+, 580.82+ or 590.44+ (newer branches accepted) for the pinned VFX SDK; requires CUDA. Wayland works out of the box — DRM modeset is enabled by default on modern drivers | all |
 | VFX SDK | NVIDIA VFX SDK **1.3.1** (`nvidia-vfx` 0.2.1.0 wheel, pinned), **optional** — provides VSR, VFG **and** TrueHDR, including RGB10A2 input for 10-bit SDR. `install.sh` offers the pinned wheel from NVIDIA's official index (`pypi.nvidia.com`) and verifies its SHA-256, never into a Python environment; the GUI/AppImage prompts at startup when the runtime is missing, and the VFX panel has a download entry. Non-interactive `install.sh` downloads only with `--accept-vfx-license`. GUI downloads need a system CA trust store (e.g. `ca-certificates`) | all |
 | Qt | 6.11+ for source builds; 6.12+ for the standard tarball (Quick, QuickControls, Vulkan) | source build / standard tarball (the prebuilt `full` tarball bundles Qt) |
@@ -157,6 +158,11 @@ packed with uruntime, so FUSE is not required: without FUSE it falls back to use
 namespaces or to extracting into a temporary directory. Make it executable and run it
 directly; no installation and no root is needed.
 
+**Command-line note.** The AppImage runtime consumes the first `--` in the command line as
+its own separator. To pass options to mpv, use
+`./vsr-player-<ver>-anylinux-x86_64.AppImage -- -- <mpv-opt ...> <video ...>`; a
+non-AppImage launch uses a single `--`. The AppImage's `--help` also mentions this.
+
 **Bundled.** glibc and its loader, gconv/NSS modules and all user-space libraries the
 application needs: Qt 6.12.1 (official binary, with its ICU 73), FFmpeg 9.1, libplacebo
 7.387, libxml2 2.15.4 with ICU 78, libmpv and the media/audio stacks, the Vulkan loader,
@@ -172,8 +178,10 @@ installed kernel module. On AMD/Intel the bundled Mesa user-space driver needs a
 kernel driver and firmware from the system. This is the one boundary that prevents a single
 file with zero host requirements: drivers and firmware are tied to the kernel.
 
-**Requirements.** x86_64 Linux; a working Vulkan 1.4 driver (NVIDIA: the host driver;
-AMD/Intel: the bundled Mesa on top of the host kernel driver/firmware); a system CA trust
+**Requirements.** x86_64 Linux; a hardware Vulkan 1.4 GPU with
+`VK_KHR_external_memory_fd` / `VK_KHR_external_semaphore_fd` (NVIDIA: the host driver;
+AMD/Intel: the bundled Mesa on top of the host kernel driver/firmware; software Vulkan such
+as llvmpipe/lavapipe is not supported); a system CA trust
 store for the in-app NVIDIA VFX download (for example `ca-certificates`). The player itself
 does not need an NVIDIA GPU. AI features require an NVIDIA Turing or newer GPU and driver
 570.190+ / 580.82+ / 590.44+; with a working Vulkan driver but no compatible NVIDIA GPU or
