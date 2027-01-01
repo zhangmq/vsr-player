@@ -9,6 +9,9 @@ name: linux
 # one build job/container.  There is no GPU on GitHub-hosted runners, so this
 # workflow only builds and runs the static packaging checks; playback and GPU
 # tests remain local.
+# A v* tag push also creates (or reuses) a draft GitHub Release for the tag and
+# uploads both packages.  Release notes can be edited in the draft; publishing
+# stays a manual step.
 
 on:
   push:
@@ -331,15 +334,15 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # Release-tag pushes attach the already-built packages to the GitHub Release
-  # that carries the manually prepared release notes.  Draft and published
-  # Releases are both supported.  The workflow never creates a Release, writes
-  # its notes, or publishes a draft.
+  # Release-tag pushes create a draft GitHub Release for the tag (or reuse an
+  # existing draft) and upload the built packages.  The draft starts with
+  # empty notes, which are edited in GitHub before a human publishes it; the
+  # workflow never writes notes or publishes a Release.  A published Release
+  # for the tag is refused rather than modified.
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
-    environment: release
     permissions:
       contents: write
     steps:
@@ -347,7 +350,7 @@ jobs:
         with:
           path: pkg
 
-      - name: Attach packages to the existing Release
+      - name: Create or update draft Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -380,19 +383,26 @@ jobs:
             echo "::error::tag $tag does not match AppImage version $got_img"
             exit 1
           fi
-          mapfile -t release_ids < <(
+          mapfile -t releases < <(
             gh api --paginate "repos/$GH_REPO/releases" \
-              --jq ".[] | select(.tag_name == \"$tag\") | .id"
+              --jq ".[] | select(.tag_name == \"$tag\") | [.id, .draft] | @tsv"
           )
-          if [ "${#release_ids[@]}" -ne 1 ]; then
-            echo "::error::expected exactly one Release for $tag (draft or published), found ${#release_ids[@]}. Prepare the Release and its bilingual notes first."
+          if [ "${#releases[@]}" -gt 1 ]; then
+            echo "::error::expected at most one Release for $tag, found ${#releases[@]}"
             exit 1
           fi
-          release_id="${release_ids[0]}"
-          body="$(gh api "repos/$GH_REPO/releases/$release_id" --jq '.body // ""')"
-          if [ -z "$(printf '%s' "$body" | tr -d '[:space:]')" ]; then
-            echo "::error::Release $tag has no release notes"
-            exit 1
+          if [ "${#releases[@]}" -eq 1 ]; then
+            IFS=$'\t' read -r release_id is_draft <<< "${releases[0]}"
+            if [ "$is_draft" != "true" ]; then
+              echo "::error::Release $tag is already published; refusing to modify it"
+              exit 1
+            fi
+            echo "Reusing draft Release $tag (id $release_id)"
+          else
+            release_id="$(gh api -X POST "repos/$GH_REPO/releases" \
+              -f tag_name="$tag" -f name="$tag" -F draft=true \
+              --jq '.id')"
+            echo "Created draft Release $tag (id $release_id)"
           fi
           upload_asset() {
             local file="$1" name asset_id asset_name
