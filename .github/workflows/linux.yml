@@ -1,8 +1,9 @@
 name: linux
 
-# Build the two public Linux packages in one disposable Arch Linux container:
-#   * standalone: thin tarball, host-provided Qt/FFmpeg/CUDA, built on every code change
-#   * AppImage: self-contained bundle, built for tags and manual dispatches
+# Build the two public Linux packages in one disposable Arch Linux container.
+# There are only two triggers:
+#   * workflow_dispatch: manual test build of both packages
+#   * push of a v* tag on master: release build of both packages
 #
 # Both use the same Qt 6.12.1 official binary tree, which is why they can share
 # one build job/container.  There is no GPU on GitHub-hosted runners, so this
@@ -11,17 +12,8 @@ name: linux
 
 on:
   push:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "wiki/**"
-      - "licenses/**"
-  pull_request:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "wiki/**"
-      - "licenses/**"
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -66,6 +58,19 @@ jobs:
         run: pacman -Syu --noconfirm --needed git
 
       - uses: actions/checkout@v7
+        with:
+          # Needed for the release-tag-on-master ancestry check below.
+          fetch-depth: 0
+
+      - name: Verify release tag is on master
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin master
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "::error::release tag $GITHUB_REF_NAME points to a commit that is not on master"
+            exit 1
+          fi
 
       - name: Cache pacman packages
         continue-on-error: true
@@ -192,6 +197,7 @@ jobs:
           if [ -f /opt/cuda/include/cuda.h ] && \
              [ -f /opt/cuda/lib64/libnvrtc.so.13 ] && \
              [ -f /opt/cuda/lib64/libcudart.so.13 ] && \
+             compgen -G '/opt/cuda/lib64/libnvrtc-builtins.so.13.*' >/dev/null && \
              [ -f /opt/cuda/EULA.txt ] && [ -f /opt/cuda/LICENSE ]; then
             echo "minimal CUDA toolkit already present"
             exit 0
@@ -210,12 +216,18 @@ jobs:
           ln -sfn lib64 /opt/cuda/lib
           for f in include/cuda.h include/nvrtc.h lib64/libcudart.so \
                    lib64/libnvrtc.so lib64/libnvrtc.so.13 \
-                   lib64/libnvrtc-builtins.so.13 EULA.txt LICENSE; do
+                   EULA.txt LICENSE; do
             test -e "/opt/cuda/$f" || {
               echo "::error::missing CUDA asset: $f"
               exit 1
             }
           done
+          # CUDA 13 ships libnvrtc-builtins.so.13.5* with no .so.13 symlink;
+          # the project's build scripts discover the versioned name themselves.
+          compgen -G '/opt/cuda/lib64/libnvrtc-builtins.so.13.*' >/dev/null || {
+            echo "::error::missing CUDA asset: libnvrtc-builtins.so.13.*"
+            exit 1
+          }
 
       - name: Fetch third_party inputs
         run: |
@@ -319,12 +331,12 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # Tag pushes upload the already-built packages to the matching GitHub
-  # Release.  Creating/publishing the Release (with bilingual release notes)
-  # stays manual and is protected by the "release" environment; this job only
-  # attaches files to a Release that already exists.
+  # Release-tag pushes attach the already-built packages to the GitHub Release
+  # that carries the manually prepared release notes.  Draft and published
+  # Releases are both supported.  The workflow never creates a Release, writes
+  # its notes, or publishes a draft.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     environment: release
@@ -368,8 +380,35 @@ jobs:
             echo "::error::tag $tag does not match AppImage version $got_img"
             exit 1
           fi
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            echo "::error::Release $tag does not exist. Create it with bilingual release notes first, then approve/re-run this job."
+          mapfile -t release_ids < <(
+            gh api --paginate "repos/$GH_REPO/releases" \
+              --jq ".[] | select(.tag_name == \"$tag\") | .id"
+          )
+          if [ "${#release_ids[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one Release for $tag (draft or published), found ${#release_ids[@]}. Prepare the Release and its bilingual notes first."
             exit 1
           fi
-          gh release upload "$tag" "${files[@]}" --clobber
+          release_id="${release_ids[0]}"
+          body="$(gh api "repos/$GH_REPO/releases/$release_id" --jq '.body // ""')"
+          if [ -z "$(printf '%s' "$body" | tr -d '[:space:]')" ]; then
+            echo "::error::Release $tag has no release notes"
+            exit 1
+          fi
+          upload_asset() {
+            local file="$1" name asset_id asset_name
+            name="$(basename "$file")"
+            while IFS=$'\t' read -r asset_id asset_name; do
+              if [ "$asset_name" = "$name" ]; then
+                gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset_id" >/dev/null
+              fi
+            done < <(
+              gh api --paginate "repos/$GH_REPO/releases/$release_id/assets" \
+                --jq '.[] | [.id, .name] | @tsv'
+            )
+            gh api -X POST "repos/$GH_REPO/releases/$release_id/assets?name=$name" \
+              -H "Content-Type: application/octet-stream" \
+              --input "$file" >/dev/null
+          }
+          for file in "${files[@]}"; do
+            upload_asset "$file"
+          done
