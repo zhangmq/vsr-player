@@ -17,6 +17,8 @@ struct CudaProbeResult {
     int matchedIndex = -1;      // CUDA ordinal of the matched device
     int deviceCount = 0;        // CUDA 可见设备数（受 CUDA_VISIBLE_DEVICES 影响）
     std::string matchedName;    // matched 时的设备名
+    int matchedComputeMajor = 0; // 0 = unknown (driver query unavailable/failed)
+    int matchedComputeMinor = 0;
     std::string dev0Name;       // CUDA 0 号设备名（hwup 无 UUID 时的默认选择）
     bool dev0Matches = false;   // CUDA 0 号的 UUID 是否等于 Vulkan 设备 UUID
     std::string detail;         // 诊断串（失败原因 / 可见设备列表）

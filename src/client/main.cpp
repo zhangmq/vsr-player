@@ -52,6 +52,7 @@
 #include "PopupRegistry.h"
 #include "SessionIdle.h"
 #include "HdrOutput.h"
+#include "VfxInstaller.h"
 /// 版本号（meson 由根 meson.build 的 project(version:) 生成，单一来源；
 /// 只有 About 弹窗用它 → 经 context property `appVersion` 交给 QML）
 #include "vsr-version.h"
@@ -419,12 +420,14 @@ int main(int argc, char *argv[]) {
     // 原生文件/文件夹对话框：XDG desktop portal（系统文件管理器）。
     // 必须在 QGuiApplication 构造前设置；无 portal 环境时回退 Qt 自绘。
     qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
-    QGuiApplication app(argc, argv);
     // 桌面集成：Wayland app_id / X11 WM_CLASS 钉成 "vsr-player"，与安装的
     // ~/.local/share/applications/vsr-player.desktop 同名（Qt 的
     // StartupWMClass 匹配规则）→ 任务栏图标/分组、启动器关联才对得上。
-    // 须在建窗口前设置。默认值取可执行文件名，钉死可避免改名/软链启动时失配。
+    // 必须在构造 QGuiApplication 前设置：xdgdesktopportal 主题会在构造期间
+    // 用它向 host portal 注册；之后设置会报连接已绑定 app ID。默认值取可
+    // 执行文件名，钉死可避免改名/软链启动时失配。
     QGuiApplication::setDesktopFileName(QStringLiteral("vsr-player"));
+    QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationVersion(QString::fromLatin1(VSR_VERSION));
     setlocale(LC_NUMERIC, "C");
     QVulkanInstance qtVi; qtVi.setVkInstance(vk.instance()); qtVi.create();
@@ -571,6 +574,20 @@ int main(int argc, char *argv[]) {
 
     // ── VSR 参数 → vf string（viewModel 单一来源）────────────────────
     PlayerViewModel viewModel;
+    // A benchmark must measure the player, not a second decoder/thumbnail
+    // renderer started for the progress-bar previews. Keep it off before any
+    // input is loaded.
+    if (opts.benchmark)
+        viewModel.setPreviewEnabled(false);
+    // Optional VFX runtime install/upgrade entry point (GUI download). It is
+    // owned for the whole app lifetime and exposed to QML as `vfxInstaller`.
+    VfxInstaller vfxInstaller(aiAvailable, cuda.matchedComputeMajor,
+                              cuda.matchedComputeMinor);
+    QObject::connect(&vfxInstaller, &VfxInstaller::statusChanged, &viewModel,
+                     [&viewModel, &vfxInstaller]() {
+        if (vfxInstaller.runtimeInstalled())
+            viewModel.noteVfxRuntimeInstalled();
+    });
     // 持久化 VSR 参数：CLI 未显式指定时用上次值（须在 initVsr 前——
     // 决定 vf 字符串）。benchmark 不读（测量口径：默认 auto/high/off）。
     if (!opts.benchmark)
@@ -741,6 +758,7 @@ int main(int argc, char *argv[]) {
         MLOG_INFO("after resize: %dx%d", view.width(), view.height());
 
         view.rootContext()->setContextProperty("viewModel", &viewModel);
+        view.rootContext()->setContextProperty("vfxInstaller", &vfxInstaller);
         view.rootContext()->setContextProperty("window", &view);
         view.rootContext()->setContextProperty("stereo", &stereo);
         stereo.setPlayerWindow(&view);
@@ -787,6 +805,7 @@ int main(int argc, char *argv[]) {
         controlView.setResizeMode(QQuickView::SizeRootObjectToView);
         controlView.resize(1280, 720);
         controlView.rootContext()->setContextProperty("viewModel", &viewModel);
+        controlView.rootContext()->setContextProperty("vfxInstaller", &vfxInstaller);
         controlView.rootContext()->setContextProperty("window", &controlView);
         controlView.rootContext()->setContextProperty("stereo", &stereo);
         controlView.rootContext()->setContextProperty("iconFont", iconFont);
@@ -876,6 +895,13 @@ int main(int argc, char *argv[]) {
         QObject::connect(view.engine(), &QQmlEngine::quit, &app,
                          &QCoreApplication::quit);
         MLOG_INFO("view.show() done");
+        // Startup VFX prompt: run after the event loop starts so QML's
+        // Connections are established and the window is mapped. VSR_SKIP_VFX_PROMPT
+        // (handled inside) is the test/headless escape hatch.
+        if (!opts.benchmark) {
+            QMetaObject::invokeMethod(&vfxInstaller, "checkAtStartup",
+                                      Qt::QueuedConnection);
+        }
 
         auto *root = view.rootObject();
         auto *video = root ? root->findChild<Video*>() : nullptr;

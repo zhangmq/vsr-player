@@ -11,7 +11,7 @@
 # zlib-ng-compat), so the only reliable source is the package manager itself.
 # We ask it "which package provides this file?", fall back to a small table for
 # pacman (where we can test it), and say plainly when nothing provides the exact
-# soname -- in that case the standard tarball cannot work and the full tarball
+# soname -- in that case the prebuilt tarball cannot work; the AppImage
 # (bundles FFmpeg/Qt) or a source build is the answer.
 set -uo pipefail
 
@@ -190,7 +190,7 @@ if [ "${#FFMPEG_UNRESOLVED[@]}" -gt 0 ]; then
     done
     echo "     FFmpeg gives each major its own symbol-version namespace, so the loader"
     echo "     rejects a different one (\"version 'LIBAVUTIL_61' not found\") — installing"
-    echo "     the distro's ffmpeg cannot bridge that. Use the full tarball (bundles"
+    echo "     the distro's ffmpeg cannot bridge that. Use the AppImage (bundles"
     echo "     FFmpeg) or build from source."
 fi
 
@@ -208,7 +208,7 @@ if [ "${#OTHER_UNRESOLVED[@]}" -gt 0 ]; then
         echo "      search the soname above; Debian package names carry the ABI version)"
     else
         echo "     nothing provides those exact ABIs (stale metadata? refresh it with the"
-        echo "     query above). The standard tarball needs them: use the full tarball"
+        echo "     query above). The prebuilt tarball needs them: use the AppImage"
         echo "     (bundles FFmpeg/Qt) or build from source."
     fi
 fi

@@ -18,6 +18,7 @@ vsr-player                            # restore the last playlist, load nothing
 **无参数启动保持 idle。** 播放列表会被恢复（含名字），但不载入任何媒体 —— 不解码、不做 VSR/FRUC 引擎运算、
 不占用显存。按下播放后载入当前条目，并经 mpv 的 watch-later 机制从上次保存的位置继续。在命令行传入文件 ——
 或显式 `-- --pause=yes` —— 则立即载入，遵循 mpv 语义。
+在 AppImage 中还要加上运行时的分隔符：`-- -- --pause=yes`。
 
 ## 界面控件
 
@@ -120,6 +121,9 @@ vsr-player                            # restore the last playlist, load nothing
 | `--` | — | — | 其后的所有内容作为选项传给 mpv |
 
 由应用自己管理的选项（`vo`、`vf`、`hwdec`、`msg-level`）不得写在 `--` 之后。
+
+AppImage 启动时，uruntime 会把命令行中的第一个 `--` 当作它自己的选项分隔符消费掉；要传 mpv
+选项请写 `-- -- <mpv-opt ...>`（非 AppImage 启动仍用单个 `--`）。AppImage 的 `--help` 也会打印这条提示。
 
 ## JSON IPC
 

@@ -106,6 +106,17 @@ fi
 check_cmd glslc
 check_cmd xxd
 check_pc_version Qt6Quick 6.11 "Qt6"
+check_pc_version Qt6Network 6.11 "Qt6Network"
+check_pc_version libarchive 3.4 "libarchive"
+# The optional VFX download in the GUI goes through QtNetwork over HTTPS.
+QT_PLUGINS_DIR="$(vsr_find_qt_aux_dir plugins || true)"
+if [ -n "$QT_PLUGINS_DIR" ] && [ -f "$QT_PLUGINS_DIR/tls/libqopensslbackend.so" ]; then
+    echo "  ✅ Qt TLS plugin ($QT_PLUGINS_DIR/tls/libqopensslbackend.so)"
+else
+    ui_say "  ❌ Qt TLS plugin (tls/libqopensslbackend.so) — MISSING; the GUI VFX download needs OpenSSL support in QtNetwork" \
+           "  ❌ Qt TLS plugin (tls/libqopensslbackend.so) — MISSING; the GUI VFX download needs OpenSSL support in QtNetwork"
+    MISSING=1
+fi
 QT_QRHI="$(vsr_qt_private_header rhi/qrhi.h || true)"
 QT_QPA="$(vsr_qt_private_header qpa/qplatformwindow_p.h || true)"
 if [ -n "$QT_QRHI" ]; then

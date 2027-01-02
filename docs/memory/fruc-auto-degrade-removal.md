@@ -35,7 +35,7 @@ VO/渲染通路）。于是出现"目标远远达不到、判据却全程沉默"
 | 4 | 同上，scale 4× | 60 | 48/s | **10.9 fps** ✗ | **+38/s** | **否** |
 | 5 | 同上，scale 4×，fruc 40 | 40→30 | 30/s | **30.0 fps** ✓ | 0 | 是（22.8 > 21.4） |
 | 6 | 同上，scale auto，fruc 48 | 48→40 | 40/s | **40.0 fps** ✓ | 0 | 是（23.4 > 21.4） |
-| 7 | Fallout 2160p 24fps，fruc 60 | 60→直通 | 24/s | 源帧率 ✓ | 0 | 是（102.6 ≫ 41.7） |
+| 7 | 4K HDR 2160p 24fps 测试片，fruc 60 | 60→直通 | 24/s | 源帧率 ✓ | 0 | 是（102.6 ≫ 41.7） |
 | 8 | 同上（scale auto/4×），fruc off（对照） | — | 30/s | **30.0 fps** ✓ | 0 | — |
 
 读法：**目标可达时能精确达标**（#1/#2 正好 60.0/48.0 fps）；**降级一旦触发就能救回**（#5/#6/#7）；
@@ -95,7 +95,7 @@ display-sync 的丢帧路径（`vo.c` 的 `in->dropped_frame → drop_count++`�
 - **删除**：`rife_try_downgrade()` 整条阶梯、触发判据、预算模型（`frame_budget_ms`、
   `RIFE_BUDGET_VSR_MS=12ms`、"4K 不扣 VSR"特例、`adapt_warmup_done`）、`adaptive` filter 选项
   与 `vf-command rife adaptive`；`fruc-status` 去掉 `budget=`；`PlayerViewModel` 的 vf 串不再传
-  `adaptive=...`；README/README_zh 选项表删行、`docs/mpv-reference-index.md` 更新、
+  `adaptive=...`；README/README_zh 选项表删行、参考索引更新、
   `AGENTS.md` 记为"无性能自动降级"并写明理由。
 - **保留**（都不是性能判据）：`src-fps` 直通（目标≈源帧率时插帧无意义）、
   引擎缺失/无 PTS/软解帧的失败直通（`reason=engine|no-pts|sw`）、每对帧耗时测量窗口

@@ -34,13 +34,29 @@ Custom filters live in `src/mpv/video/filter/`: `vf_hwup`, `vf_vsr`, `vf_truehdr
 | `./scripts/build_mpv.sh` | merge overlay + build libmpv and filters |
 | `ninja -C build` | build the Qt client |
 | `./scripts/build-from-source.sh` | end-to-end: deps check → build → install → dependency snapshot |
-| `./scripts/build_release.sh [--variant=standard\|full] [--fruc-backend=vfg\|rife]` | release build + dist RPATH + dependency collection + closure check + tarball |
-| `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | install to `~/.local` (dev mode reads the build tree; `--dev` forces it; `--no-vfx/--no-rtx` keep the 900 MB VFX runtime out; unattended VFX downloads require `--accept-vfx-license`) |
+| `./scripts/build_release.sh [--fruc-backend=vfg\|rife]` | public standalone tarball: release build + dist RPATH + dependency collection + closure check |
+| `./scripts/build_appimage.sh` | build the x86_64 quick-sharun/uruntime AppImage in an Arch container (bundles glibc and the user-space stack; host keeps kernel/firmware, NVIDIA driver and desktop services) |
+| `./scripts/appimage-check.py <AppDir>` | static NEEDED/driver/ISA checks for a quick-sharun AppDir |
+| `./scripts/install.sh [--dev] [--no-vfx] [--no-rtx] [--accept-vfx-license]` | install to `~/.local` (dev mode reads the build tree; `--dev` forces it; `--no-vfx/--no-rtx` keep the 900 MB VFX runtime out; VFX is optional and unattended installs skip it unless `--accept-vfx-license` is given; the GUI can install it later) |
 | `./scripts/check-deps.sh` | compare build-time dependency snapshot with the current system |
 | `./scripts/update-translations.sh` / `--check` | refresh `.ts` from sources / verify completeness |
 
 `--no-rtx` (or `-Dno_rtx=true` for the mpv build) also disables the CUDA/VFX half of the
 filter chain, which is how the player is smoke-tested on a machine without an NVIDIA GPU.
+
+The AppImage build runs as root inside a disposable standard Arch container; it needs the
+official Qt 6.12.1 tree at `QT_PREFIX`, a CUDA Toolkit, Arch's FFmpeg 9.x/libplacebo
+7.387, LLVM-free Mesa and libdvdread 7.1.1. See the header of `scripts/build_appimage.sh`;
+the script refuses to run on CachyOS because its glibc/start files require x86-64-v3.
+
+## CI and releases
+
+`.github/workflows/linux.yml` builds both packages in a disposable Arch container. It runs
+only for manual `workflow_dispatch` test builds and for `v*` tag pushes whose tagged commit
+is on `master`; branch pushes and pull requests do not trigger it. A tag build creates (or
+reuses an existing) **draft** GitHub Release for the tag and uploads the standalone tarball,
+AppImage and their checksums. The draft's notes are edited in GitHub, and publishing the
+release is a manual step. The workflow never fills in notes or publishes a release.
 
 Gotchas worth knowing:
 
@@ -57,13 +73,13 @@ Gotchas worth knowing:
 |---|---|
 | `tests/vfg/vfg_timing_probe.c` | pure NvVFX VFG timing, no player (landscape vs portrait paths) |
 | `tests/fs_stress.sh` | fullscreen toggling stress (device-loss regressions) |
-| `tests/install/install_cases.sh` | `install.sh` regression cases in throwaway HOMEs: fresh/rerun/upgrade, broken package, distro dependency guidance, FFmpeg-major warning, full→standard |
+| `tests/install/install_cases.sh` | `install.sh` regression cases in throwaway HOMEs: fresh/rerun/upgrade, broken package, distro dependency guidance, FFmpeg-major warning, non-interactive optional-VFX skip, and a fake-curl VFX download failure that must still install the player |
 | `tests/hotkeys/test_hotkeys.py` | key map, popup hand-off, menu state machine, single-eye branch — drives a real player through the JSON IPC and injects keys |
 | `tests/hotkeys/test_stereo_keys.py` | real 3D session with a second screen as the glasses: key routing, help overlay, both windows, exit/restore |
 | `tests/hotkeys/test_thumbnails.py` | hover thumbnails: size and DPR, network streams, first-hover replay, retry cooldown, menu toggle |
 | `tests/fruc/build_rife_full_engine.sh` | builds the frozen RIFE TensorRT engine with the system `trtexec` |
 | `tests/ff2mpv/*.c` | libmpv option/terminal probes used while wiring the browser-integration wrapper |
-| `tools/mvc2sbs` | offline MVC → full-width SBS conversion |
+| [public gist](https://gist.github.com/zhangmq/cb457cb5263f2101b7adf36d81b46e31) | offline MVC → full-width SBS conversion (`ssif_to_mvc.py` + `mvc2sbs`) |
 
 Shortcuts have a single source of truth: `src/client/Keymap.cpp` (one table) executed by
 `KeyRouter`. QML never declares a `Shortcut` or compares `Qt.Key_*` for app actions — the
@@ -82,8 +98,9 @@ playlist contents.
 
 ## Debugging tips
 
-- Logs go to stderr; raise verbosity with `-- --msg-level all=v` (frame-level: `all=dbg`).
-  `--benchmark` is headless and quiet (`all=no`).
+- Logs go to stderr; raise verbosity with `-- --msg-level all=v` (frame-level:
+  `all=dbg`). In an AppImage use `-- -- --msg-level all=v`. `--benchmark` is headless and
+  quiet (`all=no`).
 - The OSD (`Tab`) reports the actual output format, VSR factor and cost, interpolation state
   and the selected decoder — often enough to tell "passthrough" from "working".
 - GUI thread notes: never call synchronous mpv APIs from the GUI thread while media is
@@ -102,8 +119,6 @@ playlist contents.
 | `docs/mvc-3d-open-source.md` | MVC decoding landscape / why it is not done in the player |
 | `docs/ff2mpv-support-research.md` | browser integration notes |
 | `docs/trt-engine-investigation.md` | TensorRT engine compatibility for the frozen RIFE backend |
-| `docs/fruc-distribution-design.md` | interpolation backends and packaging |
-| `docs/mpv-reference-index.md` | mpv source reference index used while patching |
 
 ## Contributing
 

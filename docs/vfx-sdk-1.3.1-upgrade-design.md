@@ -356,7 +356,7 @@ scRGB HDR 上屏路径，或引入全链路 16-bit float 后处理，再重新�
   - 当索引中不存在该版本或哈希不符时明确失败，不退回最新版。
 - 已有 0.2.0.0 的安装不被静默修改；文档给出显式升级步骤。
 - 用旧 wheel 和假索引/假 wheel 验证版本选择、哈希拒绝、pypi 兜底限制。
-- 重建 standard/full tarball，确认安装器副本和 COMPONENTS/README 文案一致；
+- 重建 standalone tarball 与 AppImage，确认安装器副本和 COMPONENTS/README 文案一致；
   `scripts/gen-components.sh` 产物正确。
 
 ### 4.4 验收清单

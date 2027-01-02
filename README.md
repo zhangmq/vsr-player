@@ -50,75 +50,11 @@ once at the front, upscaling runs **once per source frame** on the small picture
 interpolation runs last on the finished picture — everything placed after interpolation would
 be billed ×2/×3/×4.
 
-## What's new
+## Releases
 
-**0.8.5**
-
-- **Portrait interpolation** — an optional VFG mode that avoids the engine's slow portrait
-  path. Enable **Portrait interpolation** in the VFX panel, or use
-  `--fruc-portrait-rotate on|off`; it is off by default. 1080p portrait VFG Medium drops
-  from ~7 ms to ~2 ms per output frame, and a portrait 4K VSR 2× + VFG chain from 33–40 ms
-  to 4–5 ms; landscape input is untouched.
-- **Fixed: over-budget VSR/VFG no longer collapses display to single-digit fps** — when the
-  audio clock outruns the filter chain, late source frames are now dropped before the VFX
-  chain instead of at the VO, so the picture keeps moving at the achievable rate (40 fps
-  for a 23 ms VSR case, 60 fps for an over-budget VSR+VFG chain) with zero VO drops. This
-  is frame skipping, not automatic quality reduction.
-- **Fixed: MPEG-4 Part 2 now uses NVDEC hardware decoding** — MPEG-4/Xvid files had been
-  forced to software decode because `mpeg4` was missing from the hwdec whitelist.
-- **Docs** — refreshed the VSR comparison screenshot with a 720p anime frame and its CC BY
-  3.0 credit; documented portrait interpolation and its CLI/RPC controls.
-
-**0.8.4**
-
-- **Fixed: the player failed to start after a system `libdisplay-info` upgrade** — both the
-  `standard` and `full` packages now ship `libdisplay-info`, so a system SONAME bump
-  (`.so.3` → `.so.4`) no longer prevents startup.
-- **Fixed: normal playback OSD was affected by the 3D height scaling** — the 2D aspect,
-  volume and quality toasts now keep Qt's normal DPI scaling; only the per-eye OSD on the
-  3D glasses screen scales with the window height.
-- **Fixed: the quality/VFX panel could leave the window or be cut off in a small window** —
-  the panel is kept inside the window and repositioned on resize; when it does not fit it
-  narrows, its button rows wrap, and its content scrolls (the scrollbar appears only when
-  the content actually overflows). The SDR→HDR10 advanced dialog gets the same treatment.
-- **Fixed: the playlist scrollbar was shown even when the list fit** — it now appears only
-  when the list actually needs to scroll.
-- **Settings memory cleaned up** — speed is now session-only and no longer survives a
-  restart; volume is global and is no longer overridden per file; mpv's resume state keeps
-  only the playback position, while track/subtitle/delay/network-stream choices live in the
-  player's own per-file memory.
-
-**0.8.3**
-
-- **Dolby Vision** — Dolby Vision videos (profiles 5 and 8, plus the base layer of profile 7)
-  now get the correct colors instead of shifted ones. The reshape runs in the CUDA YUV→RGB
-  pass, in a zero-copy Vulkan path on AMD/Intel, or as a software fallback; hover thumbnails
-  use the same reshape, and colors stay correct after rotation and single-eye output.
-  Profile 7's enhancement layer is still not decoded.
-- **Network videos choose a stream automatically** — yt-dlp-resolved videos prefer a
-  resolution no higher than the primary display's physical short edge, then the best codec
-  the GPU can decode in hardware, then bitrate. **Preferences → Network video** holds
-  **Auto-match network streams** and the opt-in **Automatic quality downgrade**, which steps
-  down one resolution after sustained low rendered fps or cache stalls. **Tracks → Video →
-  Network stream** can still pin a stream for the current file or return to **Automatic
-  stream**.
-- **The speed menu is simplified** — it keeps 0.5×, 1× and 2× presets and adds **Faster** /
-  **Slower** rows that change the current speed by 0.1× per click (additive, 0.1×–4×). The
-  header shows the current speed; a preset closes the popup, while Faster/Slower keep it
-  open for repeated clicks.
-- **Rotation and single-eye output now work without CUDA** — on AMD/Intel machines they use
-  mpv's display-level options. Single-eye aspect handling is now consistent on both the
-  CUDA and non-CUDA paths, and the 3D OSD panels scale with the window height.
-- **Fixed: video could be corrupted on Intel GPUs (Mesa ANV)** — a Vulkan image transition
-  told the driver that the previous contents did not matter, which showed up as noise and
-  black blocks. Ordinary 8-bit SDR content was affected too.
-- **Fixed: VAAPI hardware decoding silently used a copying path on AMD/Intel** — the client
-  now gives mpv the DRM render node and DMABUF device extensions it needs, so hardware
-  frames stay zero-copy and CPU usage drops.
-- **Fixed: the full package could not find its bundled `libmujs.so`** — libmujs has no
-  SONAME, so the linker recorded the build machine's absolute `/usr/lib/libmujs.so`; both
-  variants now rewrite that to a plain filename, so the full package uses its bundled copy
-  on systems with a different library layout.
+Release notes and downloads live on
+[GitHub Releases](https://github.com/zhangmq/vsr-player/releases). Each release ships a
+standalone tarball and, for releases built by the current workflow, an x86_64 AppImage.
 
 ## Screenshots
 
@@ -148,10 +84,10 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 Installer and build-script messages follow the system locale; set `VSR_LANG=en` or
 `VSR_LANG=zh` to force English or Chinese.
 
-**Prebuilt tarball** — `standard` is a **thin package (~7 MB)**: it ships the players,
+**Prebuilt tarball** — a **thin package (~7 MB)**: it ships the players,
 libmpv, libdisplay-info, the two Wayland helper modules and a machine-readable
 dependency manifest. FFmpeg, the media stack, CUDA, libplacebo and **Qt ≥ 6.12** come from
-your system (VFX is downloaded at install time), and `install.sh` refuses to install when
+your system, and `install.sh` refuses to install when
 the system cannot satisfy a manifest entry — naming the missing library, what needs it, and
 the distro-specific command that would install it (nothing is installed automatically):
 
@@ -160,8 +96,24 @@ tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ./install.sh                 # installs into ~/.local, no sudo
 ```
 
-Both install a **VSR Player** launcher entry and can be used as the default video/audio
-handler. Packaging variants, manual builds and version compatibility:
+The prebuilt tarball installs a **VSR Player** launcher entry and can be used as the default
+video/audio handler. Releases also ship an **x86_64 AppImage**. It
+bundles its user-space stack — glibc and its loader, Qt, FFmpeg, libplacebo, Mesa's
+user-space OpenGL/Vulkan/VA-API drivers, the Vulkan loader and the other application
+libraries — so the distribution's own glibc, Qt and FFmpeg are not used, and FUSE is not
+required. The host provides only the kernel-coupled and service layer: kernel, modules and
+firmware; the NVIDIA proprietary driver (including its Vulkan/OpenGL/CUDA/NVDEC
+libraries); and the desktop/audio services. The system CA trust store is still needed for
+the in-app VFX download. On NVIDIA the system's driver must match its
+kernel module; on AMD/Intel the Mesa user-space drivers are bundled while the kernel driver
+and firmware still come from the system. A working Vulkan 1.4 driver is required, and AI
+features additionally need a supported NVIDIA GPU and driver. See
+[wiki: Installation](https://github.com/zhangmq/vsr-player/wiki/Installation) for the exact
+boundary. VFX is optional in every package: the AppImage/GUI offers the
+pinned runtime download on startup when VFX is missing (or later from the VFX panel), and
+`install.sh` asks before downloading; non-interactive installs skip VFX unless
+`--accept-vfx-license` is passed. The player itself works normally without VFX. Build
+options and version compatibility:
 [wiki: Installation](https://github.com/zhangmq/vsr-player/wiki/Installation).
 
 ## Requirements
@@ -169,9 +121,9 @@ handler. Packaging variants, manual builds and version compatibility:
 | | Minimum | Notes |
 |---|---|---|
 | GPU | RTX 20-series | VSR needs RTX 20+; the default interpolation backend needs **Ada/Blackwell** (Ampere+ for the frozen RIFE source build) |
-| Driver | 570+ | Wayland works out of the box |
-| VFX SDK | 1.3.1 (`nvidia-vfx` 0.2.1.0, pinned) | `install.sh` fetches the pinned wheel from NVIDIA's index and verifies its SHA-256, never into a Python environment |
-| Qt | 6.11+ for source builds; 6.12+ for the standard tarball | Otherwise use the prebuilt `full` tarball (bundles Qt) |
+| Driver | 570.190+, 580.82+ or 590.44+ (newer branches accepted) | Required by the pinned VFX SDK 1.3.1; Wayland works out of the box |
+| VFX SDK | 1.3.1 (`nvidia-vfx` 0.2.1.0, pinned), optional | When missing, the AppImage/GUI offers the download on startup and from the VFX panel. `install.sh` asks first; non-interactive installs download only with `--accept-vfx-license`. SHA-256 verified, never into a Python environment. GUI downloads also need a system CA store (e.g. `ca-certificates`) |
+| Qt | 6.11+ for source builds; 6.12+ for the prebuilt tarball | The AppImage bundles Qt and needs no system Qt; the tarball uses the system Qt |
 
 ## Playing
 

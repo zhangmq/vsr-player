@@ -38,57 +38,10 @@ demux → decode → [deint] → [hwup] → [eye] → [rot]
 
 方括号里是本项目自己的滤镜，其余全部交给 mpv。顺序是**成本决策**而非口味问题：软解帧在链路最前端一次性上传到 CUDA；超分按**每源帧**只算一次，作用在小画面上；插帧放在最后，作用在已完成画面——排在插帧之后的任何一步都要按 ×2/×3/×4 计费。
 
-## 最近新增
+## 发行版
 
-**0.8.5**
-
-- **竖屏插帧优化** —— VFG 新增可选的竖屏模式，避开引擎的竖屏慢路径。可在 VFX 面板打开
-  **竖屏插帧优化**，或使用 `--fruc-portrait-rotate on|off`；默认关闭。1080p 竖屏 VFG
-  Medium 每次输出帧约从 7 ms 降到 2 ms，竖屏 4K 的 VSR 2× + VFG 链从 33–40 ms 降到
-  4–5 ms；横屏输入不受影响。
-- **修复：VSR/VFG 超预算时显示帧率不再掉到单数位** —— 当音频时钟跑赢滤镜链时，迟到的源帧
-  现在会在进入 VFX 链之前被丢弃，不再由 VO 丢弃，画面能按可达帧率持续播放（23 ms 的
-  VSR 场景约 40 fps，超预算 VSR+VFG 链约 60 fps），VO 零丢帧。这是提前跳过源帧，不是自动
-  降低画质。
-- **修复：MPEG-4 Part 2 现在使用 NVDEC 硬解** —— MPEG-4/Xvid 文件此前因为 `mpeg4` 不在
-  硬解白名单里而只能软解。
-- **文档** —— 更新 VSR 对比截图为 720p 动漫帧并补上 CC BY 3.0 署名；补充竖屏插帧优化及其
-  CLI/RPC 说明。
-
-**0.8.4**
-
-- **修复：系统升级 `libdisplay-info` 后播放器无法启动** —— `standard` 和 `full` 包现在都自带
-  `libdisplay-info`，系统库的 SONAME 从 `.so.3` 升到 `.so.4` 不再影响启动。
-- **修复：普通播放的 OSD 被 3D 的高度缩放影响** —— 2D 的画面比例提示、音量提示和画质提示
-  恢复 Qt 正常 DPI 缩放；只有 3D 眼镜屏上的每眼 OSD 继续按窗口高度缩放。
-- **修复：小窗口下画质/VFX 面板跑出窗口或显示不全** —— 面板会限制在窗口内并随窗口 resize
-  重新定位；窗口放不下时宽度收窄、按钮行自动换行，内容可滚动（滚动条只在确实溢出时显示）。
-  SDR→HDR10 高级参数弹框同样处理。
-- **修复：播放列表滚动条在内容不足一屏时仍然显示** —— 现在只在列表确实需要滚动时出现。
-- **设置记忆整理** —— 倍速只在当前会话生效，不再跨重启保留；音量改为全局，不再被每部片各自的音量覆盖；mpv 的续播记忆只保留播放位置，轨道/字幕/延迟和网络流选择由播放器自己的按文件记忆负责。
-
-**0.8.3**
-
-- **Dolby Vision** —— Dolby Vision 视频（Profile 5/8，以及 Profile 7 的 base layer）现在会先做
-  reshape 再上屏，不再以偏色显示。CUDA 的 YUV→RGB 转换、AMD/Intel 上的 Vulkan 零拷贝路径和
-  软件回退都支持，悬停缩略图也走同一套处理；旋转与单眼输出后颜色保持正确。Profile 7 的增强层
-  仍不解码。
-- **网络视频自动选择码流** —— 通过 yt-dlp 解析的视频会优先选择不超过主屏物理短边的分辨率，
-  其次选择 GPU 能硬解的编码，再比较码率。**首选项 → 网络视频** 里有 **自动匹配网络流** 和
-  默认关闭的 **自动降低画质**；后者在渲染帧率持续偏低或缓存持续不足时降一档分辨率。
-  **轨道 → 视频 → 网络流** 仍可手动固定当前文件的码流，或回到 **自动选择流**。
-- **倍速弹窗精简** —— 只保留 0.5×、1×、2× 三个预设，并新增 **加速** / **减速** 两行，每次在
-  当前速度上累加或累减 0.1×（范围 0.1×–4×）。标题行右侧显示当前速度；点击预设会关闭弹窗，
-  加速/减速保持打开以便连点。
-- **旋转与单眼输出不再依赖 CUDA** —— AMD/Intel 机器上改用 mpv 的显示层选项；单眼宽高比在
-  CUDA 与非 CUDA 路径上现在一致，3D OSD 面板随窗口高度缩放。
-- **修复：Intel GPU（Mesa ANV）上画面可能出现噪点/黑块** —— 合成阶段的图像转换向驱动声明了
-  错误的内容依赖，普通 8-bit SDR 视频也会受影响。
-- **修复：AMD/Intel 上的 VAAPI 硬解静默走了拷贝路径** —— 客户端现在把 mpv 需要的 DRM render
-  node 和 DMABUF 设备扩展传给它，硬解帧因此保持零拷贝，CPU 占用下降。
-- **修复：full 包可能找不到自带的 `libmujs.so`** —— libmujs 没有 SONAME，链接时记录的是
-  构建机的绝对路径 `/usr/lib/libmujs.so`；两个变体现在都会改写成不带目录的文件名，full 包
-  因此能解析到包内那份副本。
+发版说明与下载都在 [GitHub Releases](https://github.com/zhangmq/vsr-player/releases)。
+每个发行版提供 standalone 压缩包；由当前工作流构建的发行版还提供 x86_64 AppImage。
 
 ## 截图
 
@@ -117,23 +70,35 @@ git clone https://github.com/zhangmq/vsr-player && cd vsr-player
 
 安装/构建脚本的消息默认跟随系统语言，也可以用 `VSR_LANG=en` 或 `VSR_LANG=zh` 指定英文/中文。
 
-**预编译包** —— `standard` 是**薄包（约 7 MB）**：带播放器本体、libmpv、libdisplay-info、两个 Wayland 辅助模块，以及机器可读的依赖清单；FFmpeg、光盘媒体栈、CUDA、libplacebo 与 **Qt ≥ 6.12** 全部来自系统（VFX 运行时在安装时下载）。系统满足不了清单时 `install.sh` 会直接失败，指出缺哪个库、谁需要它，并给出该发行版上安装它的命令（只打印，不自动安装）：
+**预编译包** —— **薄包（约 7 MB）**：带播放器本体、libmpv、libdisplay-info、两个 Wayland 辅助模块，以及机器可读的依赖清单；FFmpeg、光盘媒体栈、CUDA、libplacebo 与 **Qt ≥ 6.12** 全部来自系统（VFX 可选，缺失时可从图形界面下载）。系统满足不了清单时 `install.sh` 会直接失败，指出缺哪个库、谁需要它，并给出该发行版上安装它的命令（只打印，不自动安装）：
 
 ```bash
 tar -xJf vsr-player-<ver>-linux-x86_64.tar.xz
 ./install.sh                 # 装到 ~/.local，不需要 sudo
 ```
 
-两种方式都会装上 **VSR Player** 启动器入口，可设为视频/音频默认打开方式。打包变体、手工构建与版本兼容性见 [wiki：安装](https://github.com/zhangmq/vsr-player/wiki/Installation)。
+预编译压缩包会装上 **VSR Player** 启动器入口，可设为视频/音频默认打开方式。发行版也提供
+**x86_64 AppImage**：它自带用户态依赖 —— glibc 与加载器、Qt、
+FFmpeg、libplacebo、Mesa 的 OpenGL/Vulkan/VA-API 用户态驱动、Vulkan loader 以及其他应用库，
+因此不使用发行版自带的 glibc、Qt 与 FFmpeg，也不需要 FUSE。宿主只提供与内核耦合的部分和系统服务：
+内核、模块与固件；NVIDIA 专有驱动（含 Vulkan/OpenGL/CUDA/NVDEC 库）；以及桌面/音频服务。应用内下载
+VFX 时还需要系统的 CA 信任库。NVIDIA
+机器上，系统驱动必须与内核模块配套；AMD/Intel 机器上 Mesa 用户态驱动由 AppImage 自带，但内核驱动
+与固件仍由系统提供。播放器需要可用的 Vulkan 1.4 驱动；AI 功能还需要受支持的 NVIDIA GPU 与驱动。
+完整边界见 [wiki：安装](https://github.com/zhangmq/vsr-player/wiki/Installation)。所有包里的
+VFX 都是可选组件：AppImage/图形界面在 VFX 缺失时会于启动时提示从 NVIDIA 下载固定版本，VFX 面板里
+也可随时下载；`install.sh` 会先询问，非交互安装需显式传 `--accept-vfx-license` 才会下载。没有
+VFX 时播放器照常工作。构建选项与版本兼容性见
+[wiki：安装](https://github.com/zhangmq/vsr-player/wiki/Installation)。
 
 ## 前置要求
 
 | | 最低 | 说明 |
 |---|---|---|
 | GPU | RTX 20 系 | 超分需 RTX 20+；默认插帧后端需 **Ada/Blackwell**（冻结的 RIFE 源码构建需 Ampere+） |
-| 驱动 | 570+ | Wayland 开箱可用 |
-| VFX SDK | 1.3.1（`nvidia-vfx` 0.2.1.0，固定版本） | `install.sh` 从 NVIDIA 官方索引获取固定 wheel 并校验 SHA-256，不进任何 Python 环境 |
-| Qt | 源码构建 6.11+；standard 压缩包 6.12+ | 否则改用预编译的 `full` 压缩包（自带 Qt）。⚠ 0.8.0 的 `standard` 包**不再随附 Qt 6.12.0 修复库**（构建机已是 6.12.1）；若你的发行版仍是 Qt **6.12.0**，请升级 Qt，或改用自带 Qt 的 `full` 包 |
+| 驱动 | 570.190+、580.82+ 或 590.44+（更新的分支也接受） | 固定版本 VFX SDK 1.3.1 的要求；Wayland 开箱可用 |
+| VFX SDK | 1.3.1（`nvidia-vfx` 0.2.1.0，固定版本），可选 | 未安装时 AppImage/图形界面会在启动时提示是否从 NVIDIA 下载，也可在 VFX 面板下载；`install.sh` 会先询问，非交互安装需 `--accept-vfx-license` 才会下载；校验 SHA-256，不进任何 Python 环境。GUI 下载还需要系统 CA 证书库（如 `ca-certificates`） |
+| Qt | 源码构建 6.11+；预编译压缩包 6.12+ | AppImage 自带 Qt，不需要系统 Qt；压缩包使用系统 Qt |
 
 ## 播放
 

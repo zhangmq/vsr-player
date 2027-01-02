@@ -5,6 +5,9 @@ qt6_dep = [
     dependency('Qt6Quick'),
     dependency('Qt6Gui'),
     dependency('Qt6Core'),
+    # VfxInstaller downloads the optional NVIDIA VFX runtime and checks TLS
+    # support/CA trust availability before offering the download.
+    dependency('Qt6Network'),
     # 只为 QQuickStyle::setStyle()：把 Controls 的 style 钉死（见 main.cpp）。
     # 不钉的话，KDE 会话里的 QT_QUICK_CONTROLS_STYLE=org.kde.desktop 会让
     # 我们按 Basic 调的控件（播放列表滚动条等）换成另一套 metrics/外观。
@@ -33,6 +36,9 @@ endif
 
 vulkan_dep     = dependency('vulkan')
 libplacebo_dep = dependency('libplacebo')
+# VfxInstaller extracts only the runtime libraries/license files from the
+# NVIDIA wheel (zip) without depending on a host unzip binary.
+libarchive_dep = dependency('libarchive', version: '>= 3.4.0')
 
 # ── Shader compilation ─────────────────────────────────────────────────
 glslc  = find_program('glslc', required: true)
@@ -172,7 +178,7 @@ if _wl_scanner.found() and _wl_client.found() and _qt6_wl.found() and _fs.exists
         # 发布布局下 Qt 可能就在 $ORIGIN/..（full 变体 <prefix>/lib），
         # 该模块被 dlopen，rpath 必须自带（调用方的 RUNPATH 不传递给 dlopen 的依赖）。
         build_rpath: '$ORIGIN:$ORIGIN/..',
-        cpp_args: ['-std=c++20', '-g', '-O0', '-fPIC'] + _qt6_priv_inc,
+        cpp_args: ['-std=c++20', '-g', '-fPIC'] + _qt6_priv_inc,
         install: false)
     message('wayland idle-inhibit module: enabled')
 else
@@ -208,7 +214,7 @@ if _wl_scanner.found() and _wl_client.found() and _qt6_wl.found() and _fs.exists
         build_rpath: '$ORIGIN:$ORIGIN/..',
         # 只需要 qtbase 的 qpa 私有头（取 wl_surface）；不再需要 QtWaylandClient
         # 私有头（协议代码自己生成）。
-        cpp_args: ['-std=c++20', '-g', '-O0', '-fPIC'] + _qt6_priv_inc,
+        cpp_args: ['-std=c++20', '-g', '-fPIC'] + _qt6_priv_inc,
         install: false)
     message('wayland color-feedback module: enabled')
 else
@@ -264,7 +270,7 @@ endif
 processed = qt6.preprocess(
     moc_headers: ['Video.h', 'PlayerViewModel.h', 'PlaylistModel.h', 'StereoController.h',
                   'KeyRouter.h', 'PopupRegistry.h', 'PreviewThumbnailer.h',
-                  'PreviewSource.h', 'PreviewWorker.h'],
+                  'PreviewSource.h', 'PreviewWorker.h', 'VfxInstaller.h'],
     qresources: files('resources.qrc'),
     dependencies: qt6_dep,
 )
@@ -284,18 +290,19 @@ executable('vsr-player',
     'PlayerViewModel.cpp', 'PlaylistModel.cpp', 'RpcServer.cpp', 'Log.cpp',
     'StereoController.cpp', 'Keymap.cpp', 'KeyRouter.cpp', 'PopupRegistry.cpp',
     'SessionIdle.cpp', 'HdrOutput.cpp', 'CudaProbe.cpp', 'DoviGpu.cpp',
-    'HwDecodeCaps.cpp',
+    'HwDecodeCaps.cpp', 'VfxInstaller.cpp',
     'BlurayDisc.cpp',
     'PreviewThumbnailer.cpp', 'PreviewWorker.cpp',
     c_vert_h, c_frag_h, translations_qm, processed, vsr_version_h,
     # libbluray：ISO/BDMV 的 title 枚举（只有元数据；解码仍交给 libmpv）。
     # standard 变体用系统的，full 变体已捆 libbluray.so.4。
-    dependencies: [qt6_dep, vulkan_dep, libplacebo_dep, mpv_dep, bluray_dep],
+    dependencies: [qt6_dep, vulkan_dep, libplacebo_dep, mpv_dep, bluray_dep,
+                   libarchive_dep],
     include_directories: include_directories(
         '../../src/mpv/include',
         '../../third_party/mpv/include',
     ),
-    cpp_args: ['-std=c++20', '-g', '-O0', '-fPIC'] + _qt6_priv_inc,
+    cpp_args: ['-std=c++20', '-g', '-fPIC'] + _qt6_priv_inc,
     link_args: dev_qt_fix_args,
     install: false,
 )

@@ -695,78 +695,78 @@
         <translation>First run: compiling AI kernels…</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4538"/>
+        <location filename="../PlayerViewModel.cpp" line="4545"/>
         <source>Out of video memory, playback stopped</source>
         <translation>Out of video memory, playback stopped</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4539"/>
+        <location filename="../PlayerViewModel.cpp" line="4546"/>
         <source>Playback stopped: graphics driver error</source>
         <translation>Playback stopped: graphics driver error</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4545"/>
+        <location filename="../PlayerViewModel.cpp" line="4552"/>
         <source>Possible cause: VFX settings too high / app VRAM leak</source>
         <translation>Possible cause: VFX settings too high / app VRAM leak</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4547"/>
-        <location filename="../PlayerViewModel.cpp" line="4548"/>
+        <location filename="../PlayerViewModel.cpp" line="4554"/>
+        <location filename="../PlayerViewModel.cpp" line="4555"/>
         <source>See the log for details</source>
         <translation>See the log for details</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4617"/>
+        <location filename="../PlayerViewModel.cpp" line="4624"/>
         <source>Unrecognized format</source>
         <translation>Unrecognized format</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4618"/>
+        <location filename="../PlayerViewModel.cpp" line="4625"/>
         <source>Nothing to play</source>
         <translation>Nothing to play</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4619"/>
+        <location filename="../PlayerViewModel.cpp" line="4626"/>
         <source>Could not load the file</source>
         <translation>Could not load the file</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4620"/>
+        <location filename="../PlayerViewModel.cpp" line="4627"/>
         <source>Not supported</source>
         <translation>Not supported</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4621"/>
+        <location filename="../PlayerViewModel.cpp" line="4628"/>
         <source>Audio output failed to start</source>
         <translation>Audio output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4622"/>
+        <location filename="../PlayerViewModel.cpp" line="4629"/>
         <source>Video output failed to start</source>
         <translation>Video output failed to start</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4623"/>
+        <location filename="../PlayerViewModel.cpp" line="4630"/>
         <source>Invalid request</source>
         <translation>Invalid request</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4624"/>
+        <location filename="../PlayerViewModel.cpp" line="4631"/>
         <source>Not implemented</source>
         <translation>Not implemented</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4625"/>
+        <location filename="../PlayerViewModel.cpp" line="4632"/>
         <source>Out of memory</source>
         <translation>Out of memory</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4627"/>
+        <location filename="../PlayerViewModel.cpp" line="4634"/>
         <source>Could not open the stream</source>
         <translation>Could not open the stream</translation>
     </message>
     <message>
-        <location filename="../PlayerViewModel.cpp" line="4628"/>
+        <location filename="../PlayerViewModel.cpp" line="4635"/>
         <source>Could not open the file</source>
         <translation>Could not open the file</translation>
     </message>
@@ -847,47 +847,57 @@
         <translation>Ultra</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="108"/>
+        <location filename="../ui/QualityPopup.qml" line="117"/>
+        <source>NVIDIA VFX runtime</source>
+        <translation>NVIDIA VFX runtime</translation>
+    </message>
+    <message>
+        <location filename="../ui/QualityPopup.qml" line="139"/>
+        <source>Download VFX runtime</source>
+        <translation>Download VFX runtime</translation>
+    </message>
+    <message>
+        <location filename="../ui/QualityPopup.qml" line="163"/>
         <source>Scale</source>
         <translation>Scale</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="129"/>
+        <location filename="../ui/QualityPopup.qml" line="184"/>
         <source>Upscale quality</source>
         <translation>Upscale quality</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="150"/>
+        <location filename="../ui/QualityPopup.qml" line="205"/>
         <source>Force denoise (active when scale=1)</source>
         <translation>Force denoise (active when scale=1)</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="171"/>
+        <location filename="../ui/QualityPopup.qml" line="226"/>
         <source>Frame interpolation</source>
         <translation>Frame interpolation</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="197"/>
+        <location filename="../ui/QualityPopup.qml" line="252"/>
         <source>Interpolation quality</source>
         <translation>Interpolation quality</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="224"/>
+        <location filename="../ui/QualityPopup.qml" line="279"/>
         <source>Max interpolation frame rate</source>
         <translation>Max interpolation frame rate</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="251"/>
+        <location filename="../ui/QualityPopup.qml" line="306"/>
         <source>Portrait interpolation</source>
         <translation>Portrait interpolation</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="268"/>
+        <location filename="../ui/QualityPopup.qml" line="323"/>
         <source>SDR → HDR10</source>
         <translation>SDR → HDR10</translation>
     </message>
     <message>
-        <location filename="../ui/QualityPopup.qml" line="284"/>
+        <location filename="../ui/QualityPopup.qml" line="339"/>
         <source>Advanced</source>
         <translation>Advanced</translation>
     </message>
@@ -1176,6 +1186,233 @@
     </message>
 </context>
 <context>
+    <name>VfxInstallPopup</name>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="35"/>
+        <source>NVIDIA VFX runtime installed</source>
+        <translation>NVIDIA VFX runtime installed</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="36"/>
+        <source>NVIDIA VFX runtime installation failed</source>
+        <translation>NVIDIA VFX runtime installation failed</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="37"/>
+        <source>Downloading NVIDIA VFX runtime</source>
+        <translation>Downloading NVIDIA VFX runtime</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="38"/>
+        <source>Installing NVIDIA VFX runtime</source>
+        <translation>Installing NVIDIA VFX runtime</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="39"/>
+        <source>NVIDIA VFX runtime unavailable</source>
+        <translation>NVIDIA VFX runtime unavailable</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="40"/>
+        <source>Download NVIDIA VFX runtime?</source>
+        <translation>Download NVIDIA VFX runtime?</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="92"/>
+        <source>VSR, FRUC and TrueHDR require the NVIDIA Video Effects SDK, which is not included with this app.</source>
+        <translation>VSR, FRUC and TrueHDR require the NVIDIA Video Effects SDK, which is not included with this app.</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="99"/>
+        <source>The player works without it, but those core features stay unavailable. Clicking Download fetches the runtime from NVIDIA; NVIDIA&apos;s license terms apply, and this app does not accept them for you.</source>
+        <translation>The player works without it, but those core features stay unavailable. Clicking Download fetches the runtime from NVIDIA; NVIDIA&apos;s license terms apply, and this app does not accept them for you.</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="106"/>
+        <source>Choose Later to continue using the player. You can download the runtime from the VFX panel at any time.</source>
+        <translation>Choose Later to continue using the player. You can download the runtime from the VFX panel at any time.</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="116"/>
+        <source>View NVIDIA license terms</source>
+        <translation>View NVIDIA license terms</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="157"/>
+        <source>Don&apos;t show on next startup</source>
+        <translation>Don&apos;t show on next startup</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="188"/>
+        <source>Downloading… %1%</source>
+        <translation>Downloading… %1%</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="189"/>
+        <source>Verifying download…</source>
+        <translation>Verifying download…</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="190"/>
+        <source>Installing runtime…</source>
+        <translation>Installing runtime…</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="213"/>
+        <source>The VFX runtime is ready. You can now use VSR, FRUC and TrueHDR.</source>
+        <translation>The VFX runtime is ready. You can now use VSR, FRUC and TrueHDR.</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="223"/>
+        <source>Unknown error</source>
+        <translation>Unknown error</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="237"/>
+        <source>Download</source>
+        <translation>Download</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="243"/>
+        <source>Later</source>
+        <translation>Later</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="248"/>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="253"/>
+        <source>Retry</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <location filename="../ui/VfxInstallPopup.qml" line="259"/>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+</context>
+<context>
+    <name>VfxInstaller</name>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="581"/>
+        <source>NVIDIA VFX requires a Turing or newer GPU.</source>
+        <translation>NVIDIA VFX requires a Turing or newer GPU.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="583"/>
+        <source>NVIDIA driver %1 does not meet the VFX SDK requirement (570.190+, 580.82+, or 590.44+).</source>
+        <translation>NVIDIA driver %1 does not meet the VFX SDK requirement (570.190+, 580.82+, or 590.44+).</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="589"/>
+        <source>System CA certificates or OpenSSL/TLS support are unavailable. Install the ca-certificates package, then try again.</source>
+        <translation>System CA certificates or OpenSSL/TLS support are unavailable. Install the ca-certificates package, then try again.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="635"/>
+        <source>HOME is not set; the user VFX runtime cannot be installed.</source>
+        <translation>HOME is not set; the user VFX runtime cannot be installed.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="640"/>
+        <source>VFX is not supported on this GPU or driver.</source>
+        <translation>VFX is not supported on this GPU or driver.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="646"/>
+        <source>The system certificate store is not available.</source>
+        <translation>The system certificate store is not available.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="651"/>
+        <location filename="../VfxInstaller.cpp" line="894"/>
+        <source>Could not create the VFX download cache directory.</source>
+        <translation>Could not create the VFX download cache directory.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="713"/>
+        <source>The NVIDIA VFX download URL is invalid or not HTTPS.</source>
+        <translation>The NVIDIA VFX download URL is invalid or not HTTPS.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="720"/>
+        <source>Could not create the download file: %1</source>
+        <translation>Could not create the download file: %1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="792"/>
+        <source>Could not save the downloaded VFX runtime: %1</source>
+        <translation>Could not save the downloaded VFX runtime: %1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="796"/>
+        <source>Download failed: %1</source>
+        <translation>Download failed: %1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="830"/>
+        <source>Could not resolve the NVIDIA VFX download URL: %1</source>
+        <translation>Could not resolve the NVIDIA VFX download URL: %1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="836"/>
+        <source>Could not parse the NVIDIA VFX PyPI metadata.</source>
+        <translation>Could not parse the NVIDIA VFX PyPI metadata.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="850"/>
+        <source>The pinned NVIDIA VFX package was not found in the PyPI metadata.</source>
+        <translation>The pinned NVIDIA VFX package was not found in the PyPI metadata.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="857"/>
+        <source>Internal error: unexpected VFX download state.</source>
+        <translation>Internal error: unexpected VFX download state.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="862"/>
+        <source>Internal error: download file was lost.</source>
+        <translation>Internal error: download file was lost.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="873"/>
+        <source>The downloaded VFX runtime failed checksum verification.</source>
+        <translation>The downloaded VFX runtime failed checksum verification.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="879"/>
+        <source>Could not finalize the downloaded VFX runtime: %1</source>
+        <translation>Could not finalize the downloaded VFX runtime: %1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="890"/>
+        <source>VFX installation paths are not available.</source>
+        <translation>VFX installation paths are not available.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="905"/>
+        <source>Could not start the VFX installation worker.</source>
+        <translation>Could not start the VFX installation worker.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="922"/>
+        <source>VFX runtime files are missing after installation.</source>
+        <translation>VFX runtime files are missing after installation.</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="936"/>
+        <source>VFX runtime installation failed: %1</source>
+        <translation>VFX runtime installation failed: %1</translation>
+    </message>
+    <message>
+        <location filename="../VfxInstaller.cpp" line="937"/>
+        <source>unknown error</source>
+        <translation>unknown error</translation>
+    </message>
+</context>
+<context>
     <name>VolumePopup</name>
     <message>
         <location filename="../ui/VolumePopup.qml" line="56"/>
@@ -1191,54 +1428,54 @@
 <context>
     <name>main</name>
     <message>
-        <location filename="../main.qml" line="633"/>
+        <location filename="../main.qml" line="656"/>
         <source>Open media</source>
         <translation>Open media</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="645"/>
+        <location filename="../main.qml" line="668"/>
         <source>Audio files (*.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>Audio files (*.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="637"/>
-        <location filename="../main.qml" line="646"/>
+        <location filename="../main.qml" line="660"/>
+        <location filename="../main.qml" line="669"/>
         <source>Subtitle files (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</source>
         <translation>Subtitle files (*.srt *.ass *.ssa *.vtt *.sub *.sbv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="624"/>
+        <location filename="../main.qml" line="647"/>
         <source>Add folder to playlist</source>
         <translation>Add folder to playlist</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="625"/>
+        <location filename="../main.qml" line="648"/>
         <source>Open folder</source>
         <translation>Open folder</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="638"/>
-        <location filename="../main.qml" line="647"/>
+        <location filename="../main.qml" line="661"/>
+        <location filename="../main.qml" line="670"/>
         <source>All files (*)</source>
         <translation>All files (*)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="640"/>
+        <location filename="../main.qml" line="663"/>
         <source>Media files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</source>
         <translation>Media files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv *.iso *.mp3 *.flac *.wav *.ogg *.m4a)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="641"/>
+        <location filename="../main.qml" line="664"/>
         <source>Video files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</source>
         <translation>Video files (*.mp4 *.mkv *.webm *.avi *.mov *.ts *.m2ts *.mts *.flv *.wmv)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="644"/>
+        <location filename="../main.qml" line="667"/>
         <source>Blu-ray images (*.iso)</source>
         <translation>Blu-ray images (*.iso)</translation>
     </message>
     <message>
-        <location filename="../main.qml" line="844"/>
+        <location filename="../main.qml" line="867"/>
         <source>请戴上眼镜观看</source>
         <translation>Please put on your glasses</translation>
     </message>

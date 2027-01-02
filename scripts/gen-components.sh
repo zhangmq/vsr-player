@@ -22,10 +22,26 @@ VER="$(grep -oP "version: '\\K[^']+" "$(dirname "$0")/../meson.build" 2>/dev/nul
 needed_of() { readelf -d "$1" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
 soname_of() { readelf -d "$1" 2>/dev/null | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p' | head -1; }
 resolve() {  # resolve <soname> -> 构建机上解析到的真实路径
-    local so="$1" p
-    p="$(ldd "$BIN" 2>/dev/null | awk -v n="$so" '$1==n{print $3; exit}')"
-    [ -n "$p" ] && [ -e "$p" ] && { printf '%s' "$p"; return; }
-    ldd "$LIB/libmpv.so.2" 2>/dev/null | awk -v n="$so" '$1==n{print $3; exit}'
+    local so="$1" p qtlib="${QT_LIB_DIR:-}"
+    [ -n "$qtlib" ] || [ -z "${QT_PREFIX:-}" ] || qtlib="$QT_PREFIX/lib"
+    # `exit` in awk closes the pipe early; with `set -o pipefail` ldd can
+    # then fail with SIGPIPE and abort the whole build.  Read both outputs to
+    # EOF and tolerate ldd's status (a staged binary may intentionally miss
+    # its bundled libmpv or the official Qt tree is outside ldconfig).
+    p="$(ldd "$BIN" 2>/dev/null | awk -v n="$so" '$1==n{print $3}')" || true
+    if [ -n "$p" ] && [ -e "$p" ]; then
+        printf '%s' "$p"
+        return 0
+    fi
+    p="$(ldd "$LIB/libmpv.so.2" 2>/dev/null | awk -v n="$so" '$1==n{print $3}')" || true
+    if [ -n "$p" ] && [ -e "$p" ]; then
+        printf '%s' "$p"
+        return 0
+    fi
+    if [ -n "$qtlib" ] && [ -e "$qtlib/$so" ]; then
+        printf '%s' "$qtlib/$so"
+    fi
+    return 0
 }
 human() { numfmt --to=iec --suffix=B "$1" 2>/dev/null || echo "$1 B"; }
 
@@ -134,14 +150,14 @@ is_bundled() { local n="$1" f; for f in "${BUNDLED[@]}"; do [ "$(basename "$f")"
     echo
     echo '| 组件 | 要求 |'
     echo '|---|---|'
-    echo '| NVIDIA 驱动 | 支持 VFX SDK 1.3.1（本机 615.78.08 实测；含 `libcuda.so.1`） |'
-    echo '| VideoFX (VFX) SDK | **不随包分发**（NVIDIA SLA）；`install.sh` 首次安装时从 pypi.nvidia.com 取固定版本 0.2.1.0（SHA-256 校验；SDK 1.3.1.0，含 VideoFrameGeneration / TrueHDR / ngx-vsr 1.8.3） |'
+    echo '| NVIDIA 驱动 | 支持 VFX SDK 1.3.1（要求 570.190+ / 580.82+ / 590.44+；含 `libcuda.so.1`） |'
+    echo '| VideoFX (VFX) SDK | **不随包分发**；可选组件：`install.sh` 首次安装时会询问，同意后从 pypi.nvidia.com 取固定版本 0.2.1.0（SHA-256 校验；SDK 1.3.1.0，含 VideoFrameGeneration / TrueHDR / ngx-vsr 1.8.3）；跳过或失败不影响安装，之后可在应用内下载 |'
     echo '| Vulkan loader | `libvulkan.so.1`（Qt Quick 渲染必需）；**构建期**还需 Vulkan 头 ≥ 1.3（FFmpeg/libplacebo 公共头依赖） |'
     echo '| mpv 的构建期依赖 | wayland-protocols ≥ 1.38 与 wayland-scanner ≥ 1.23.0（因我们传 `-Dwayland=enabled`）；只在构建机需要，目标机不需要 |'
     if [ "$VARIANT" = full ]; then
         echo '| Qt | **已随包捆绑**（`lib/libQt6*.so.6` + `lib/qt6/{plugins,qml}`），目标机不需要系统 Qt |'
     else
-        echo '| Qt | 系统 Qt **≥ 6.12**（捆绑版见 `--variant=full`） |'
+        echo '| Qt | 系统 Qt **≥ 6.12**（GUI；`mpv-vsr` 命令行版不需要） |'
     fi
     echo '| FFmpeg ABI | 见上表各 `libav*/libsw*.so.*`（本包按这些 SONAME 构建） |'
     if [ -e "$STAGE/lib/vsr-player/libQt6Quick.so.6" ] || [ -e "$STAGE/lib/libQt6Quick.so.6" ]; then

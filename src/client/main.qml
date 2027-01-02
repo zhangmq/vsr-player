@@ -151,7 +151,7 @@ Item {
         }
         Component.onCompleted: {
             _popups = [volumePopup, qualityPopup, trueHdrAdvancedPopup, speedPopup,
-                       aspectPopup, contextMenu, urlPopup, aboutPopup]
+                       aspectPopup, contextMenu, urlPopup, aboutPopup, vfxInstallPopup]
             // 启动即按当前状态应用 auto-hide（onShowUiChanged 只在翻转时触发）
             viewModel.overlaysVisible = showUi
         }
@@ -164,7 +164,7 @@ Item {
             hoverEnabled: true
             /// 键盘打开右键菜单时没有鼠标位置——用这里记录的最后位置，
             /// 没记录过就开在窗口中间。
-            onPositionChanged: { lastMenuPos = Qt.point(mouse.x, mouse.y) }
+            onPositionChanged: function(mouse) { lastMenuPos = Qt.point(mouse.x, mouse.y) }
             // 3D presentation（主窗口在眼镜屏）不响应右键；此时 UI 在 control 窗口。
             enabled: controlMode || !stereo.active
             onClicked: function(mouse) {
@@ -338,6 +338,9 @@ Item {
             onFrucPortraitRotatePicked: function(v) { viewModel.setFrucPortraitRotate(v) }
             upHdrEnabled: viewModel.upHdrEnabled
             upHdrEffective: viewModel.upHdrEffective
+            vfxRuntimeInstalled: vfxInstaller.runtimeInstalled
+            vfxHardwareSupported: vfxInstaller.hardwareSupported
+            vfxPreflightError: vfxInstaller.preflightError
             onUpHdrEnabledPicked: function(v) { viewModel.setUpHdrEnabled(v) }
             // 高级参数独立弹框（modal 居中）：打开时**关掉 QualityPopup**
             onAdvancedRequested: {
@@ -345,6 +348,10 @@ Item {
                 trueHdrAdvancedPopup.open()
             }
             onOpened: uiLayer.closeOtherPopups(qualityPopup)
+            onDownloadVfxRequested: {
+                qualityPopup.close()
+                Qt.callLater(function() { vfxInstallPopup.open() })
+            }
         }
 
         // ── TrueHDR（SDR→HDR10）参数弹框 ─────────────────────────────
@@ -499,6 +506,22 @@ Item {
         AboutPopup {
             id: aboutPopup
             onOpened: uiLayer.closeOtherPopups(aboutPopup)
+        }
+
+        // Optional NVIDIA VFX runtime: startup prompt (C++ emits only while
+        // the runtime is missing and hardware supports it) and the manual
+        // download entry from the Quality/VFX panel share this one dialog.
+        VfxInstallPopup {
+            id: vfxInstallPopup
+        }
+
+        Connections {
+            target: vfxInstaller
+            enabled: !controlMode
+            function onPromptRequested() {
+                if (!vfxInstallPopup.opened)
+                    vfxInstallPopup.open()
+            }
         }
 
         // 片源格式自动判定（宽/高 ≥2.6 → 左右·全；≤0.8 → 上下·全；其它不猜）。

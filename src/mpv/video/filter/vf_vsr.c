@@ -259,6 +259,7 @@ struct priv {
     double status_cost_ms;
     int    status_emit;        // passthrough 分支输出计数（每 30 帧）
     bool   sw_warned;          // 软解输入直通只警告一次（同 vf_rife.sw_warned）
+    bool   degrade_warned;     // 引擎失败直通只警告一次（同 vf_vfg.degrade_warned）
     // seek 目标前的帧直接丢弃（0 = 关闭）：mpv 的 hr-seek framedrop 只在
     // 解码器层按 packet 丢弃，某些流（packet pts 被判 broken 等）会把
     // 关键帧→目标之间的帧送进滤镜链；它们最终在 VO 被丢弃，跑 VSR 是白费
@@ -875,6 +876,7 @@ static void f_process(struct mp_filter *f)
         p->video_h = video_h;
         p->warmup_done = false;
         p->engine_off = false;   // new configuration -> fresh attempt
+        p->degrade_warned = false;
     }
     float new_scale = resolve_scale(f, p, video_w, video_h);
     float eff = new_scale;
@@ -1026,7 +1028,10 @@ static void f_process(struct mp_filter *f)
             // Degrading to passthrough is the documented behaviour for a SDK
             // or configuration problem; the host turns a memory-related
             // failure into "stop playback" from the vfx-error line.
-            MP_WARN(f, "vsr: init failed after retry — passthrough\n");
+            if (!p->degrade_warned) {
+                MP_WARN(f, "vsr: init failed after retry — passthrough\n");
+                p->degrade_warned = true;
+            }
             if (++p->status_emit >= 30) {
                 p->status_emit = 0;
                 mp_msg(f->log, MSGL_STATUS,

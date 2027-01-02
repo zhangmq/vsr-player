@@ -1,7 +1,7 @@
 # 关于本包内 `libQt6Quick` 的修改声明
 
-本发布的 `lib/vsr-player/libQt6Quick.so.6`（full 变体为 `lib/libQt6Quick.so.6.12.0`）
-是基于 **Qt 6.12.0** 源码构建的**修改版**，附带以下两个改动：
+本发布的 `lib/vsr-player/libQt6Quick.so.6` 是基于 **Qt 6.12.0** 源码构建的**修改版**，
+仅当包内实际携带该修改库时才附带本声明。该修改版包含以下两个改动：
 
 1. **上游补丁** `2921382a52`（QTBUG-151831，*QSG render loops: Recreate the swapchain
    when it is out of date*，改动 `libQt6Quick`），以及

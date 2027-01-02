@@ -16,7 +16,8 @@
 #   tests/install/install_cases.sh pkg-fresh  # 单个用例
 #   STD_PKG=… FULL_PKG=… tests/install/install_cases.sh
 #
-# 不联网：所有用例都带 --no-vfx，VFX 下载路径不在覆盖范围内（0.6 GB，另测）。
+# 不联网：用例带 --no-vfx、在无 TTY 下验证自动跳过，或用假 curl 模拟下载失败；
+# VFX 下载成功路径不在覆盖范围内（0.6 GB，另测）。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -137,6 +138,54 @@ dev-novfx)
     grep -q 'VFX:❌' "$BASE/p6.log" && ok "VFX:❌" || bad "VFX state"
     ;;
 
+pkg-noninteractive)
+    need_pkg || exit 0
+    H="$BASE/h20"; rm -rf "$H"; mkdir -p "$H"
+    P="$(extract "$STD_PKG" "$BASE/pkg20")"; setup_or_die "$P" "$STD_PKG"
+    # No --no-vfx and no --accept-vfx-license: without a TTY the VFX runtime
+    # must be skipped, and the player installation must still succeed.
+    rc=$(run "$BASE/p20.log" VSR_LANG=en HOME="$H" -- \
+         bash -c 'exec "$0" "$@" </dev/null' "$P/install.sh")
+    [ "$rc" = 0 ] && ok "non-interactive no-TTY exit 0" || bad "non-interactive exit $rc"
+    grep -q 'VFX runtime skipped (non-interactive install without --accept-vfx-license)' \
+        "$BASE/p20.log" && ok "VFX skip explained" || bad "skip message missing"
+    grep -q 'VFX:❌' "$BASE/p20.log" && ok "VFX state ❌" || bad "VFX state"
+    grep -q 'not installed (VSR/FRUC/TrueHDR unavailable; install it from the app)' "$BASE/p20.log" \
+        && ok "VFX summary marks unavailable" || bad "VFX summary missing"
+    [ -f "$H/.local/lib/vsr-player/libmpv.so.2" ] && ok "player installed" || bad "player missing"
+    [ ! -e "$H/.local/lib/vsr-player/libNVCVImage.so" ] && ok "no VFX libraries installed" \
+        || bad "VFX libraries unexpectedly installed"
+    ;;
+
+pkg-vfx-download-fail)
+    need_pkg || exit 0
+    H="$BASE/h21"; rm -rf "$H"; mkdir -p "$H"
+    P="$(extract "$STD_PKG" "$BASE/pkg21")"; setup_or_die "$P" "$STD_PKG"
+    FAKE="$BASE/fakebin21"; rm -rf "$FAKE"; mkdir -p "$FAKE"
+    # Index lookup returns the pinned filename, but every actual download (-o)
+    # fails: exercises the --accept-vfx-license path and its optional-failure
+    # handling without transferring 0.4 GB.
+    cat > "$FAKE/curl" <<'EOF'
+#!/bin/sh
+case " $* " in
+    *" -o "*) exit 22 ;;
+    *) echo 'nvidia_vfx-0.2.1.0-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl' ;;
+esac
+EOF
+    chmod +x "$FAKE/curl"
+    rc=$(run "$BASE/p21.log" VSR_LANG=en HOME="$H" PATH="$FAKE:$PATH" -- \
+         bash -c 'exec "$0" "$@" </dev/null' "$P/install.sh" --accept-vfx-license)
+    [ "$rc" = 0 ] && ok "download failure still exits 0" || bad "download failure exit $rc"
+    grep -q 'VFX SDK unavailable: download failed' "$BASE/p21.log" \
+        && ok "download failure reported" || bad "download failure not reported"
+    grep -q 'NVIDIA VFX runtime was not installed' "$BASE/p21.log" \
+        && ok "failure message" || bad "failure message missing"
+    grep -q 'VFX:❌' "$BASE/p21.log" && ok "VFX state ❌" || bad "VFX state"
+    [ -f "$H/.local/lib/vsr-player/libmpv.so.2" ] && ok "player installed" || bad "player missing"
+    [ ! -e "$H/.local/lib/vsr-player/libNVCVImage.so" ] && ok "no VFX libraries installed" \
+        || bad "VFX libraries unexpectedly installed"
+    ;;
+
 full-then-standard)
     need_pkg || exit 0
     if [ -z "$FULL_PKG" ] || [ ! -f "$FULL_PKG" ]; then
@@ -176,7 +225,7 @@ dep-hints)
     grep -q 'FFmpeg majors are not interchangeable' <<<"$out" && ok "ffmpeg cross-major message" || bad "no ffmpeg cross-major message"
     grep -q 'this system provides libavcodec\.so\.' <<<"$out" && ok "names the installed major" || bad "installed major not named"
     grep -q 'sudo pacman -Syu ffmpeg' <<<"$out" && bad "suggested installing ffmpeg anyway" || ok "no useless package hint"
-    grep -q 'full tarball' <<<"$out" && ok "points at full/source" || bad "no full/source advice"
+    grep -q 'AppImage' <<<"$out" && ok "points at AppImage/source" || bad "no AppImage/source advice"
     ;;
 
 deps-guidance)
@@ -192,7 +241,7 @@ deps-guidance)
     [ "$rc" != 0 ] && ok "fails (rc=$rc)" || bad "bogus dep installed"
     grep -q 'dependency guidance:' "$BASE/p8.log" && ok "guidance printed" || bad "no guidance"
     grep -q 'unresolved: libvsr-does-not-exist.so.9' "$BASE/p8.log" && ok "names the bad soname" || bad "bad soname not named"
-    grep -q 'full tarball' "$BASE/p8.log" && ok "full/source advice" || bad "no advice"
+    grep -q 'AppImage' "$BASE/p8.log" && ok "AppImage/source advice" || bad "no advice"
     ;;
 
 ffmpeg-major)
@@ -221,14 +270,14 @@ compat-ffmpeg-guard)
     rc=$?
     [ "$rc" != 0 ] && ok "refuses (rc=$rc)" || bad "created a cross-major FFmpeg symlink"
     grep -q 'FFmpeg majors have separate symbol-version namespaces' <<<"$out" && ok "explains why" || bad "no explanation"
-    grep -q 'full tarball' <<<"$out" && ok "points at full/source" || bad "no full/source advice"
+    grep -q 'AppImage' <<<"$out" && ok "points at AppImage/source" || bad "no AppImage/source advice"
     [ -z "$(ls -A "$d/lib")" ] && ok "no symlink left behind" || bad "left $d/lib non-empty"
     ;;
 
 all)
     # 每个用例是独立进程（计数器各自归零），这里只做汇总退出码。
     rc_all=0
-    for c in pkg-fresh pkg-rerun pkg-upgrade-junk home-empty pkg-broken dev-novfx full-then-standard dep-hints deps-guidance ffmpeg-major compat-ffmpeg-guard; do
+    for c in pkg-fresh pkg-rerun pkg-upgrade-junk home-empty pkg-broken dev-novfx pkg-noninteractive pkg-vfx-download-fail full-then-standard dep-hints deps-guidance ffmpeg-major compat-ffmpeg-guard; do
         echo "== $c"
         "$0" "$c" || rc_all=1
     done

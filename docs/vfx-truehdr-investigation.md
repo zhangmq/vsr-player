@@ -1,5 +1,7 @@
 # VFX TrueHDR（SDR→HDR10）调研 · 2026-10-17
 
+> **实现状态**：TrueHDR 已实现；SDK 1.3.1 支持 RGB10A2 输入，默认关闭、可显式开启。§1–§7 中“只对 HDR 输出有意义”等早期前提已被取代，以现行代码与 `docs/vfx-sdk-1.3.1-upgrade-design.md` 为准。
+
 > **分支**：`investigate/vfx-truehdr`。**§1–§7 = 调研与离线测量（不改管线代码）；§8 = 第一轮实现**（2026-10-18 开发，开关默认关）。
 > **与既有文档的关系**（不重复，只补增量）：
 > - `docs/hdr-pipeline-investigation.md` §1–§2：TrueHDR 的方向/输入假设/参数/静图质量（8-bit 通路背景下的结论）。
@@ -7,7 +9,8 @@
 > - `docs/hdr-pipeline-investigation.md` §20–§22：HDR10 上屏已落地（声明 + 静态元数据 + OSD）。
 > - **本文补的是当时明确标"未测"的三件事**：① 视频吞吐（当时只有静图，pynvvfx 依赖 torch 无法复跑）；
 >   ② 真实视频帧（此前样本是老 JPEG 静图）；③ 在我们管线里的落位与预算核算。
-> 关闭该分支前，本条目的结论应合并进 `docs/hdr-pipeline-investigation.md`。
+> 本文已作为历史测量记录保留；实现后的当前结论见 `docs/hdr-pipeline-investigation.md`、
+> `docs/vfx-sdk-1.3.1-upgrade-design.md` 与现行代码。
 >
 > **2026-12-30 更新**：VFX SDK 1.3.1（nvidia-vfx 0.2.1.0）新增 TrueHDR RGB10A2 输入。
 > 项目现在对 10-bit SDR 直接送 RGB10A2/P32，旧 SDK 仍回退 RGBA8；8-bit YUV 源在
@@ -295,7 +298,7 @@ ITM 与 TrueHDR 自动择优；输入缓冲 wrap 优化；RIFE 后端的 k× 成
 | `src/mpv/meson.build`、`filters/user_filters.{c,h}` | 注册 `vf_truehdr` |
 | `src/client/PlayerViewModel.{h,cpp}` | 链串插 `@truehdr:truehdr:enable=no:luminance=<peak>`（vsr 与 vfg 之间；RIFE 链尾；**pre 序不插**并记一行）；`setUpconvert()` + `syncVfOptions()` 重放 |
 | `src/client/HdrOutput.{h,cpp}` | `ApplyHooks.updateUpconvert`；auto 策略新增"SDR 内容 × HDR 屏 × opt-in → Hdr10"格；上变换判定与显示能力解耦（§8.2，2026-10-18）+ `setUpconvertInChain()`（pre 序不插滤镜时同关）；`effectiveContentMeta()`（上变换时内容峰值 = Luminance）；OSD 内容标记 `content SDR → HDR10(Nnit[, manual])`；**首帧 reevaluate 改为排队到 GUI 线程** |
-| `src/client/MpvController.{h,cpp}` | `setHdrTarget` **幂等化**（见 8.8.4 的死锁） |
+| `src/client/MpvController.{h,cpp}` | `setHdrTarget` **幂等化** + 运行期目标切换异步化（见 8.8.4 的死锁） |
 | `src/client/main.cpp` | 钩子接线 + `truehdr-status:` 转发 stderr |
 
 **两处与方案不同的判断**（都有依据）：
@@ -351,10 +354,12 @@ VSR 16.6 + VFG 2.9 + TrueHDR ~5.5 ≈ 25 ms，仍有余量）。
      反复用相同值调用，判等后绝大多数退化为 no-op，死锁窗口消失（实测 3/3 恢复）；
   ② `installCapabilityProbe` 的首帧 `reevaluate("first-frame")` 从 `afterRendering`（渲染回调）
      **排队到 GUI 线程**再做（渲染回调只留只读探测）。
-- **仍存的残余风险（未修，留给下一轮）**：目标**真的需要切换**时（如 SDR→HDR10 运行期自动切换）
-  仍是同步属性写；若此时恰有 DR 图像在等，仍可能死锁。彻底的修法是改走**异步**属性写
-  （`mpv_command_async` 的 `set target-trc …`，mpv 会拷贝命令）或把目标更新搬到事件线程。
-  本次没在 SDR 面板上构造出"播放中切换"，故未验证；**面板切 HDR 后需专门测这一格**。
+- **后续修复（2027-01-01）**：`setHdrTarget` 的 `target-trc/target-prim` 改走
+  `mpv_set_property_async`（仍保留幂等判等），GUI 线程不再等 `mp_dispatch_lock`；
+  属性按入队顺序由 mpv 应用。验证：4K HDR HEVC Main10、软件解码、VSR/VFG 关闭的
+  20 秒片段上，固定版 O3 3/3、O0 2/2 均正常结束并输出 benchmark 汇总；此前同配置
+  O3 在同步写 `target-trc` 处挂起后被外部 SIGABRT 终止。benchmark 同时关闭
+  preview worker。HDR 真机面板上的颜色/首帧观感仍建议专门验收。
 
 ### 8.8.5 使用方式（本轮）
 

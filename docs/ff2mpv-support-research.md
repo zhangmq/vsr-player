@@ -1,5 +1,7 @@
 # ff2mpv 接入调研（vsr-player × ff2mpv-rust）
 
+> **状态**：已实现并随 v0.4.1 发布。§10（纯配置接入）后续取代了 §5–§7 的 wrapper 优先方案；§8 记录首轮实现。
+
 - 日期：2026-10-18（2026-10-20 收尾）
 - 分支：`investigate/ff2mpv-support`（基线 `3fee0af` / v0.4.0）→ 已合并 master（#33），随 **v0.4.1** 发布
 - 目标：搞清"浏览器里点 ff2mpv → 用 vsr-player 播放"缺什么，给出接入方案与改动点
@@ -16,7 +18,7 @@
    - **G3 `--playlist` 在 libmpv 里根本不存在**——它是 cplayer（命令行）专有选项，`mpv_set_option_string("playlist", …)` 返回 `-5 option not found`（探针 + mpv 源码双证），所以**必须应用侧实现**；这是唯一必须动 app 的地方；
    - ~~G4 stdout 无状态行~~ **不是缺口**：透传 `--terminal=yes` 后 stdout 就有 `AV: …` 与 `[ytdl_hook] ERROR: …`，与 wrapper 现有正则逐字匹配（实测，见 §3 #11），监控代码零改动。
 5. 次要但有影响的三个坑：正常播放路径下 CLI/URL 载入会**覆盖并保存**用户播放列表（实测 conf 从 `catlove_loop_470s.webm` 变成 `http://127.0.0.1:8931/`；**已定：保持现状**，应用本来就是"退出时保留上一次状态（含列表）"的模型）；**`--msg-level` 透传会被应用覆盖**（改不了日志级别）；**多开时后启动的实例抢走 `/tmp/vsr-player.sock`**。
-6. 定稿方案（D4）：**app 加 `--playlist=<file|->` + 多位置参数=播放列表（对齐 mpv）；wrapper 改 BIN、把 mpv 选项挪进 `--` 之后并加 `--terminal=yes`**。改动集中在 `Options.cpp` / `main.cpp`，不碰管线与 UI。"未知 `--xxx` 透传"**不做**——`-- <mpv-opt>` 本来就有支持，只是形式不同（见 §3.5）。**当前先不动代码**，改动点见 §6。
+6. 定稿方案（D4）：**app 加 `--playlist=<file|->` + 多位置参数=播放列表（对齐 mpv）；wrapper 改 BIN、把 mpv 选项挪进 `--` 之后并加 `--terminal=yes`**。改动集中在 `Options.cpp` / `main.cpp`，不碰管线与 UI。"未知 `--xxx` 透传"**不做**——`-- <mpv-opt>` 本来就有支持，只是形式不同（见 §3.5）。后续已实现，见 §8 与 §10。
 
 ## 1. ff2mpv 侧：调用契约（源码 + 本机实测）
 
@@ -27,7 +29,7 @@
 | 浏览器扩展 | Chrome 扩展 `ephjcajbkgplkjmelpglennepbpmdpjg` 6.0.0 | 取当前 tab/link 的 URL（以及 profiles 的 options）→ `sendNativeMessage("ff2mpv", {url, options})` |
 | native host | `/usr/bin/ff2mpv-rust` 1.1.7（pacman `ff2mpv-rust`） | 读 native message → 启动播放器 |
 | host manifest | `/usr/lib/mozilla/native-messaging-hosts/ff2mpv.json`（Chromium 系在 `/etc/chromium|/etc/opt/chrome/…`） | `path=/usr/bin/ff2mpv-rust`、`allowed_extensions=[ff2mpv@yossarian.net]` / `allowed_origins=[chrome-extension://ephjcajbkgplkjmelpglennepbpmdpjg/]` |
-| 配置 | `~/.config/ff2mpv-rust.json`（本机：`{"player_command": "/home/zmq/.local/bin/mpv-vsr-wrapper.py", "player_args": ["--"]}`） | 播放器命令与固定参数 |
+| 配置 | `~/.config/ff2mpv-rust.json`（本机：`{"player_command": "~/.local/bin/mpv-vsr-wrapper.py", "player_args": ["--"]}`） | 播放器命令与固定参数 |
 
 **启动逻辑**（`ff2mpv-rust` 1.1.7 `src/command.rs:76-99`、`src/config.rs:17-24`）
 
@@ -124,7 +126,7 @@ vsr-player <自有选项> -- --ytdl-raw-options=cookies=x.txt,no-playlist= \
 
 另外 `--` 之后的**多个非选项参数只有最后一个生效**（§3 #8）——这正是"本事 2"要修的。
 
-README 现状：只在"启动"那行举了 `-- --pause=yes` 一个例子，`-- <mpv-opt>` 没有写进命令行选项表；如果继续把它当正式用法，值得补一句。
+完整选项与 `--` 语义已在 `wiki/Usage*.md` 记录。
 
 ## 4. 差距清单（按优先级）
 
@@ -159,7 +161,7 @@ README 现状：只在"启动"那行举了 `-- --pause=yes` 一个例子，`-- <
 - 优点：一个进程、体验统一。
 - 缺点：把"浏览器专属"逻辑（Chrome cookie 提取、notify-send）塞进播放器，违背单一职责；且 ytdl_hook 已经能做单视频（含 playlist EDL）——重复造轮子。**不建议**。
 
-## 6. 改动点（D4 定稿：A1 + A2；A3/A4 不做；**当前先不动代码**）
+## 6. 改动点（D4 定稿：A1 + A2；A3/A4 不做；**后续已实现，见 §8**）
 
 1. `src/client/Options.{h,cpp}`
    - `std::string playlist;`（`--playlist=<f>` 与 `--playlist <f>`）。
@@ -200,7 +202,7 @@ README 现状：只在"启动"那行举了 `-- --pause=yes` 一个例子，`-- <
 | `src/client/Options.{h,cpp}` | `Options::Input{is_playlist,value}` + `inputs`（位置参数与 `--playlist` 按出现顺序登记）；`--playlist <f>` / `--playlist=<f>`；多位置参数不再报 `multiple video files`；benchmark 判据改成 `inputs.empty()`；用法串加 `[--playlist <file|->]` |
 | `src/client/main.cpp` | `expandInputs()`（m3u/纯文本、跳过空行与 `#`、去 CR、`-` = stdin 读到 EOF；文件打不开 → 报错退出 1）；`idleStart` 判据改 `inputs.empty()`；载入分支：列表非空 → 首条 `loadFile`（replace+播放）+ 其余 `appendFile`；显式给输入但列表为空 → 不载入也不恢复上次列表 |
 | `src/client/MpvController.{h,cpp}` | 新增 `appendFile()`（`loadfile <path> append`） |
-| `README.md` / `README_zh.md` | CLI 表加 `--playlist`、`--` 两行 + "位置参数即列表条目"说明 |
+| `wiki/Usage.md` / `wiki/Usage-zh.md` | CLI 表加 `--playlist`、`--` 两行 + "位置参数即列表条目"说明 |
 | `AGENTS.md` | 「启动与会话行为」加命令行输入语义；修正 `Exec=%f`/`%U` 那条过时结论 |
 
 **验收（本机实测）**
@@ -307,7 +309,7 @@ subprocess.run(["/usr/bin/ff2mpv-rust"], input=struct.pack("<I", len(data)) + da
 ```
 ff2mpv-rust rc = 0, reply = b'\x04\x00\x00\x00"ok"'          ← 浏览器侧会收到 ok
 $ pgrep -ax vsr-player
-76195 /home/zmq/projects/vsr-player/build/src/client/vsr-player -- http://127.0.0.1:8931/catlove_480p.webm
+76195 ~/projects/vsr-player/build/src/client/vsr-player -- http://127.0.0.1:8931/catlove_480p.webm
 $ grep -E '^(playlist|playlistCurrent)=' ~/.config/vsr-player/vsr-player.conf
 playlist=http://127.0.0.1:8931/catlove_480p.webm              ← 确实载入并播放（正常路径写设置）
 playlistCurrent=0
@@ -316,7 +318,7 @@ playlistCurrent=0
 **播放列表被覆盖**（测试前后 `~/.config/vsr-player/vsr-player.conf`，已恢复）
 
 ```
-before: playlist=/home/zmq/projects/vsr-player/input/catlove_loop_470s.webm   playlistCurrent=0
+before: playlist=~/projects/vsr-player/input/catlove_loop_470s.webm   playlistCurrent=0
 after : playlist=http://127.0.0.1:8931/                                      playlistCurrent=-1
 ```
 
@@ -417,7 +419,7 @@ ff2mpv 拼出的 argv：`vsr-player -- --ytdl-raw-options=… <URL>`。应用侧
 ### 10.5 复现
 
 ```bash
-URL='https://www.bilibili.com/list/ml279411643?spm_id_from=333.1387.0.0&oid=117340687765549&bvid=BV1umab62E1E'
+URL='<a multi-video playlist URL>'
 # yt-dlp 侧对照
 yt-dlp -J --flat-playlist --no-playlist  --cookies-from-browser chrome -- "$URL" | jq -r ._type  # video
 yt-dlp -J --flat-playlist --yes-playlist --cookies-from-browser chrome -- "$URL" | jq -r ._type  # playlist（39 条）

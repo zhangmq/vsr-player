@@ -1,0 +1,424 @@
+name: linux
+
+# Build the two public Linux packages in one disposable Arch Linux container.
+# There are only two triggers:
+#   * workflow_dispatch: manual test build of both packages
+#   * push of a v* tag on master: release build of both packages
+#
+# Both use the same Qt 6.12.1 official binary tree, which is why they can share
+# one build job/container.  There is no GPU on GitHub-hosted runners, so this
+# workflow only builds and runs the static packaging checks; playback and GPU
+# tests remain local.
+# A v* tag push also creates (or reuses) a draft GitHub Release for the tag and
+# uploads both packages.  Release notes can be edited in the draft; publishing
+# stays a manual step.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.1"
+  AQT_VERSION: "3.3.0"
+  QT_INSTALL_ROOT: /opt/qt-6.12.1
+  QT_PREFIX: /opt/qt-6.12.1/gcc_64
+  PKG_CONFIG_PATH: /opt/qt-6.12.1/gcc_64/lib/pkgconfig
+  CUDA_VERSION: "13.5.1-1"
+  CUDA_URL: "https://archive.archlinux.org/packages/c/cuda/cuda-13.5.1-1-x86_64.pkg.tar.zst"
+  CUDA_HOME: /opt/cuda
+  CUDA_DIR: /opt/cuda
+  LIBDVDREAD_URL: "https://archive.archlinux.org/packages/l/libdvdread/libdvdread-7.1.1-1-x86_64.pkg.tar.zst"
+  LIBDVDREAD_SHA256: "41d9fce076d8dc28d85cbad6327ef5997dc52c13494871e3c1a2bb0c01a4112a"
+  MPV_COMMIT: "b0841e8c4d156b8403dc1876c4cbd9011eb583f3"
+  MDI_FONT_URL: "https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/fonts/materialdesignicons-webfont.ttf"
+  MDI_LICENSE_URL: "https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/LICENSE"
+  MDI_FONT_SHA256: "61e8aba5a4e981fe22cf7c8e8bcdbea00476e75c62c37f01bf7ee33361d68428"
+  DEBLOAT_RELEASE_BASE: "https://github.com/pkgforge-dev/archlinux-pkgs-debloated/releases/download/continuous"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 150
+    steps:
+      # actions/checkout and the JavaScript actions need git in the container.
+      # Install it before checkout; the remaining dependencies come after the
+      # repo is available so the pacman cache can be keyed on this workflow.
+      - name: Install git for checkout
+        run: pacman -Syu --noconfirm --needed git
+
+      - uses: actions/checkout@v7
+        with:
+          # Needed for the release-tag-on-master ancestry check below.
+          fetch-depth: 0
+
+      - name: Verify release tag is on master
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin master
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "::error::release tag $GITHUB_REF_NAME points to a commit that is not on master"
+            exit 1
+          fi
+
+      - name: Cache pacman packages
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/pacman/pkg
+          key: pacman-${{ hashFiles('.github/workflows/linux.yml') }}
+          restore-keys: pacman-
+
+      - name: Install build dependencies
+        run: |
+          pacman -S --noconfirm --needed \
+            base-devel \
+            alsa-lib aom dav1d ffmpeg ffnvcodec-headers glslang \
+            intel-media-driver libass libavif libbluray libbs2b libcdio \
+            libcdio-paranoia libdisplay-info libdrm libdvdnav libdvdread \
+            libglvnd libgme libheif libjpeg-turbo libmodplug libmpcdec \
+            libmysofa libnfs libogg libopenmpt libpipewire libplacebo libpng \
+            libpulse librsvg libsixel libsndfile libsoxr libssh libva \
+            libvdpau libvorbis libvpx libwebp libx11 libxcb libxcomposite \
+            libxcursor libxdamage libxext libxfixes libxi libxinerama \
+            libxkbcommon libxkbcommon-x11 libxpresent libxrandr libxrender \
+            libxshmfence libxss libxtst libxxf86vm lua luajit mesa meson mujs \
+            ninja opus patchelf pipewire pipewire-jack pulseaudio-alsa python \
+            rubberband shaderc smbclient uchardet vim \
+            vulkan-headers vulkan-icd-loader vulkan-intel vulkan-radeon \
+            vulkan-virtio wayland wayland-protocols wayland-utils \
+            xcb-util xcb-util-cursor xcb-util-image xcb-util-renderutil \
+            xcb-util-wm \
+            ca-certificates curl git libarchive pkgconf zstd
+
+      - name: Verify no distribution Qt
+        run: |
+          if pacman -Qq | grep -E '^qt6-' >/dev/null; then
+            echo "::error::a distribution Qt package was installed; this workflow builds against the official Qt tree only"
+            pacman -Qq | grep '^qt6-' || true
+            exit 1
+          fi
+
+      # quick-sharun refuses libgallium linked against libLLVM.  The public
+      # pkgforge packages keep Arch's package names/versions but are built
+      # without LLVM; replace the stock Mesa/Vulkan drivers before packaging.
+      - name: Install LLVM-free Mesa and Vulkan drivers
+        run: |
+          set -euo pipefail
+          pkgs=(mesa vulkan-radeon vulkan-intel vulkan-virtio)
+          files=()
+          for pkg in "${pkgs[@]}"; do
+            file="/tmp/${pkg}-mini-x86_64.pkg.tar.zst"
+            curl -fsSL --retry 5 --retry-delay 3 \
+              "${DEBLOAT_RELEASE_BASE}/${pkg}-mini-x86_64.pkg.tar.zst" -o "$file"
+            files+=("$file")
+          done
+          pacman -U --noconfirm "${files[@]}"
+          rm -f "${files[@]}"
+          for f in /usr/lib/libgallium-*.so /usr/lib/libvulkan_*.so; do
+            [ -e "$f" ] || continue
+            if readelf -d "$f" 2>/dev/null | grep -E libLLVM >/dev/null; then
+              echo "::error::$f still links against libLLVM"
+              exit 1
+            fi
+          done
+
+      # mpv v0.42's DVDA code needs the 7.1.1 struct fields removed in 7.1.2.
+      - name: Pin libdvdread 7.1.1
+        run: |
+          set -euo pipefail
+          file=/tmp/libdvdread-7.1.1-1-x86_64.pkg.tar.zst
+          curl -fsSL --retry 5 --retry-delay 3 "$LIBDVDREAD_URL" -o "$file"
+          echo "$LIBDVDREAD_SHA256  $file" | sha256sum -c -
+          pacman -U --noconfirm "$file"
+          rm -f "$file"
+          pkg-config --modversion dvdread | grep -q '^7\.1\.1' || {
+            echo "::error::libdvdread is not 7.1.1 after pinning"
+            pkg-config --modversion dvdread || true
+            exit 1
+          }
+
+      - name: Cache official Qt
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: /opt/qt-6.12.1
+          key: qt-${{ env.QT_VERSION }}-aqt-${{ env.AQT_VERSION }}-linux-x86_64-v1
+
+      - name: Install official Qt if needed
+        run: |
+          set -euo pipefail
+          if [ -x "$QT_PREFIX/bin/qmake6" ] && \
+             [ "$("$QT_PREFIX/bin/qmake6" -query QT_VERSION)" = "$QT_VERSION" ]; then
+            echo "official Qt $QT_VERSION already present"
+            exit 0
+          fi
+          rm -rf "$QT_INSTALL_ROOT" /opt/aqt-venv
+          python -m venv /opt/aqt-venv
+          /opt/aqt-venv/bin/python -m pip install --disable-pip-version-check --no-cache-dir \
+            "aqtinstall==${AQT_VERSION}"
+          # aqt writes aqtinstall.log into the current directory.
+          (cd /tmp && /opt/aqt-venv/bin/aqt install-qt \
+            linux desktop "$QT_VERSION" linux_gcc_64 -O "$QT_INSTALL_ROOT")
+          ln -sfn "${QT_VERSION}/gcc_64" "$QT_INSTALL_ROOT/gcc_64"
+          rm -rf /opt/aqt-venv
+          test -x "$QT_PREFIX/bin/qmake6"
+          test "$("$QT_PREFIX/bin/qmake6" -query QT_VERSION)" = "$QT_VERSION"
+
+      - name: Activate official Qt toolchain
+        run: |
+          test -x "$QT_PREFIX/bin/qmake6"
+          echo "$QT_PREFIX/bin" >> "$GITHUB_PATH"
+
+      - name: Cache minimal CUDA toolkit
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: /opt/cuda
+          key: cuda-minimal-${{ env.CUDA_VERSION }}-x86_64-v1
+
+      # The Arch cuda package is large, while this build only needs the
+      # headers, NVRTC / CUDA runtime libraries and the NVIDIA licence files.
+      # Stream the package through bsdtar and keep only those paths.
+      - name: Install minimal CUDA if needed
+        run: |
+          set -euo pipefail
+          if [ -f /opt/cuda/include/cuda.h ] && \
+             [ -f /opt/cuda/lib64/libnvrtc.so.13 ] && \
+             [ -f /opt/cuda/lib64/libcudart.so.13 ] && \
+             compgen -G '/opt/cuda/lib64/libnvrtc-builtins.so.13.*' >/dev/null && \
+             [ -f /opt/cuda/EULA.txt ] && [ -f /opt/cuda/LICENSE ]; then
+            echo "minimal CUDA toolkit already present"
+            exit 0
+          fi
+          rm -rf /opt/cuda
+          mkdir -p /opt/cuda
+          curl -fsSL --retry 5 --retry-delay 5 "$CUDA_URL" \
+            | bsdtar -xf - -C /opt --strip-components=1 \
+                'opt/cuda/targets/x86_64-linux/include*' \
+                'opt/cuda/targets/x86_64-linux/lib/libnvrtc.so*' \
+                'opt/cuda/targets/x86_64-linux/lib/libnvrtc-builtins.so*' \
+                'opt/cuda/targets/x86_64-linux/lib/libcudart.so*' \
+                'opt/cuda/EULA.txt' 'opt/cuda/LICENSE'
+          ln -sfn targets/x86_64-linux/include /opt/cuda/include
+          ln -sfn targets/x86_64-linux/lib /opt/cuda/lib64
+          ln -sfn lib64 /opt/cuda/lib
+          for f in include/cuda.h include/nvrtc.h lib64/libcudart.so \
+                   lib64/libnvrtc.so lib64/libnvrtc.so.13 \
+                   EULA.txt LICENSE; do
+            test -e "/opt/cuda/$f" || {
+              echo "::error::missing CUDA asset: $f"
+              exit 1
+            }
+          done
+          # CUDA 13 ships libnvrtc-builtins.so.13.5* with no .so.13 symlink;
+          # the project's build scripts discover the versioned name themselves.
+          compgen -G '/opt/cuda/lib64/libnvrtc-builtins.so.13.*' >/dev/null || {
+            echo "::error::missing CUDA asset: libnvrtc-builtins.so.13.*"
+            exit 1
+          }
+
+      - name: Fetch third_party inputs
+        run: |
+          set -euo pipefail
+          rm -rf third_party/mpv
+          mkdir -p third_party/mpv third_party/material-icons
+          curl -fsSL --retry 5 --retry-delay 3 \
+            "https://github.com/mpv-player/mpv/archive/${MPV_COMMIT}.tar.gz" \
+            | tar -xz -C third_party/mpv --strip-components=1
+          curl -fsSL --retry 5 --retry-delay 3 \
+            "$MDI_FONT_URL" -o third_party/material-icons/materialdesignicons-webfont.ttf
+          echo "$MDI_FONT_SHA256  third_party/material-icons/materialdesignicons-webfont.ttf" \
+            | sha256sum -c -
+          curl -fsSL --retry 5 --retry-delay 3 \
+            "$MDI_LICENSE_URL" -o third_party/material-icons/LICENSE.txt
+          test -f third_party/mpv/meson.build
+          test -f third_party/mpv/include/mpv/client.h
+          test -f third_party/mpv/LICENSE.GPL
+
+      - name: Check build dependencies
+        run: ./scripts/check-deps.sh
+
+      - name: Build standalone package
+        run: ./scripts/build_release.sh --variant=standard
+
+      - name: Verify standalone package
+        run: |
+          set -euo pipefail
+          version="$(grep -oP "version: '\K[^']+" meson.build | head -n1)"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match project version $version"
+            exit 1
+          fi
+          tarball="$PWD/build/vsr-player-$version-linux-x86_64.tar.xz"
+          test -f "$tarball"
+          if tar -tJf "$tarball" | grep -E 'libQt6' >/dev/null; then
+            echo "::error::standalone package unexpectedly bundles Qt"
+            exit 1
+          fi
+          for f in build/release-staging/vsr-player build/release-staging/mpv-vsr \
+                   build/release-staging/lib/vsr-player/*.so*; do
+            [ -e "$f" ] || continue
+            if patchelf --print-rpath "$f" | grep -q '/opt/'; then
+              echo "::error::build-time /opt RUNPATH leaked into $f"
+              exit 1
+            fi
+            if readelf -n "$f" | grep -qE 'x86 ISA needed:.*x86-64-v[234]'; then
+              echo "::error::$f requires a newer x86-64 ISA"
+              exit 1
+            fi
+          done
+          (cd build && sha256sum "$(basename "$tarball")" > "$(basename "$tarball").sha256")
+          cat "build/$(basename "$tarball").sha256"
+
+      - name: Upload standalone package
+        uses: actions/upload-artifact@v7
+        with:
+          name: vsr-player-linux-standalone
+          path: |
+            build/vsr-player-*-linux-x86_64.tar.xz
+            build/vsr-player-*-linux-x86_64.tar.xz.sha256
+          retention-days: 14
+          if-no-files-found: error
+
+      # Reuse the standalone build: the AppImage script only differs in its
+      # packaging stage here.  A tag or manual dispatch produces both packages.
+      - name: Build AppImage
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        env:
+          MPV_BUILD_DIR: ${{ github.workspace }}/build/mpv-dist
+          CLIENT_BUILD_DIR: ${{ github.workspace }}/build/client-dist
+          SKIP_MPV_BUILD: "1"
+          SKIP_CLIENT_BUILD: "1"
+        run: ./scripts/build_appimage.sh
+
+      - name: Verify AppImage
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          if find build/appimage-anylinux/AppDir -name 'libLLVM*' -print -quit | grep -q .; then
+            echo "::error::the AppDir contains a libLLVM library"
+            exit 1
+          fi
+          mapfile -t images < <(find build -maxdepth 1 -type f -name 'vsr-player-*-anylinux-x86_64.AppImage' -print)
+          [ "${#images[@]}" -eq 1 ] || {
+            echo "::error::expected exactly one AppImage, found ${#images[@]}"
+            exit 1
+          }
+          image="${images[0]}"
+          (cd build && sha256sum "$(basename "$image")" > "$(basename "$image").sha256")
+          cat "build/$(basename "$image").sha256"
+
+      - name: Upload AppImage
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: vsr-player-linux-appimage
+          path: |
+            build/vsr-player-*-anylinux-x86_64.AppImage
+            build/vsr-player-*-anylinux-x86_64.AppImage.sha256
+          retention-days: 14
+          if-no-files-found: error
+
+  # Release-tag pushes create a draft GitHub Release for the tag (or reuse an
+  # existing draft) and upload the built packages.  The draft starts with
+  # empty notes, which are edited in GitHub before a human publishes it; the
+  # workflow never writes notes or publishes a Release.  A published Release
+  # for the tag is refused rather than modified.
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: pkg
+
+      - name: Create or update draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          mapfile -t files < <(find pkg -type f \
+            \( -name '*.tar.xz' -o -name '*.tar.xz.sha256' \
+               -o -name '*.AppImage' -o -name '*.AppImage.sha256' \) -print | sort)
+          [ "${#files[@]}" -eq 4 ] || {
+            echo "::error::expected 4 release files (2 packages + 2 checksums), found ${#files[@]}"
+            find pkg -type f
+            exit 1
+          }
+          tar="$(printf '%s\n' "${files[@]}" | grep -E '/vsr-player-[^/]+-linux-x86_64\.tar\.xz$' || true)"
+          image="$(printf '%s\n' "${files[@]}" | grep -E '/vsr-player-[^/]+-anylinux-x86_64\.AppImage$' || true)"
+          [ -n "$tar" ] && [ -n "$image" ] || {
+            echo "::error::missing standalone or AppImage artifact"
+            find pkg -type f
+            exit 1
+          }
+          got="$(basename "$tar" | sed -E 's/^vsr-player-(.*)-linux-x86_64\.tar\.xz$/\1/')"
+          if [ "$got" != "$version" ]; then
+            echo "::error::tag $tag does not match tarball version $got"
+            exit 1
+          fi
+          got_img="$(basename "$image" | sed -E 's/^vsr-player-(.*)-anylinux-x86_64\.AppImage$/\1/')"
+          if [ "$got_img" != "$version" ]; then
+            echo "::error::tag $tag does not match AppImage version $got_img"
+            exit 1
+          fi
+          mapfile -t releases < <(
+            gh api --paginate "repos/$GH_REPO/releases" \
+              --jq ".[] | select(.tag_name == \"$tag\") | [.id, .draft] | @tsv"
+          )
+          if [ "${#releases[@]}" -gt 1 ]; then
+            echo "::error::expected at most one Release for $tag, found ${#releases[@]}"
+            exit 1
+          fi
+          if [ "${#releases[@]}" -eq 1 ]; then
+            IFS=$'\t' read -r release_id is_draft <<< "${releases[0]}"
+            if [ "$is_draft" != "true" ]; then
+              echo "::error::Release $tag is already published; refusing to modify it"
+              exit 1
+            fi
+            echo "Reusing draft Release $tag (id $release_id)"
+          else
+            release_id="$(gh api -X POST "repos/$GH_REPO/releases" \
+              -f tag_name="$tag" -f name="$tag" -F draft=true \
+              --jq '.id')"
+            echo "Created draft Release $tag (id $release_id)"
+          fi
+          upload_asset() {
+            local file="$1" name asset_id asset_name
+            name="$(basename "$file")"
+            while IFS=$'\t' read -r asset_id asset_name; do
+              if [ "$asset_name" = "$name" ]; then
+                gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset_id" >/dev/null
+              fi
+            done < <(
+              gh api --paginate "repos/$GH_REPO/releases/$release_id/assets" \
+                --jq '.[] | [.id, .name] | @tsv'
+            )
+            gh api -X POST "repos/$GH_REPO/releases/$release_id/assets?name=$name" \
+              -H "Content-Type: application/octet-stream" \
+              --input "$file" >/dev/null
+          }
+          for file in "${files[@]}"; do
+            upload_asset "$file"
+          done

@@ -3,7 +3,7 @@
 #
 # 定位：不下载预编译包、直接在自己机器上构建——产出的二进制天然匹配本机
 # 系统库（Qt/FFmpeg/媒体栈），因此系统升级后只需重跑本脚本即可恢复。
-# 预编译包用户请用 GitHub Releases 的 tarball（standard / full 两个变体）。
+# 预编译包用户请用 GitHub Releases 的 standalone tarball 或 AppImage。
 #
 # 用法:
 #   ./scripts/build-from-source.sh              # 自检 → 构建 → 安装 → 记录快照
@@ -26,9 +26,10 @@
 #       Vulkan ≥ 1.4.309、Wayland ≥ 1.23、glslc、xxd、
 #       CUDA Toolkit（自动探测 CUDA_HOME/CUDA_PATH、/opt/cuda、/usr/local/cuda）+
 #       ffnvcodec ≥ 11.1.5.1（非 --no-rtx）、libplacebo ≥ 7.387.0（mpv v0.42.0 要求）；
-#       VFX SDK 运行时见 docs/third-party-setup.md；缺失时 install.sh 会先显示 NVIDIA
-#       许可提示并询问是否下载固定版本 0.2.1.0（约 0.6 GB，SHA-256 校验）。
-#       非交互安装用 --accept-vfx-license。
+#       VFX SDK 运行时见 docs/third-party-setup.md；VFX 是可选组件：install.sh 在
+#       缺失时会先显示 NVIDIA 许可提示并询问是否下载固定版本 0.2.1.0（约 0.6 GB，
+#       SHA-256 校验）；拒绝、跳过或失败都不影响播放器安装，之后可在应用内下载。
+#       非交互安装显式用 --accept-vfx-license 才会自动下载。
 #       TensorRT/trtexec 仅 rife 后端需要（构建 RIFE 引擎），vfg 不检查。
 set -euo pipefail
 
@@ -77,10 +78,12 @@ Prerequisites: meson, ninja, gcc/clang, Qt 6 dev + private headers (>= 6.11;
   Fedora: qt6-qtbase-private-devel), FFmpeg >= 6.1, Vulkan >= 1.4.309,
   Wayland >= 1.23, glslc, xxd, CUDA Toolkit (auto-detected via CUDA_HOME/CUDA_PATH,
   /opt/cuda, /usr/local/cuda) + ffnvcodec >= 11.1.5.1 (unless --no-rtx),
-  libplacebo >= 7.387.0. VFX runtime: see docs/third-party-setup-en.md; if missing,
-  install.sh shows NVIDIA's license notice and asks before downloading the pinned
-  nvidia-vfx 0.2.1.0 wheel (~0.6 GB, SHA-256 verified).
-  Unattended installs need --accept-vfx-license. TensorRT/trtexec is needed only
+  libplacebo >= 7.387.0. VFX runtime: see docs/third-party-setup-en.md. VFX is
+  optional: if missing, install.sh shows NVIDIA's license notice and asks before
+  downloading the pinned nvidia-vfx 0.2.1.0 wheel (~0.6 GB, SHA-256 verified).
+  Refusing, skipping, or a failed download does not fail the player install; the
+  runtime can be installed later from the app. Non-interactive installs download
+  it only with --accept-vfx-license. TensorRT/trtexec is needed only
   for the rife backend (engine build); vfg does not check for it.
   UI language: VSR_LANG=zh|en (default: system locale).
 EOF
@@ -158,20 +161,26 @@ LIBMPV="$MPV_TREE/_build/libmpv.so.2"
 echo "  ✅ $LIBMPV"
 
 step "$(ui_text "[3/5] 构建客户端（Qt6，fruc_backend=$FRUC_BACKEND）" "[3/5] Building client (Qt6, fruc_backend=$FRUC_BACKEND)")"
+# The client must link the libmpv tree this script built; --no-rtx uses
+# build/mpv-nortx, not the default build/mpv.
 if [ ! -f build/build.ninja ]; then
     ui_say "  meson 尚未配置——先 meson setup build -Dfruc_backend=$FRUC_BACKEND" "  meson is not configured — configuring with meson setup build -Dfruc_backend=$FRUC_BACKEND"
-    meson setup build -Dfruc_backend="$FRUC_BACKEND" || fail "$(ui_text "meson setup 失败（缺 Qt6/FFmpeg 开发包？见上方自检）" "meson setup failed (missing Qt6/FFmpeg development packages? see the self-check above)")"
+    meson setup build -Dfruc_backend="$FRUC_BACKEND" \
+        -Dmpv-build-dir="$MPV_TREE/_build" \
+        || fail "$(ui_text "meson setup 失败（缺 Qt6/FFmpeg 开发包？见上方自检）" "meson setup failed (missing Qt6/FFmpeg development packages? see the self-check above)")"
 else
     # 已配置过：meson setup 不会重跑，后端切换必须显式同步——否则 --fruc-backend
     # 静默无效（用户以为换了后端，实际仍是首次配置的值）。
     ui_say "  已配置过——同步后端: -Dfruc_backend=$FRUC_BACKEND" "  already configured — syncing backend: -Dfruc_backend=$FRUC_BACKEND"
-    if meson configure build -Dfruc_backend="$FRUC_BACKEND" >/dev/null 2>&1; then
+    if meson configure build -Dfruc_backend="$FRUC_BACKEND" \
+        -Dmpv-build-dir="$MPV_TREE/_build" >/dev/null 2>&1; then
         ui_say "  ✅ 后端已同步（meson configure build）" "  ✅ backend synced (meson configure build)"
     else
         # fruc_backend 是后加的选项：对"配置时还没有它"的旧 build 树，meson
         # configure 可能报 Unknown option——--reconfigure 让 meson 重读
         # meson.options 后再设值（其余选项保持原值）。
         meson setup --reconfigure build -Dfruc_backend="$FRUC_BACKEND" \
+            -Dmpv-build-dir="$MPV_TREE/_build" \
             || fail "$(ui_text "无法把 -Dfruc_backend=$FRUC_BACKEND 同步到已配置的 build/（见上方 meson 输出）" "could not sync -Dfruc_backend=$FRUC_BACKEND into the configured build/ (see the meson output above)")"
         ui_say "  ✅ 后端已同步（meson setup --reconfigure build）" "  ✅ backend synced (meson setup --reconfigure build)"
     fi

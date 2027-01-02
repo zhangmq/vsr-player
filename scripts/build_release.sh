@@ -27,7 +27,7 @@
 #   │   ├── libnvrtc/builtins/cudart.so.13   # 仅 full（standard 用系统 CUDA runtime）
 #   │   └── libnvinfer(+plugin).so.11        # 仅 rife：TRT 11.2.1.2（engine 版本绑定）
 #   ├── lib/                  # 仅 full：Qt6 库（插件 RUNPATH 期望 <prefix>/lib）
-#   ├── lib/qt6/plugins/      # 仅 full：platforms(wayland/xcb) + wayland-* + imageformats
+#   ├── lib/qt6/plugins/      # 仅 full：platforms(wayland/xcb/offscreen) + wayland-* + tls
 #   ├── lib/qt6/qml/          # 仅 full：QtQuick/QtQuick.Controls/Dialogs/Layouts/Shapes/QtQml
 #   ├── engines/rife_full_fp16.engine  # 仅 rife：ampere+ 跨架构（30/40/50 系通用）
 #   ├── fonts/  translations/  licenses/  data/  README.md
@@ -41,6 +41,24 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_ROOT"
 . "$PROJECT_ROOT/scripts/toolchain-paths.sh"
+
+# CI builds both public packages against the official Qt binary distribution.
+# A caller can point the standalone build at that tree with QT_PREFIX; prepend
+# its tools/pkg-config files so Meson does not pick up a different Qt.
+if [ -n "${QT_PREFIX:-}" ]; then
+    [ -x "$QT_PREFIX/bin/qmake6" ] || {
+        echo "❌ qmake6 not found under QT_PREFIX: $QT_PREFIX" >&2
+        exit 1
+    }
+    export PATH="$QT_PREFIX/bin:$PATH"
+    export PKG_CONFIG_PATH="$QT_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+fi
+
+# Official/custom Qt prefixes (for example the AppImage build's
+# /opt/qt-6.12.1) keep their libraries outside the distro's system
+# directories. Resolve the Qt libdir from qmake so the full-package
+# collector can find them without requiring a distro Qt install.
+QT_LIB_DIR="$(vsr_qt_query QT_INSTALL_LIBS || true)"
 
 CUDA_LIB_DIRS=()
 while IFS= read -r _cuda_lib_dir; do
@@ -161,6 +179,30 @@ for mod in libvsr-idle-wayland.so libvsr-color-feedback.so; do
     fi
 done
 
+# The official Qt tree normally lives under /opt in the build container.  The
+# standard package intentionally relies on the host's Qt, so a build-time /opt
+# RUNPATH must never reach the tarball.  Normalize the client and its dlopen
+# modules to the installed layout (the same value AppImage packing uses).
+if [ -n "${QT_PREFIX:-}" ]; then
+    command -v patchelf >/dev/null 2>&1 || {
+        echo "❌ patchelf is required to strip the official Qt RUNPATH" >&2
+        exit 1
+    }
+    for _f in "$STAGE/vsr-player" \
+              "$STAGE/lib/vsr-player/libvsr-idle-wayland.so" \
+              "$STAGE/lib/vsr-player/libvsr-color-feedback.so"; do
+        [ -e "$_f" ] || continue
+        patchelf --set-rpath "$DIST_RPATH" "$_f"
+    done
+fi
+while IFS= read -r -d '' _f; do
+    _rp="$(readelf -d "$_f" 2>/dev/null \
+           | sed -n 's/.*(R\(UN\)\?PATH).*\[\(.*\)\]/\2/p')"
+    case "$_rp" in
+        *"/opt/"*) echo "❌ build path leaked into RUNPATH: $_f" >&2; exit 1 ;;
+    esac
+done < <(find "$STAGE" -type f \( -name '*.so*' -o -perm -u+x \) -print0)
+
 # ── Qt 6.12.0 fixes (QTBUG-151831 fullscreen freeze, QTBUG-150279 close deadlock) ──
 # The patched libQt6Quick / libQt6Gui are built from 6.12.0 sources, so they only make
 # sense for a host Qt that is exactly 6.12.0: anything older is ABI-incompatible, and
@@ -187,6 +229,7 @@ sys_qt_version() {
 QT_FIX_LIB="${QT_QUICK_FIX_LIB:-$PROJECT_ROOT/build/qt-fix/libQt6Quick.so.6.12.0}"
 QT_GUI_FIX_LIB="${QT_GUI_FIX_LIB:-$PROJECT_ROOT/build/qt-fix/lib/libQt6Gui.so.6}"
 SYS_QT="$(sys_qt_version)"
+QT_FIX_BUNDLED=0
 if [ -n "$SYS_QT" ] && [ "$(printf '%s\n6.12.1\n' "$SYS_QT" | sort -V | head -1)" = "6.12.1" ]; then
     echo "  skip Qt fix libraries (host Qt $SYS_QT already contains QTBUG-151831/150279)"
 elif [ -f "$QT_FIX_LIB" ]; then
@@ -200,6 +243,7 @@ elif [ -f "$QT_FIX_LIB" ]; then
         echo "     Build instructions: build/qt-fix/README.md; set VSR_SKIP_QT_FIX=1 to opt out explicitly." >&2
         exit 1
     fi
+    QT_FIX_BUNDLED=1
 elif [ "${VSR_SKIP_QT_FIX:-0}" = "1" ]; then
     echo "  WARNING: VSR_SKIP_QT_FIX=1 -- Qt fix libraries omitted; this package still freezes on fullscreen with Qt 6.12.0"
 else
@@ -240,7 +284,7 @@ collect() { collect_to "$LIB" "$@"; }
 # （standard 不捆 FFmpeg，soname-compat 还可能把别的 major 软链进来）。没有这个
 # 文件，install.sh 的 FFmpeg-major 检查永远不触发（2026-11-29 审计发现）。
 FF_MAJOR="$(needed_of "$LIB/libmpv.so.2" \
-    | sed -n 's/^libavcodec\.so\.\([0-9][0-9]*\)$/\1/p' | head -1)"
+    | sed -n 's/^libavcodec\.so\.\([0-9][0-9]*\)$/\1/p' | head -1)" || true
 if [ -n "$FF_MAJOR" ]; then
     printf '%s\n' "$FF_MAJOR" > "$LIB/VSR-FFMPEG-MAJOR"
     echo "  ✓ VSR-FFMPEG-MAJOR = $FF_MAJOR"
@@ -287,7 +331,7 @@ else
     # standard 的系统依赖同样从 NEEDED 推导，构建日志里直接列出"这包要求系统有什么"，
 # 而不是写死一份可能过期的清单。
     SYS_DEPS="$(needed_of "$LIB/libmpv.so.2" \
-                | grep -E '^lib(av|sw|nvrtc|cudart)' | sort -u | tr '\n' ' ')"
+                | grep -E '^lib(av|sw|nvrtc|cudart)' | sort -u | tr '\n' ' ')" || true
     echo "  · standard：FFmpeg / CUDA 用系统提供 —— 要求系统提供: ${SYS_DEPS:-（无）}"
 fi
 # TensorRT 库只有 rife 后端需要（引擎反序列化）；vfg 包不收集 libnvinfer*。
@@ -327,11 +371,12 @@ fi
 #     passes api_ver to pl_log_create, which libplacebo treats as "historical,
 #     ignored currently" (/usr/include/libplacebo/log.h:69), so linking across
 #     versions is a silent ABI gamble rather than a clean error.
-#  2) libmujs: it has NO SONAME, so the link records the absolute path
-#     (/usr/lib/libmujs.so) in NEEDED (Debian: /usr/lib/x86_64-linux-gnu/),
-#     which breaks on any other distro layout. rewrite-needed.py rewrites that
-#     entry to a basename, so the library itself has to be carried.
-PLACEBO_SO="$(needed_of "$LIB/libmpv.so.2" | grep -E '^libplacebo\.so\.[0-9]+$' | head -1)"
+#  2) libmujs: older builds have NO SONAME, so the link records the absolute
+#     path (/usr/lib/libmujs.so) in NEEDED (Debian: /usr/lib/x86_64-linux-gnu/),
+#     which breaks on any other distro layout. Newer package builds carry a
+#     SONAME such as libmujs.so.3. Carry whichever name the actual NEEDED entry
+#     uses; rewrite-needed.py rewrites an absolute path to a bare filename.
+PLACEBO_SO="$(needed_of "$LIB/libmpv.so.2" | grep -E '^libplacebo\.so\.[0-9]+$' | head -1)" || true
 if [ "$VARIANT" = full ] && [ -n "$PLACEBO_SO" ]; then
     collect "$PLACEBO_SO" /usr/lib
     # libplacebo's shader compiler stack (glslang/shaderc) and the Dolby Vision
@@ -348,8 +393,14 @@ if [ "$VARIANT" = full ] && [ -n "$PLACEBO_SO" ]; then
         done
         [ "$added" -eq 0 ] && break
     done
-    collect libmujs.so /usr/lib
-    echo "  ✓ 小库（跨版本不可替换）: $PLACEBO_SO（含 shader 栈）+ libmujs.so"
+    MUJS_SO="$(needed_of "$LIB/libmpv.so.2" | grep -E '(^|/)libmujs\.so(\.[0-9]+)?$' | head -1)" || true
+    if [ -n "$MUJS_SO" ]; then
+        MUJS_SO="$(basename "$MUJS_SO")"
+        collect "$MUJS_SO" /usr/lib
+        echo "  ✓ 小库（跨版本不可替换）: $PLACEBO_SO（含 shader 栈）+ $MUJS_SO"
+    else
+        echo "  · mpv 未链接 libmujs（可选 JS 支持未启用）"
+    fi
 elif [ "$VARIANT" = full ]; then
     echo "  ⚠ libmpv 未链接 libplacebo？（预期必有）" >&2
 else
@@ -360,7 +411,7 @@ fi
 # on 2026-11-21 and made every installed package fail at the dynamic loader.
 # full carries it; standard declares it in deps.manifest and refuses to start
 # when the system no longer provides it.
-SNDIO_SO="$(needed_of "$LIB/libmpv.so.2" | grep -E '^libsndio\.so\.[0-9]+$' | head -1)"
+SNDIO_SO="$(needed_of "$LIB/libmpv.so.2" | grep -E '^libsndio\.so\.[0-9]+$' | head -1)" || true
 if [ "$VARIANT" = full ] && [ -n "$SNDIO_SO" ]; then
     collect "$SNDIO_SO" /usr/lib >/dev/null
     echo "  ✓ $SNDIO_SO（音频后端，SONAME 易变）"
@@ -371,16 +422,17 @@ fi
 # broke every installed standard and full package at the dynamic loader because
 # both relied on the system copy. Carry it in both variants and derive the
 # SONAME from NEEDED so the next bump is followed automatically.
-DISPLAY_INFO_SO="$(needed_of "$LIB/libmpv.so.2" | grep -E '^libdisplay-info\.so\.[0-9]+$' | head -1)"
+DISPLAY_INFO_SO="$(needed_of "$LIB/libmpv.so.2" | grep -E '^libdisplay-info\.so\.[0-9]+$' | head -1)" || true
 if [ -n "$DISPLAY_INFO_SO" ]; then
     collect "$DISPLAY_INFO_SO" /usr/lib >/dev/null
     echo "  ✓ $DISPLAY_INFO_SO（EDID 解析，两变体都携带）"
 fi
 
-# libmujs has no SONAME, so linking records the absolute /usr/lib/libmujs.so.
-# Rewrite that to a bare filename in both variants: full resolves the bundled
-# copy through the $ORIGIN RPATH, standard resolves the system copy through the
-# normal library search path. Do not pass --ffmpeg: FFmpeg/CUDA SONAMEs stay exact.
+# Older libmujs builds have no SONAME, so linking records the absolute
+# /usr/lib/libmujs.so. Rewrite that to a bare filename in both variants: full
+# resolves the bundled copy through the $ORIGIN RPATH, standard resolves the
+# system copy through the normal library search path. A soname-based NEEDED
+# entry is left untouched. Do not pass --ffmpeg: FFmpeg/CUDA SONAMEs stay exact.
 python3 scripts/rewrite-needed.py "$LIB/libmpv.so.2" "$STAGE/mpv-vsr"
 
 # 4c. full 变体：最小 Qt（镜像发行版布局，插件自带相对 RUNPATH 才能解析）
@@ -403,6 +455,18 @@ if [ "$VARIANT" = full ]; then
     for d in wayland-shell-integration wayland-decoration-client wayland-graphics-integration-client; do
         [ -d "$QT_PLUGINS_DIR/$d" ] && cp -a "$QT_PLUGINS_DIR/$d" "$STAGE/lib/qt6/plugins/"
     done
+    # QtNetwork TLS backend: the optional NVIDIA VFX download in the GUI uses
+    # HTTPS. The official Qt 6.12.1 tree ships the OpenSSL backend here; without
+    # it QSslSocket::supportsSsl() is false and the preflight correctly refuses
+    # to offer a download that cannot work.
+    if [ -f "$QT_PLUGINS_DIR/tls/libqopensslbackend.so" ]; then
+        mkdir -p "$STAGE/lib/qt6/plugins/tls"
+        cp -a "$QT_PLUGINS_DIR/tls/libqopensslbackend.so" "$STAGE/lib/qt6/plugins/tls/"
+    else
+        echo "  ❌ Qt TLS plugin not found: $QT_PLUGINS_DIR/tls/libqopensslbackend.so" >&2
+        echo "     the GUI VFX download needs QtNetwork HTTPS; install the Qt TLS plugin or set QT_PLUGINS_DIR." >&2
+        exit 1
+    fi
     # 不拷 imageformats：本项目 QML 不加载图片；Arch 该目录含 KDE kimg_* 插件，
     # 会拖入 libraw/libheif/libavif/libKF6Archive 等无关依赖。
     # QML 模块：QML import 清单（QtQuick / Controls / Dialogs / Layouts / Shapes / QtQml）
@@ -417,14 +481,14 @@ if [ "$VARIANT" = full ]; then
     rm -rf "$STAGE/lib/qt6/qml/QtQuick/Pdf" "$STAGE/lib/qt6/qml/QtQuick/VirtualKeyboard"
     # Qt 库：直接链接的 + 运行时才加载的（插件/QML 模块 NEEDED，迭代补齐）
     for f in $(needed_of "$STAGE/vsr-player" | grep '^libQt6' || true); do
-        collect_to "$STAGE/lib" "$f" /usr/lib
+        collect_to "$STAGE/lib" "$f" /usr/lib "$QT_LIB_DIR"
     done
     for _ in 1 2 3 4; do
         added=0
         while read -r dep; do
             [ -n "$dep" ] || continue
             [ -e "$STAGE/lib/$dep" ] && continue
-            collect_to "$STAGE/lib" "$dep" /usr/lib >/dev/null && added=$((added+1))
+            collect_to "$STAGE/lib" "$dep" /usr/lib "$QT_LIB_DIR" >/dev/null && added=$((added+1))
         done < <(find "$STAGE/lib" -name '*.so*' -type f -exec readelf -d {} \; 2>/dev/null \
                  | sed -n 's/.*(NEEDED).*\[\(lib\(Qt6\|LayerShellQt\)[^]]*\)\]/\1/p' | sort -u)
         [ "$added" -eq 0 ] && break
@@ -457,6 +521,30 @@ if [ "$VARIANT" = standard ]; then
     ALLOW+='|libQt6'
     ALLOW+='|libavcodec|libavformat|libavutil|libavfilter|libavdevice|libswscale|libswresample'
     ALLOW+='|libnvrtc|libcudart'
+fi
+
+# full: distro FFmpeg/media libraries can carry optional dependencies that are
+# not linked by the host's usual desktop set (Ubuntu 24.04's libavfilter links
+# libpostproc, libpocketsphinx, libsphinxbase and liblilv; libbluray links
+# libudfread). Collect any non-whitelisted NEEDED entries into lib/vsr-player
+# and iterate so the full package is actually self-contained instead of failing
+# the closure check later.
+if [ "$VARIANT" = full ]; then
+    for _ in 1 2 3 4 5 6; do
+        added=0
+        while IFS= read -r dep; do
+            [ -n "$dep" ] || continue
+            base="$(basename "$dep")"
+            [ -e "$LIB/$base" ] && continue
+            [ -e "$STAGE/lib/$base" ] && continue
+            printf '%s' "$base" | grep -qE "^($ALLOW)" && continue
+            if collect_to "$LIB" "$base" /usr/lib >/dev/null; then
+                echo "  ✓ $base（full 闭包）"
+                added=$((added + 1))
+            fi
+        done < <(for b in "$LIB"/*.so*; do needed_of "$b"; done | sort -u)
+        [ "$added" -eq 0 ] && break
+    done
 fi
 
 validate_closure() {
@@ -518,39 +606,27 @@ cp "$CLIENT_DIST/src/client/"*.qm "$STAGE/translations/"
 
 # ── 6. 许可 + README + tarball ──────────────────────────────────────
 echo "--- [6/6] licenses + tarball ---"
-# NVIDIA 许可文本（随软件分发的许可要求）；来源：nvidia-vfx wheel 内附
-#（PyPI 官方包）。本地 pip 缓存缺失时跳过（README 引用官方 URL）。
-WHEEL="$(find "$HOME/.cache/pip" -name "nvidia_vfx*.whl" 2>/dev/null | head -1)"
-if [ -n "$WHEEL" ]; then
-    # 流式提取许可文件（unzip -l 列名 + -p 提取；不解压 wheel 本体）
-    mkdir -p "$STAGE/licenses"
-    unzip -l "$WHEEL" | awk '/licenses\/packaging\/.*\.(pdf|md|txt)$/ {print $4}' | while read -r f; do
-        [ -n "$f" ] || continue
-        unzip -p "$WHEEL" "$f" > "$STAGE/licenses/$(basename "$f")"
-    done
-    if [ "$(ls "$STAGE/licenses" | wc -l)" -gt 0 ]; then
-        echo "  ✓ NVIDIA SLA (from nvidia-vfx wheel)"
-    else
-        rmdir "$STAGE/licenses"
-        echo "  ⚠ wheel 中未找到许可文件"
-    fi
-else
-    echo "  ⚠ nvidia-vfx wheel not in pip cache — licenses/ 缺 SLA 文本（README 有链接）"
-fi
+# The NVIDIA VFX runtime is not part of the release package.  The user
+# downloads NVIDIA's wheel directly, and that wheel carries its own license
+# files; do not copy those files into the app tarball.
 
-# Qt runtime licenses plus the "libQt6Quick/libQt6Gui in this package are modified"
-# notice (LGPL compliance: ship the license texts, state the modification and tell
-# users how to obtain the corresponding source -- patches in docs/patches/, rebuild
-# steps in build/qt-fix/). Runs unconditionally: any package that ships a Qt library
-# (standard: the fix libraries; full: the whole Qt) must include it.
+# Qt runtime licenses. The modification notice is only shipped when this package
+# actually contains the patched libQt6Quick/libQt6Gui (host Qt 6.12.0); CI builds
+# with Qt 6.12.1 do not bundle them. LGPL compliance: ship the license texts,
+# state the modification and tell users how to obtain the source only when a
+# modified Qt library is present.
 if [ -f "$PROJECT_ROOT/licenses/LGPL-3.0-only.txt" ]; then
     mkdir -p "$STAGE/licenses"
     # LGPLv3 section 4(b): both the GPL-3.0 and the LGPL-3.0 texts are required
     # (LGPLv3 is an additional permission on top of GPLv3).
     cp "$PROJECT_ROOT/licenses/LGPL-3.0-only.txt" "$STAGE/licenses/"
     cp "$PROJECT_ROOT/licenses/GPL-3.0-only.txt" "$STAGE/licenses/" 2>/dev/null || true
-    cp "$PROJECT_ROOT/licenses/QT-MODIFICATION-NOTICE.md" "$STAGE/licenses/" 2>/dev/null || true
-    echo "  ok Qt licenses (LGPL-3.0 + GPL-3.0) + modification notice -> licenses/"
+    if [ "$QT_FIX_BUNDLED" = 1 ]; then
+        cp "$PROJECT_ROOT/licenses/QT-MODIFICATION-NOTICE.md" "$STAGE/licenses/" 2>/dev/null || true
+        echo "  ok Qt licenses (LGPL-3.0 + GPL-3.0) + modification notice -> licenses/"
+    else
+        echo "  ok Qt licenses (LGPL-3.0 + GPL-3.0) -> licenses/ (no modified Qt bundled)"
+    fi
 fi
 cat > "$STAGE/README.md" << 'EOR'
 # vsr-player vVERSION_PLACEHOLDER
@@ -567,13 +643,16 @@ DEPS_PLACEHOLDER
 ```
 安装到 ~/.local（bin + lib/vsr-player），不修改任何系统配置。
 
-## VFX SDK（超分引擎，首次安装需下载）
-tarball 不含 VFX SDK（NVIDIA SLA 限制再分发）。install.sh 检测缺失时
-从 NVIDIA 官方索引 pypi.nvidia.com 下载固定版本 0.2.1.0（SDK 1.3.1.0）的
-manylinux wheel，校验 SHA-256 后提取（或手动下载后重跑脚本）：
+## VFX SDK（可选；超分引擎）
+tarball 不含 VFX SDK（NVIDIA SLA 限制再分发）。install.sh 检测缺失时会先提示
+NVIDIA 条款并询问；同意后从 NVIDIA 官方索引 pypi.nvidia.com 下载固定版本
+0.2.1.0（SDK 1.3.1.0）的 manylinux wheel，校验 SHA-256 后提取（或手动下载后
+重跑脚本）。VFX 是可选组件：拒绝、跳过或下载失败不影响播放器安装，之后可在
+应用启动时或 VFX 面板中下载（同一 NVIDIA 来源；需要兼容的 GPU/驱动与系统 CA）。
+非交互安装仅在显式传 `--accept-vfx-license` 时自动下载：
 - 官方来源: https://pypi.nvidia.com/nvidia-vfx/（manylinux wheel；pypi.org 只有占位 sdist）
 - 固定版本 / SHA-256: 0.2.1.0 / ade6f9191d43cf9d94d9e950cc11e38c3a790788f85b4565df8ceb578baf37e8
-- 许可: NVIDIA Software License Agreement（licenses/，下载前脚本会提示）
+- 许可: NVIDIA Software License Agreement（随 NVIDIA 的 wheel 提供；下载前安装器会提示）
 - 已有 VFX 运行时不会被自动替换；需要升级时请按文档手动替换。
 
 FRUC_SECTION_PLACEHOLDER
@@ -616,7 +695,7 @@ else
     DEPS_TEXT='- NVIDIA 显卡 + 驱动（`libcuda.so.1`）
 - 系统 Qt ≥ 6.12（GUI 版；`mpv-vsr` 命令行版不需要）
 - 系统 FFmpeg（soname 需与本包一致：libavcodec.so.63 等）——本包不捆绑；FFmpeg 不同 major
-  之间不可互换（每个 major 有独立符号版本），对不上请改用 full 变体或源码构建
+  之间不可互换（每个 major 有独立符号版本），对不上请改用 AppImage 或源码构建
 - 系统 CUDA runtime（libnvrtc.so.13 + libnvrtc-builtins + libcudart.so.13）
   ——本包不捆绑（需 CUDA Toolkit 或同 soname 运行时）'
 fi
@@ -693,7 +772,13 @@ gen_deps_manifest() {
         echo "# standard: every entry must resolve on the target system, otherwise install.sh fails."
         for son in $(printf '%s\n' "${!need[@]}" | sort); do
             k="$(printf '%s\n' ${need[$son]} | sort -u | tr '\n' ',' | sed 's/,$//')"
-            echo "$son $k ${path_of[$son]:-unknown}"
+            p="${path_of[$son]:-}"
+            # The official Qt used by CI is not registered with ldconfig.  Keep
+            # its build-time path informative instead of writing "unknown".
+            if [ -z "$p" ] && [ -n "${QT_LIB_DIR:-}" ] && [ -e "$QT_LIB_DIR/$son" ]; then
+                p="$QT_LIB_DIR/$son"
+            fi
+            echo "$son $k ${p:-unknown}"
         done
     } > "$out"
     echo "  ✓ 依赖清单: $(grep -vc '^#' "$out") 项 → lib/vsr-player/deps.manifest"
@@ -701,7 +786,7 @@ gen_deps_manifest() {
 gen_deps_manifest
 
 # 组件版本表（发版必备：full 列自带清单，standard 列系统要求）
-bash scripts/gen-components.sh "$STAGE" "$VARIANT"
+QT_LIB_DIR="$QT_LIB_DIR" bash scripts/gen-components.sh "$STAGE" "$VARIANT"
 
 tar -C "$PROJECT_ROOT/build" -cJf "$TARBALL" "$STAGE_BASE" \
     --transform "s/$STAGE_BASE/$PKG_NAME/"

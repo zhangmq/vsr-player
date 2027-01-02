@@ -83,8 +83,20 @@ bool VulkanContext::init() {
     // 防御：loader 不支持时**不能**让 vkCreateInstance 失败（老驱动/loader 上
     // 只是没有 HDR 能力），故先枚举可用性再决定是否加入。
     static const char *kSwapchainColorSpaceExt = "VK_EXT_swapchain_colorspace";
-    std::vector<const char *> instExts = { VK_KHR_SURFACE_EXTENSION_NAME,
-                                           "VK_KHR_wayland_surface" };
+    // Define a graphics surface on the platform Qt will actually use. Wayland is
+    // the primary target, but the AppImage also ships the xcb plugin; Xvfb /
+    // Xwayland testing and X11 desktops select it. Enable only extensions the
+    // loader exposes so an X11-only or Wayland-only host can still start.
+    std::vector<const char *> instExts = { VK_KHR_SURFACE_EXTENSION_NAME };
+    for (const char *ext : { "VK_KHR_wayland_surface", "VK_KHR_xcb_surface",
+                             "VK_KHR_xlib_surface" }) {
+        if (instance_extension_available(ext)) {
+            instExts.push_back(ext);
+            MLOG_INFO("instance ext %s enabled", ext);
+        } else {
+            MLOG_INFO("instance ext %s NOT available", ext);
+        }
+    }
     if (instance_extension_available(kSwapchainColorSpaceExt)) {
         instExts.push_back(kSwapchainColorSpaceExt);
         swapchainColorspaceExt_ = true;
