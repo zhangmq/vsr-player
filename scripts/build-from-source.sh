@@ -161,20 +161,26 @@ LIBMPV="$MPV_TREE/_build/libmpv.so.2"
 echo "  ✅ $LIBMPV"
 
 step "$(ui_text "[3/5] 构建客户端（Qt6，fruc_backend=$FRUC_BACKEND）" "[3/5] Building client (Qt6, fruc_backend=$FRUC_BACKEND)")"
+# The client must link the libmpv tree this script built; --no-rtx uses
+# build/mpv-nortx, not the default build/mpv.
 if [ ! -f build/build.ninja ]; then
     ui_say "  meson 尚未配置——先 meson setup build -Dfruc_backend=$FRUC_BACKEND" "  meson is not configured — configuring with meson setup build -Dfruc_backend=$FRUC_BACKEND"
-    meson setup build -Dfruc_backend="$FRUC_BACKEND" || fail "$(ui_text "meson setup 失败（缺 Qt6/FFmpeg 开发包？见上方自检）" "meson setup failed (missing Qt6/FFmpeg development packages? see the self-check above)")"
+    meson setup build -Dfruc_backend="$FRUC_BACKEND" \
+        -Dmpv-build-dir="$MPV_TREE/_build" \
+        || fail "$(ui_text "meson setup 失败（缺 Qt6/FFmpeg 开发包？见上方自检）" "meson setup failed (missing Qt6/FFmpeg development packages? see the self-check above)")"
 else
     # 已配置过：meson setup 不会重跑，后端切换必须显式同步——否则 --fruc-backend
     # 静默无效（用户以为换了后端，实际仍是首次配置的值）。
     ui_say "  已配置过——同步后端: -Dfruc_backend=$FRUC_BACKEND" "  already configured — syncing backend: -Dfruc_backend=$FRUC_BACKEND"
-    if meson configure build -Dfruc_backend="$FRUC_BACKEND" >/dev/null 2>&1; then
+    if meson configure build -Dfruc_backend="$FRUC_BACKEND" \
+        -Dmpv-build-dir="$MPV_TREE/_build" >/dev/null 2>&1; then
         ui_say "  ✅ 后端已同步（meson configure build）" "  ✅ backend synced (meson configure build)"
     else
         # fruc_backend 是后加的选项：对"配置时还没有它"的旧 build 树，meson
         # configure 可能报 Unknown option——--reconfigure 让 meson 重读
         # meson.options 后再设值（其余选项保持原值）。
         meson setup --reconfigure build -Dfruc_backend="$FRUC_BACKEND" \
+            -Dmpv-build-dir="$MPV_TREE/_build" \
             || fail "$(ui_text "无法把 -Dfruc_backend=$FRUC_BACKEND 同步到已配置的 build/（见上方 meson 输出）" "could not sync -Dfruc_backend=$FRUC_BACKEND into the configured build/ (see the meson output above)")"
         ui_say "  ✅ 后端已同步（meson setup --reconfigure build）" "  ✅ backend synced (meson setup --reconfigure build)"
     fi
