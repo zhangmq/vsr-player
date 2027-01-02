@@ -116,6 +116,7 @@ QT_LIBS=(
     libQt6OpenGL.so.6 libQt6QmlDesignSupport.so.6 libQt6QmlLocalStorage.so.6
     libQt6QmlMeta.so.6 libQt6QmlModels.so.6 libQt6Qml.so.6
     libQt6QmlWorkerScript.so.6 libQt6QmlXmlListModel.so.6
+    libQt6LabsFolderListModel.so.6
     libQt6QuickControls2Basic.so.6 libQt6QuickControls2BasicStyleImpl.so.6
     libQt6QuickControls2FluentWinUI3.so.6 libQt6QuickControls2FluentWinUI3StyleImpl.so.6
     libQt6QuickControls2Fusion.so.6 libQt6QuickControls2FusionStyleImpl.so.6
@@ -137,9 +138,10 @@ for _lib in "${QT_LIBS[@]}"; do
 done
 for _p in "plugins/platforms/libqwayland.so" "plugins/platforms/libqxcb.so" \
           "plugins/platforms/libqoffscreen.so" "plugins/tls/libqopensslbackend.so" \
+          "plugins/platformthemes/libqxdgdesktopportal.so" \
           "plugins/wayland-shell-integration" "plugins/wayland-decoration-client" \
           "plugins/wayland-graphics-integration-client" \
-          "qml/QtQuick" "qml/QtQml"; do
+          "qml/QtQuick" "qml/QtQml" "qml/Qt/labs/folderlistmodel"; do
     [ -e "$QT_PREFIX/$_p" ] || fail "missing Qt runtime asset: $QT_PREFIX/$_p"
 done
 
@@ -254,6 +256,8 @@ for _d in wayland-shell-integration wayland-decoration-client wayland-graphics-i
 done
 cp -Lf "$QT_PREFIX/plugins/tls/libqopensslbackend.so" /usr/lib/qt6/plugins/tls/libqopensslbackend.so
 cp -a "$QT_PREFIX/qml/QtQuick" "$QT_PREFIX/qml/QtQml" /usr/lib/qt6/qml/
+mkdir -p /usr/lib/qt6/qml/Qt/labs
+cp -a "$QT_PREFIX/qml/Qt/labs/folderlistmodel" /usr/lib/qt6/qml/Qt/labs/
 # Unused modules that pull extra Qt libraries (and one GPLv3-only module).
 rm -rf /usr/lib/qt6/qml/QtQuick/Pdf /usr/lib/qt6/qml/QtQuick/VirtualKeyboard
 
@@ -362,6 +366,24 @@ note "Deploying the AppDir with quick-sharun"
     /usr/lib/libnvrtc.so.13 "/usr/lib/$CUDA_BUILTINS" /usr/lib/libcudart.so.13 \
     /usr/share/vsr-player /usr/share/doc/vsr-player \
     2>&1 | tee "$BUILD_DIR/quick-sharun.log"
+
+# QtQuick.Dialogs uses the platform theme for native file dialogs.  The host's
+# KDE theme is not part of the official Qt bundle, so ship Qt's portal theme and
+# select it explicitly; KDE and GNOME then show their real file choosers through
+# xdg-desktop-portal.  The Qt.labs.folderlistmodel module above remains only as
+# a fallback for desktops without a portal.
+install -d "$APPDIR/lib/qt6/plugins/platformthemes"
+install -m755 "$QT_PREFIX/plugins/platformthemes/libqxdgdesktopportal.so" \
+    "$APPDIR/lib/qt6/plugins/platformthemes/libqxdgdesktopportal.so"
+grep -qxF 'QT_QPA_PLATFORMTHEME=xdgdesktopportal' "$APPDIR/.env" 2>/dev/null || \
+    printf 'QT_QPA_PLATFORMTHEME=xdgdesktopportal\n' >> "$APPDIR/.env"
+
+# mpv's API requires LC_NUMERIC=C.  The GUI sets it in-process, but the bundled
+# mpv-vsr CLI (also used for the AI prewarm child) starts in the user's locale,
+# and a bundled library can call setlocale(LC_ALL, "") before mpv_create().
+# Export it through sharun's .env so AppRun and every child process get it.
+grep -qxF 'LC_NUMERIC=C' "$APPDIR/.env" 2>/dev/null || \
+    printf 'LC_NUMERIC=C\n' >> "$APPDIR/.env"
 
 # App-specific data/search paths that are fixed after quick-sharun has laid
 # out the AppDir.  The Qt plugins/QML use relative RPATHs through qt6/lib.

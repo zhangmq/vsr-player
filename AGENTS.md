@@ -299,7 +299,13 @@ NVDEC 硬解和软解上传后走同一条链。
   NVIDIA 驱动/VFX；宿主只保留内核/固件、NVIDIA 驱动、桌面/音频服务、系统 CA。硬依赖硬件
   Vulkan 1.4，**不做软件 Vulkan/llvmpipe 回退**。`scripts/appimage-check.py` 检查 NEEDED 闭包、
   glibc 组件、NVIDIA/VFX 库缺失和 ISA 基线；构建容器需要官方 Qt、CUDA 13.5.1、libdvdread
-  7.1.1、无 LLVM 的 Mesa（具体以 workflow/脚本为准）。
+  7.1.1、无 LLVM 的 Mesa（具体以 workflow/脚本为准）。`AppDir/.env` 必须导出
+  `LC_NUMERIC=C`（mpv 库要求；GUI 进程内会设，但 `mpv-vsr` CLI 和预热子进程靠环境继承）。
+  **系统文件选择器**：`QtQuick.Dialogs` 在 Linux 通过平台主题取 native helper；AppImage
+  必须带官方 Qt 的 `plugins/platformthemes/libqxdgdesktopportal.so` 并设
+  `QT_QPA_PLATFORMTHEME=xdgdesktopportal`，KDE/GNOME 才会走 xdg-desktop-portal 的系统选择器
+  （见 `appimage-check.py`）。`Qt.labs.folderlistmodel` + `libQt6LabsFolderListModel.so.6`
+  仅作无 portal 桌面的 Qt Quick fallback，不要把它当作系统选择器方案。
 - **Qt 6.12.0 补丁**：只有宿主 Qt 恰为 6.12.0 时才把打过补丁的 `libQt6Quick`/`libQt6Gui`
   放进 standalone；Qt ≥ 6.12.1 跳过。只有实际捆绑修改库时才把
   `licenses/QT-MODIFICATION-NOTICE.md` 放进包。

@@ -420,12 +420,14 @@ int main(int argc, char *argv[]) {
     // 原生文件/文件夹对话框：XDG desktop portal（系统文件管理器）。
     // 必须在 QGuiApplication 构造前设置；无 portal 环境时回退 Qt 自绘。
     qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
-    QGuiApplication app(argc, argv);
     // 桌面集成：Wayland app_id / X11 WM_CLASS 钉成 "vsr-player"，与安装的
     // ~/.local/share/applications/vsr-player.desktop 同名（Qt 的
     // StartupWMClass 匹配规则）→ 任务栏图标/分组、启动器关联才对得上。
-    // 须在建窗口前设置。默认值取可执行文件名，钉死可避免改名/软链启动时失配。
+    // 必须在构造 QGuiApplication 前设置：xdgdesktopportal 主题会在构造期间
+    // 用它向 host portal 注册；之后设置会报连接已绑定 app ID。默认值取可
+    // 执行文件名，钉死可避免改名/软链启动时失配。
     QGuiApplication::setDesktopFileName(QStringLiteral("vsr-player"));
+    QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationVersion(QString::fromLatin1(VSR_VERSION));
     setlocale(LC_NUMERIC, "C");
     QVulkanInstance qtVi; qtVi.setVkInstance(vk.instance()); qtVi.create();

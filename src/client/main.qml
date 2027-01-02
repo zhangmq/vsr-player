@@ -164,7 +164,7 @@ Item {
             hoverEnabled: true
             /// 键盘打开右键菜单时没有鼠标位置——用这里记录的最后位置，
             /// 没记录过就开在窗口中间。
-            onPositionChanged: { lastMenuPos = Qt.point(mouse.x, mouse.y) }
+            onPositionChanged: function(mouse) { lastMenuPos = Qt.point(mouse.x, mouse.y) }
             // 3D presentation（主窗口在眼镜屏）不响应右键；此时 UI 在 control 窗口。
             enabled: controlMode || !stereo.active
             onClicked: function(mouse) {

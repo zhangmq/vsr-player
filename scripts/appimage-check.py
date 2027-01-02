@@ -14,7 +14,12 @@ This script inspects the deployed AppDir without executing the application:
 * no NVIDIA driver or NVIDIA VFX runtime library that has to come from the host
   (or from the app-managed VFX runtime) may be bundled;
 * no bundled ELF may declare a hard x86-64-v2/v3/v4 ISA requirement, so the
-  image stays usable on baseline x86-64 CPUs.
+  image stays usable on baseline x86-64 CPUs;
+* `.env` exports LC_NUMERIC=C for the bundled mpv CLI (mpv requires it);
+* the xdg-desktop-portal platform theme is bundled and selected (.env), so Qt
+  Quick Dialogs use the desktop's native file/folder chooser;
+* the Qt.labs.folderlistmodel QML module required by Qt Quick FileDialog and
+  FolderDialog is present as the non-portal fallback.
 
 Exit status is non-zero when any check fails.
 """
@@ -47,6 +52,15 @@ REQUIRED_NAMES = (
     "libnss_dns.so.2",
     "libstdc++.so.6",
     "libgcc_s.so.1",
+)
+
+REQUIRED_QML_FILES = (
+    "lib/qt6/qml/Qt/labs/folderlistmodel/qmldir",
+    "lib/qt6/qml/Qt/labs/folderlistmodel/libqmlfolderlistmodelplugin.so",
+)
+
+REQUIRED_NATIVE_DIALOG_FILES = (
+    "lib/qt6/plugins/platformthemes/libqxdgdesktopportal.so",
 )
 
 # Libraries that belong to the host GPU driver or to the optional NVIDIA VFX
@@ -136,6 +150,21 @@ def main() -> int:
         if required not in names:
             problems.append(f"missing required glibc/C++ component: {required}")
 
+    env_path = app / ".env"
+    env_text = env_path.read_text(encoding="utf-8", errors="replace") if env_path.is_file() else ""
+    if not re.search(r"(?m)^\s*LC_NUMERIC=C\s*$", env_text):
+        problems.append("AppDir/.env must export LC_NUMERIC=C for the bundled mpv CLI")
+    if not re.search(r"(?m)^\s*QT_QPA_PLATFORMTHEME=xdgdesktopportal\s*$", env_text):
+        problems.append("AppDir/.env must select QT_QPA_PLATFORMTHEME=xdgdesktopportal")
+
+    for rel in REQUIRED_QML_FILES:
+        if not (app / rel).is_file():
+            problems.append(f"missing required QML module file: {rel}")
+
+    for rel in REQUIRED_NATIVE_DIALOG_FILES:
+        if not (app / rel).is_file():
+            problems.append(f"missing required file-dialog plugin: {rel}")
+
     for name in sorted(n for n in names if is_forbidden(n)):
         problems.append(f"forbidden host/driver or VFX library bundled: {name}")
 
@@ -173,6 +202,9 @@ def main() -> int:
     print("OK: glibc loader/NSS pieces are bundled")
     print("OK: no NVIDIA driver or VFX-runtime libraries are bundled")
     print("OK: no ELF requires more than baseline x86-64")
+    print("OK: LC_NUMERIC=C is exported via .env")
+    print("OK: Qt.labs.folderlistmodel is bundled")
+    print("OK: xdg-desktop-portal platform theme is bundled and selected")
     return 0
 
 
